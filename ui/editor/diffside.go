@@ -80,7 +80,8 @@ func (s *diffSide) lineStyle(line int) lineLook {
 		if d.NoBackground {
 			st.bg, st.gutter = ui.Color{}, ui.Color{}
 		}
-		if d.Indicators != DiffBars {
+		// The band between the sides marks a change; the bar would double it.
+		if d.Indicators != DiffBars || d.Connectors && d.Layout == DiffSplit {
 			st.bar = ui.Color{}
 		}
 	}
