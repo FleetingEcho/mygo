@@ -39,11 +39,6 @@ func (d *DiffState) paintBridge(p *ui.Painter, r ui.Rect) {
 	origin := float64(r.Y) - ed0.scrollY
 	xl, xr := r.X, r.X+r.W
 	mid := (xl + xr) / 2
-	dark := isDark(ed0.theme.Background)
-	lineA, edgeA := float32(0.12), float32(0.7)
-	if dark {
-		lineA, edgeA = 0.2, 0.8
-	}
 	p.Clip(r, 0, func() {
 		for _, h := range d.model.hunks {
 			ot, ob, okO := bridgeSpan(hOld, h.A0, h.A1)
@@ -59,49 +54,43 @@ func (d *DiffState) paintBridge(p *ui.Painter, r ui.Rect) {
 			case !okN:
 				nt, nb = ot, ot
 			}
-			// The sides' rows are aligned across the change, the shorter
-			// side filled out to the taller: the band spans all of them,
-			// its edges straight from one side to the other.
-			t0, t1 := float32(origin+min(ot, nt)), float32(origin+max(ob, nb))
-			yl0, yl1, yr0, yr1 := t0, t1, t0, t1
+			yl0, yl1 := float32(origin+ot), float32(origin+ob)
+			yr0, yr1 := float32(origin+nt), float32(origin+nb)
 			if max(yl1, yr1) < r.Y || min(yl0, yr0) > r.Y+r.H {
 				continue
+			}
+			// One color for the change, that the lines on both sides are
+			// tinted with, so the band reads as one with them.
+			col := dc.modified
+			switch {
+			case !okO:
+				col = dc.added
+			case !okN:
+				col = dc.deleted
 			}
 			var fill, top, bot ui.Path
 			fill.MoveTo(xl, yl0).CubeTo(mid, yl0, mid, yr0, xr, yr0).
 				LineTo(xr, yr1).CubeTo(mid, yr1, mid, yl1, xl, yl1).Close()
 			top.MoveTo(xl, yl0).CubeTo(mid, yl0, mid, yr0, xr, yr0)
 			bot.MoveTo(xl, yl1).CubeTo(mid, yl1, mid, yr1, xr, yr1)
-			// The band takes the look of the lines at its ends, so that it
-			// reads as one with them: a change of both sides goes from the
-			// deleted lines' tint through blue to the added lines'.
-			switch {
-			case !okO:
-				p.FillPath(&fill, dc.addedLine)
-				p.StrokePath(&top, 1, dc.added.Alpha(edgeA))
-				p.StrokePath(&bot, 1, dc.added.Alpha(edgeA))
-			case !okN:
-				p.FillPath(&fill, dc.deletedLine)
-				p.StrokePath(&top, 1, dc.deleted.Alpha(edgeA))
-				p.StrokePath(&bot, 1, dc.deleted.Alpha(edgeA))
-			default:
-				bg := ed0.theme.Background
-				if bg.A == 0 {
-					bg = ui.RGB(255, 255, 255)
-				}
-				p.FillPathGradient(&fill, ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
-					{Color: dc.deletedLine, At: 0},
-					{Color: mixLab(bg, dc.modified, lineA), At: 0.5},
-					{Color: dc.addedLine, At: 1},
-				}})
-				edge := ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
-					{Color: dc.deleted.Alpha(edgeA), At: 0},
-					{Color: dc.modified.Alpha(edgeA), At: 0.5},
-					{Color: dc.added.Alpha(edgeA), At: 1},
-				}}
-				p.StrokePathGradient(&top, 1, edge)
-				p.StrokePathGradient(&bot, 1, edge)
-			}
+			line, _ := bridgeTints(ed0.theme, col)
+			p.FillPath(&fill, line)
+			p.StrokePath(&top, 1, col.Alpha(0.85))
+			p.StrokePath(&bot, 1, col.Alpha(0.85))
 		}
 	})
+}
+
+// bridgeTints returns the tints of a changed line's background and gutter
+// in color, as the diff's added and deleted lines have theirs.
+func bridgeTints(ct *Theme, color ui.Color) (line, gutter ui.Color) {
+	l, g := float32(0.12), float32(0.09)
+	if isDark(ct.Background) {
+		l, g = 0.2, 0.15
+	}
+	bg := ct.Background
+	if bg.A == 0 {
+		bg = ui.RGB(255, 255, 255)
+	}
+	return mixLab(bg, color, l), mixLab(bg, color, g)
 }

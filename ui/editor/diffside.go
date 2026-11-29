@@ -71,6 +71,12 @@ func (s *diffSide) lineStyle(line int) lineLook {
 			st.bg, st.gutter, st.number = dc.addedLine, dc.addedGutter, dc.added
 			st.bar, st.sign = dc.added, "+"
 		}
+		// With connectors, a change of lines on both sides is blue on both,
+		// as the band between them.
+		if hk := d.model.hunks[s.hunkOf(line)]; d.Connectors && d.Layout == DiffSplit && hk.A1 > hk.A0 && hk.B1 > hk.B0 {
+			st.bg, st.gutter = bridgeTints(ed.theme, dc.modified)
+			st.number, st.bar = dc.modified, dc.modified
+		}
 		if d.NoBackground {
 			st.bg, st.gutter = ui.Color{}, ui.Color{}
 		}
