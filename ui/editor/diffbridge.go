@@ -46,13 +46,16 @@ func (d *DiffState) paintBridge(p *ui.Painter, r ui.Rect) {
 			if !okO && !okN {
 				continue
 			}
-			// A side with no lines of the change is a point, at the top
-			// of the lines the other has: the rows are aligned there.
+			// A side with no lines of the change is a point, at the top of
+			// the filler laid out for it: above the line the change is
+			// before, or below the last line, as for an empty text.
 			switch {
 			case !okO:
-				ot, ob = nt, nt
+				ot = fillerTop(hOld, h.A0, nb-nt, d.eds[0].view.text.Len() == 0)
+				ob = ot
 			case !okN:
-				nt, nb = ot, ot
+				nt = fillerTop(hNew, h.B0, ob-ot, false)
+				nb = nt
 			}
 			yl0, yl1 := float32(origin+ot), float32(origin+ob)
 			yr0, yr1 := float32(origin+nt), float32(origin+nb)
@@ -89,4 +92,17 @@ func bridgeTints(ct *Theme, color ui.Color) (line, gutter ui.Color) {
 		bg = ui.RGB(255, 255, 255)
 	}
 	return mixLab(bg, color, l), mixLab(bg, color, g)
+}
+
+// fillerTop returns the top of the filler, height high, laid out before
+// line of h, or below its last line when there is none or the text is
+// empty, whose one line is not a line of it.
+func fillerTop(h *heights, line int, height float64, emptyText bool) float64 {
+	if h.n == 0 {
+		return 0
+	}
+	if line >= h.n || emptyText {
+		return h.geometry(h.n - 1).below
+	}
+	return h.geometry(line).rows - height
 }
