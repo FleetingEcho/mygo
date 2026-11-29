@@ -68,15 +68,11 @@ func (d *DiffState) paintBridge(p *ui.Painter, r ui.Rect) {
 			case !okN:
 				col = dc.deleted
 			}
-			var fill, top, bot ui.Path
+			var fill ui.Path
 			fill.MoveTo(xl, yl0).CubeTo(mid, yl0, mid, yr0, xr, yr0).
 				LineTo(xr, yr1).CubeTo(mid, yr1, mid, yl1, xl, yl1).Close()
-			top.MoveTo(xl, yl0).CubeTo(mid, yl0, mid, yr0, xr, yr0)
-			bot.MoveTo(xl, yl1).CubeTo(mid, yl1, mid, yr1, xr, yr1)
 			line, _ := bridgeTints(ed0.theme, col)
 			p.FillPath(&fill, line)
-			p.StrokePath(&top, 1, col.Alpha(0.85))
-			p.StrokePath(&bot, 1, col.Alpha(0.85))
 		}
 	})
 }
