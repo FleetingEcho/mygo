@@ -230,6 +230,42 @@ func TestDiffViewerConnectorsKeepIndependentHeights(t *testing.T) {
 	}
 }
 
+// A shorter side gets a transparent tail in the shared scroll range, so a
+// wheel over it keeps moving both sides after its last line has passed.
+func TestDiffViewerConnectorsScrollPastShortSide(t *testing.T) {
+	oldLines := []string{"old 0", "old 1", "old 2", "old 3", "old 4", "old 5", "old 6", "old 7"}
+	newLines := make([]string, 80)
+	for i := range newLines {
+		newLines[i] = "new " + strconv.Itoa(i)
+	}
+	d := &DiffState{
+		Old:             NewBuffer(strings.Join(oldLines, "\n")),
+		New:             NewBuffer(strings.Join(newLines, "\n")),
+		Connectors:      true,
+		ExpandUnchanged: true,
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		DiffView(c, d).Fill()
+	}, 600, 100)
+	tt.Frame()
+	tt.Frame()
+
+	shortEnd := max(0, d.eds[0].view.heights.total()-float64(d.eds[0].viewH))
+	if longEnd := d.eds[1].scrollMax(); shortEnd <= 0 || shortEnd >= longEnd {
+		t.Fatalf("fixture scroll ends short=%v long=%v", shortEnd, longEnd)
+	}
+	d.SetScrollY(shortEnd)
+	tt.Frame()
+	tt.Scroll(100, 50, 0, 40)
+	tt.Frame()
+	if got := d.eds[0].scrollY; got <= shortEnd {
+		t.Fatalf("wheel over the short side stopped at %v, its content end", got)
+	}
+	if d.eds[0].scrollY != d.eds[1].scrollY {
+		t.Fatalf("shared scroll diverged: short=%v long=%v", d.eds[0].scrollY, d.eds[1].scrollY)
+	}
+}
+
 // An annotation of a collapsed line goes with it, on both sides of a
 // split view: the other side leaves it no room, and the lines after it
 // stay in line.

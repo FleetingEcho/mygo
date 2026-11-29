@@ -116,6 +116,17 @@ func (s *sharedScroll) setX(x float32) {
 	}
 }
 
+// scrollMax is the common range of the editors. A shorter one scrolls past
+// its content through a transparent tail, so a wheel over it can still move
+// the others to their end.
+func (s *sharedScroll) scrollMax() float64 {
+	m := 0.0
+	for _, ed := range s.eds {
+		m = max(m, ed.naturalScrollMax())
+	}
+	return m
+}
+
 func (s *sharedScroll) set(y float64) { s.setFor(nil, y) }
 
 // reapply scrolls again to where the sides are, as their heights or the
@@ -129,13 +140,10 @@ func (s *sharedScroll) setFor(ed *editor, y float64) {
 	if ed != nil {
 		y = s.y + (y - ed.scrollY)
 	}
-	m := 0.0
-	for _, e := range s.eds {
-		m = max(m, e.scrollMax())
-	}
+	m := s.scrollMax()
 	s.y = max(0, min(y, m))
 	for _, e := range s.eds {
-		e.scrollY = min(s.y, e.scrollMax())
+		e.scrollY = s.y
 	}
 }
 
@@ -791,6 +799,15 @@ func (ed *editor) verticalMove(off int, goal float32, rows int) (int, float32) {
 
 // scrollMax returns how far the content scrolls down.
 func (ed *editor) scrollMax() float64 {
+	if s := ed.o.sharedScroll; s != nil {
+		return s.scrollMax()
+	}
+	return ed.naturalScrollMax()
+}
+
+// naturalScrollMax returns how far this editor's own content scrolls down,
+// before a shared scroll adds a transparent tail to match another editor.
+func (ed *editor) naturalScrollMax() float64 {
 	total := ed.view.heights.total()
 	if ed.o.scrollPastEnd {
 		return max(0, total-float64(ed.view.lineHeight))
