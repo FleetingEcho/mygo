@@ -25,7 +25,7 @@ func bridgeSpan(h *heights, a0, a1 int) (top, bot float64, ok bool) {
 		return 0, 0, false
 	}
 	a1 = min(a1, h.n)
-	return h.geometry(a0).rows, h.geometry(a1 - 1).below, true
+	return h.geometry(a0).rows, h.geometry(a1 - 1).bottom, true
 }
 
 // paintBridge paints in r, the column between the sides, a band for each

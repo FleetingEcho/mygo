@@ -171,6 +171,17 @@ func (s *diffSide) paintBlock(p *ui.Painter, ed *editor, b *block, r ui.Rect, to
 				p.StrokePolyline([][2]float32{{r.X, r.Y + 1}, {r.X + r.W, r.Y + 1}}, 2, lc)
 			}
 		}
+	case blockAnnotation:
+		// With connectors, what is under a changed line takes its tint, so
+		// that the change reads as one block with the band beside it.
+		if d := s.d; d.Connectors && d.Layout == DiffSplit && s.hunkOf(b.line) >= 0 {
+			if st := s.lineStyle(b.line); st.bg.A != 0 {
+				p.Fill(ui.Rect{X: r.X + ed.gutterW, Y: r.Y, W: r.W - ed.gutterW, H: r.H}, st.bg, 0)
+				if st.gutter.A != 0 {
+					p.Fill(ui.Rect{X: r.X, Y: r.Y, W: ed.gutterW, H: r.H}, st.gutter, 0)
+				}
+			}
+		}
 	case blockDeleted:
 		s.paintDeleted(p, ed, b, r)
 	}
