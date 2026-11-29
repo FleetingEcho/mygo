@@ -106,6 +106,12 @@ type options struct {
 type sharedScroll struct {
 	y   float64
 	eds []*editor
+	// d is the diff the editors are the sides of, whose sides are laid out
+	// each as high as its own lines (unaligned) and so scroll by the places
+	// they share, not by the same distance: n is the place of the new
+	// side's content they are at (DiffState.scrollAt).
+	d *DiffState
+	n float64
 }
 
 func (s *sharedScroll) setX(x float32) {
@@ -114,7 +120,46 @@ func (s *sharedScroll) setX(x float32) {
 	}
 }
 
-func (s *sharedScroll) set(y float64) {
+func (s *sharedScroll) set(y float64) { s.setFor(nil, y) }
+
+// reapply scrolls to where the sides are, as their heights or the room
+// they have changed.
+func (s *sharedScroll) reapply() {
+	if s.d != nil && s.d.unaligned() && len(s.eds) == 2 {
+		s.apply(s.n)
+		return
+	}
+	s.set(s.y)
+}
+
+// apply scrolls the sides of an unaligned diff to the place n.
+func (s *sharedScroll) apply(n float64) {
+	anch := s.d.syncAnchors()
+	total := s.eds[1].view.heights.total()
+	s.n = max(0, min(n, total))
+	s.eds[0].scrollY = max(0, min(s.d.scrollAt(0, s.n, anch), s.eds[0].scrollMax()))
+	s.eds[1].scrollY = max(0, min(s.d.scrollAt(1, s.n, anch), s.eds[1].scrollMax()))
+	s.y = s.eds[1].scrollY
+}
+
+// setFor scrolls to y, a scroll of ed.
+func (s *sharedScroll) setFor(ed *editor, y float64) {
+	if s.d != nil && s.d.unaligned() && len(s.eds) == 2 {
+		side := 1
+		if ed == s.eds[0] {
+			side = 0
+		}
+		// A side that does not scroll cannot say where to: the other does,
+		// by as far as the first was asked to.
+		if s.eds[side].scrollMax() <= 0 && s.eds[1-side].scrollMax() > 0 {
+			if ed != nil {
+				y = s.eds[1-side].scrollY + (y - ed.scrollY)
+			}
+			side = 1 - side
+		}
+		s.apply(s.d.placeOf(side, y, s.d.syncAnchors()))
+		return
+	}
 	m := 0.0
 	for _, ed := range s.eds {
 		m = max(m, ed.scrollMax())
@@ -140,6 +185,9 @@ type lineLook struct {
 	bar                ui.Color
 	stripes            bool   // the bar is striped, as deletions' are
 	sign               string // "+" or "-" in classic indicators
+	// edgeTop and edgeBottom are lines across the line, where the other
+	// side has lines the side lacks, as of an IDE's diff (unaligned).
+	edgeTop, edgeBottom ui.Color
 }
 
 // diffRange is a range of a line's bytes a diff highlights.

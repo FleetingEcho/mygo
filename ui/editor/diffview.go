@@ -687,6 +687,7 @@ func DiffView(c *ui.Context, d *DiffState) ui.Element {
 	}
 	// Side by side: two editors sharing their scroll.
 	d.scroll.eds = []*editor{&d.eds[0], &d.eds[1]}
+	d.scroll.d = d
 	d.split.gap = 1
 	if d.Connectors {
 		d.split.gap = diffBridgeWidth
@@ -716,7 +717,7 @@ func DiffView(c *ui.Context, d *DiffState) ui.Element {
 			d.eds[i].layout(w[i], r.H, p.Scale())
 		}
 		if !d.FitContent {
-			d.scroll.set(d.scroll.y)
+			d.scroll.reapply()
 			// The new side reveals its carets for both.
 			ed := &d.eds[1]
 			if ed.reveal != revealNone {
@@ -725,7 +726,7 @@ func DiffView(c *ui.Context, d *DiffState) ui.Element {
 			}
 			if ed0 := &d.eds[0]; ed0.reveal != revealNone {
 				ed0.doReveal()
-				d.scroll.set(ed0.scrollY)
+				d.scroll.setFor(ed0, ed0.scrollY)
 			}
 		}
 		d.rebuildIfMoved()
@@ -1083,6 +1084,7 @@ type diffGeom struct {
 	blocks         int
 	wrapsA, wrapsB uint64
 	total, scroll  float64
+	scrollOld      float64
 }
 
 func (d *DiffState) geom() diffGeom {
@@ -1091,7 +1093,7 @@ func (d *DiffState) geom() diffGeom {
 		a = &d.oldView
 	}
 	b := &d.eds[1]
-	return diffGeom{d.blocksV, a.heights.wraps.version, b.view.heights.wraps.version, b.view.heights.total(), b.scrollY}
+	return diffGeom{d.blocksV, a.heights.wraps.version, b.view.heights.wraps.version, b.view.heights.total(), b.scrollY, d.eds[0].scrollY}
 }
 
 // rebuildIfMoved asks for the view to be built again when laying it out

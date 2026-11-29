@@ -18,47 +18,132 @@ func (s *diffSplit) gapW() float32 {
 	return s.gap
 }
 
-// bridgeSpan returns the top and the bottom, in the content, of the lines
-// a0 up to a1 of a side, and whether it has any.
-func bridgeSpan(h *heights, a0, a1 int) (top, bot float64, ok bool) {
-	if a1 <= a0 || a0 < 0 || a0 >= h.n {
-		return 0, 0, false
+// unaligned reports whether the sides of the split view are laid out as an
+// IDE's diff does, each as high as its own lines, with the bands between
+// them: Connectors in a split layout. Its scroll is shared by what the
+// sides have in common (syncAnchors), not by the rows, which then are not
+// the same height.
+func (d *DiffState) unaligned() bool { return d.Connectors && d.Layout == DiffSplit }
+
+// sideSpan returns the top and the bottom, in the content of h, of the
+// lines a0 up to a1 of a side with the blocks under the last, as
+// annotations, and whether it has any. A side with none has a point, where
+// the lines would go: the top of the line after, or the bottom of the last.
+func sideSpan(h *heights, a0, a1 int) (top, bot float64, ok bool) {
+	if a1 > a0 && a0 >= 0 && a0 < h.n {
+		a1 = min(a1, h.n)
+		return h.geometry(a0).rows, h.geometry(a1 - 1).bottom, true
 	}
-	a1 = min(a1, h.n)
-	return h.geometry(a0).rows, h.geometry(a1 - 1).bottom, true
+	var y float64
+	switch {
+	case h.n == 0:
+	case a0 >= h.n:
+		y = h.geometry(h.n - 1).bottom
+	default:
+		y = h.geometry(a0).top
+	}
+	return y, y, false
+}
+
+// syncAnchors returns the places the sides have in common, as pairs of a
+// height in the new side's content and the old side's: the start, the top
+// and the bottom of each change, and the end. Between them the sides
+// scroll together in proportion.
+func (d *DiffState) syncAnchors() [][2]float64 {
+	hOld, hNew := &d.eds[0].view.heights, &d.eds[1].view.heights
+	out := [][2]float64{{0, 0}}
+	add := func(n, o float64) {
+		if last := out[len(out)-1]; n >= last[0] && o >= last[1] {
+			out = append(out, [2]float64{n, o})
+		}
+	}
+	for _, h := range d.model.hunks {
+		ot, ob, _ := sideSpan(hOld, h.A0, h.A1)
+		nt, nb, _ := sideSpan(hNew, h.B0, h.B1)
+		add(nt, ot)
+		add(nb, ob)
+	}
+	add(hNew.total(), hOld.total())
+	return out
+}
+
+// interpolate maps y, a height of column from of the anchors, to the other
+// column to, linearly between the anchors and one to one past the ends.
+func interpolate(anch [][2]float64, y float64, from, to int) float64 {
+	i := 0
+	for i < len(anch) && anch[i][from] < y {
+		i++
+	}
+	switch {
+	case i == 0:
+		return anch[0][to] + (y - anch[0][from])
+	case i == len(anch):
+		last := anch[len(anch)-1]
+		return last[to] + (y - last[from])
+	}
+	a, b := anch[i-1], anch[i]
+	if b[from] == a[from] {
+		return b[to]
+	}
+	return a[to] + (y-a[from])/(b[from]-a[from])*(b[to]-a[to])
+}
+
+// scrollAt returns the scroll of a side (0 old, 1 new) that has the place n
+// of the new side's content as its view's reference point, which moves from
+// the view's top to its bottom as n goes from the start to the end: the two
+// sides start at the top and end at the bottom together, and the place of
+// the view that is the same on both is, between, where n is in the sides'
+// anchors.
+func (d *DiffState) scrollAt(side int, n float64, anch [][2]float64) float64 {
+	total := d.eds[1].view.heights.total()
+	w := 0.0
+	if total > 0 {
+		w = max(0, min(n/total, 1))
+	}
+	if side == 1 {
+		return n - float64(d.eds[1].viewH)*w
+	}
+	return interpolate(anch, n, 0, 1) - float64(d.eds[0].viewH)*w
+}
+
+// placeOf is scrollAt's inverse for a side: the place for its scroll y, by
+// bisection, as scrollAt does not decrease.
+func (d *DiffState) placeOf(side int, y float64, anch [][2]float64) float64 {
+	hi := d.eds[1].view.heights.total()
+	if d.scrollAt(side, hi, anch) <= y {
+		return hi
+	}
+	lo := 0.0
+	for range 40 {
+		mid := (lo + hi) / 2
+		if d.scrollAt(side, mid, anch) < y {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	return hi
 }
 
 // paintBridge paints in r, the column between the sides, a band for each
 // change in view from the lines it spans on the old side to those it
-// spans on the new: a wedge for lines added or deleted, whose other end
-// is a point, blue for lines modified.
+// spans on the new, easing from one height to the other: a wedge for lines
+// added or deleted, whose other end is a point, blue for lines modified.
 func (d *DiffState) paintBridge(p *ui.Painter, r ui.Rect) {
-	ed0 := &d.eds[0]
+	ed0, ed1 := &d.eds[0], &d.eds[1]
 	dc := ed0.theme.diff(isDark(ed0.theme.Background))
-	hOld, hNew := &d.eds[0].view.heights, &d.eds[1].view.heights
-	origin := float64(r.Y) - ed0.scrollY
+	hOld, hNew := &ed0.view.heights, &ed1.view.heights
+	originO, originN := float64(r.Y)-ed0.scrollY, float64(r.Y)-ed1.scrollY
 	xl, xr := r.X, r.X+r.W
-	mid := (xl + xr) / 2
 	p.Clip(r, 0, func() {
 		for _, h := range d.model.hunks {
-			ot, ob, okO := bridgeSpan(hOld, h.A0, h.A1)
-			nt, nb, okN := bridgeSpan(hNew, h.B0, h.B1)
+			ot, ob, okO := sideSpan(hOld, h.A0, h.A1)
+			nt, nb, okN := sideSpan(hNew, h.B0, h.B1)
 			if !okO && !okN {
 				continue
 			}
-			// A side with no lines of the change is a point, at the top of
-			// the filler laid out for it: above the line the change is
-			// before, or below the last line, as for an empty text.
-			switch {
-			case !okO:
-				ot = fillerTop(hOld, h.A0, spanHeight(hNew, h.B0, h.B1), d.eds[0].view.text.Len() == 0)
-				ob = ot
-			case !okN:
-				nt = fillerTop(hNew, h.B0, spanHeight(hOld, h.A0, h.A1), false)
-				nb = nt
-			}
-			yl0, yl1 := float32(origin+ot), float32(origin+ob)
-			yr0, yr1 := float32(origin+nt), float32(origin+nb)
+			yl0, yl1 := float32(originO+ot), float32(originO+ob)
+			yr0, yr1 := float32(originN+nt), float32(originN+nb)
 			if max(yl1, yr1) < r.Y || min(yl0, yr0) > r.Y+r.H {
 				continue
 			}
@@ -71,9 +156,23 @@ func (d *DiffState) paintBridge(p *ui.Painter, r ui.Rect) {
 			case !okN:
 				col = dc.deleted
 			}
+			// The edges ease from one side's height to the other's: a
+			// smoothstep, as points, which fill alike where they are flat.
 			var fill ui.Path
-			fill.MoveTo(xl, yl0).CubeTo(mid, yl0, mid, yr0, xr, yr0).
-				LineTo(xr, yr1).CubeTo(mid, yr1, mid, yl1, xl, yl1).Close()
+			const steps = 24
+			at := func(i int) float32 { return xl + (xr-xl)*float32(i)/steps }
+			ease := func(i int, from, to float32) float32 {
+				u := float32(i) / steps
+				return from + (to-from)*u*u*(3-2*u)
+			}
+			fill.MoveTo(xl, yl0)
+			for i := 1; i <= steps; i++ {
+				fill.LineTo(at(i), ease(i, yl0, yr0))
+			}
+			for i := steps; i >= 0; i-- {
+				fill.LineTo(at(i), ease(i, yl1, yr1))
+			}
+			fill.Close()
 			line, _ := bridgeTints(ed0.theme, col)
 			p.FillPath(&fill, line)
 		}
@@ -92,28 +191,4 @@ func bridgeTints(ct *Theme, color ui.Color) (line, gutter ui.Color) {
 		bg = ui.RGB(255, 255, 255)
 	}
 	return mixLab(bg, color, l), mixLab(bg, color, g)
-}
-
-// fillerTop returns the top of the filler, height high, laid out before
-// line of h, or below its last line when there is none or the text is
-// empty, whose one line is not a line of it.
-func fillerTop(h *heights, line int, height float64, emptyText bool) float64 {
-	if h.n == 0 {
-		return 0
-	}
-	if line >= h.n || emptyText {
-		return h.geometry(h.n - 1).below
-	}
-	return h.geometry(line).rows - height
-}
-
-// spanHeight returns the height of the lines a0 up to a1 of h with the
-// blocks under the last, as annotations: what the other side's filler
-// takes to keep the rows aligned.
-func spanHeight(h *heights, a0, a1 int) float64 {
-	a1 = min(a1, h.n)
-	if a0 < 0 || a1 <= a0 {
-		return 0
-	}
-	return h.geometry(a1-1).bottom - h.geometry(a0).rows
 }
