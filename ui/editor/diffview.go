@@ -699,7 +699,12 @@ func DiffView(c *ui.Context, d *DiffState) ui.Element {
 		}
 		return root
 	}
-	// Side by side: two editors sharing their scroll.
+	// Side by side: two editors sharing their scroll. Their find bars would
+	// be two boxes for one search: the bar of the side that has the keyboard
+	// stays, and the other goes, as a diff has one find in every other app.
+	if d.eds[0].find.open && d.eds[1].find.open {
+		d.eds[1-int(d.ActiveSide())].find.open = false
+	}
 	d.scroll.eds = []*editor{&d.eds[0], &d.eds[1]}
 	d.split.gap = 1
 	if d.Connectors {
