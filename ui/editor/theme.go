@@ -79,8 +79,10 @@ func DefaultTheme(t *ui.Theme) *Theme {
 		ct.ActiveLine = ui.RGBA(255, 255, 255, 0.045)
 		ct.MatchingBracket = ui.RGBA(255, 255, 255, 0.35)
 		ct.Brackets = [4]ui.Color{ui.Hex("#e5c07b"), ui.Hex("#e06c9f"), ui.Hex("#61afef"), ui.Hex("#98c379")}
-		ct.Match = ui.RGBA(255, 210, 60, 0.22)
-		ct.CurrentMatch = ui.RGBA(255, 160, 40, 0.5)
+		ct.Match = ui.RGBA(255, 210, 60, 0.3)
+		// The match the find is at is solid, so it stands out over the tint of a
+		// changed line and over the other matches.
+		ct.CurrentMatch = ui.RGBA(232, 113, 10, 0.92)
 		ct.Occurrence = ui.RGBA(255, 255, 255, 0.1)
 		ct.Error, ct.Warning, ct.Info, ct.Hint = ui.Hex("#f85149"), ui.Hex("#d29922"), ui.Hex("#58a6ff"), ui.Hex("#8b949e")
 		ct.Added, ct.Deleted, ct.Modified = ui.Hex("#5ecc71"), ui.Hex("#ff6762"), ui.Hex("#69b1ff")
@@ -108,8 +110,8 @@ func DefaultTheme(t *ui.Theme) *Theme {
 		ct.ActiveLine = ui.RGBA(0, 0, 0, 0.035)
 		ct.MatchingBracket = ui.RGBA(0, 0, 0, 0.3)
 		ct.Brackets = [4]ui.Color{ui.Hex("#8a6d00"), ui.Hex("#c2185b"), ui.Hex("#1565c0"), ui.Hex("#2e7d32")}
-		ct.Match = ui.RGBA(255, 200, 0, 0.3)
-		ct.CurrentMatch = ui.RGBA(255, 140, 0, 0.45)
+		ct.Match = ui.RGBA(255, 200, 0, 0.38)
+		ct.CurrentMatch = ui.RGBA(255, 150, 0, 0.9)
 		ct.Occurrence = ui.RGBA(0, 0, 0, 0.07)
 		ct.Error, ct.Warning, ct.Info, ct.Hint = ui.Hex("#d1242f"), ui.Hex("#9a6700"), ui.Hex("#0969da"), ui.Hex("#6e7781")
 		ct.Added, ct.Deleted, ct.Modified = ui.Hex("#0dbe4e"), ui.Hex("#ff2e3f"), ui.Hex("#009fff")
