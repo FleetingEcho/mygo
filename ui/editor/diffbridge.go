@@ -51,10 +51,10 @@ func (d *DiffState) paintBridge(p *ui.Painter, r ui.Rect) {
 			// before, or below the last line, as for an empty text.
 			switch {
 			case !okO:
-				ot = fillerTop(hOld, h.A0, nb-nt, d.eds[0].view.text.Len() == 0)
+				ot = fillerTop(hOld, h.A0, spanHeight(hNew, h.B0, h.B1), d.eds[0].view.text.Len() == 0)
 				ob = ot
 			case !okN:
-				nt = fillerTop(hNew, h.B0, ob-ot, false)
+				nt = fillerTop(hNew, h.B0, spanHeight(hOld, h.A0, h.A1), false)
 				nb = nt
 			}
 			yl0, yl1 := float32(origin+ot), float32(origin+ob)
@@ -105,4 +105,15 @@ func fillerTop(h *heights, line int, height float64, emptyText bool) float64 {
 		return h.geometry(h.n - 1).below
 	}
 	return h.geometry(line).rows - height
+}
+
+// spanHeight returns the height of the lines a0 up to a1 of h with the
+// blocks under the last, as annotations: what the other side's filler
+// takes to keep the rows aligned.
+func spanHeight(h *heights, a0, a1 int) float64 {
+	a1 = min(a1, h.n)
+	if a0 < 0 || a1 <= a0 {
+		return 0
+	}
+	return h.geometry(a1-1).bottom - h.geometry(a0).rows
 }
