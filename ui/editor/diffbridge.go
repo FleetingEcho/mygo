@@ -40,9 +40,9 @@ func (d *DiffState) paintBridge(p *ui.Painter, r ui.Rect) {
 	xl, xr := r.X, r.X+r.W
 	mid := (xl + xr) / 2
 	dark := isDark(ed0.theme.Background)
-	fillA, edgeA := float32(0.22), float32(0.7)
+	lineA, edgeA := float32(0.12), float32(0.7)
 	if dark {
-		fillA, edgeA = 0.3, 0.8
+		lineA, edgeA = 0.2, 0.8
 	}
 	p.Clip(r, 0, func() {
 		for _, h := range d.model.hunks {
@@ -64,22 +64,41 @@ func (d *DiffState) paintBridge(p *ui.Painter, r ui.Rect) {
 			if max(yl1, yr1) < r.Y || min(yl0, yr0) > r.Y+r.H {
 				continue
 			}
-			col := dc.modified
-			switch {
-			case !okO:
-				col = dc.added
-			case !okN:
-				col = dc.deleted
-			}
-			var fill ui.Path
+			var fill, top, bot ui.Path
 			fill.MoveTo(xl, yl0).CubeTo(mid, yl0, mid, yr0, xr, yr0).
 				LineTo(xr, yr1).CubeTo(mid, yr1, mid, yl1, xl, yl1).Close()
-			p.FillPath(&fill, col.Alpha(fillA))
-			var top, bot ui.Path
 			top.MoveTo(xl, yl0).CubeTo(mid, yl0, mid, yr0, xr, yr0)
 			bot.MoveTo(xl, yl1).CubeTo(mid, yl1, mid, yr1, xr, yr1)
-			p.StrokePath(&top, 1, col.Alpha(edgeA))
-			p.StrokePath(&bot, 1, col.Alpha(edgeA))
+			// The band takes the look of the lines at its ends, so that it
+			// reads as one with them: a change of both sides goes from the
+			// deleted lines' tint through blue to the added lines'.
+			switch {
+			case !okO:
+				p.FillPath(&fill, dc.addedLine)
+				p.StrokePath(&top, 1, dc.added.Alpha(edgeA))
+				p.StrokePath(&bot, 1, dc.added.Alpha(edgeA))
+			case !okN:
+				p.FillPath(&fill, dc.deletedLine)
+				p.StrokePath(&top, 1, dc.deleted.Alpha(edgeA))
+				p.StrokePath(&bot, 1, dc.deleted.Alpha(edgeA))
+			default:
+				bg := ed0.theme.Background
+				if bg.A == 0 {
+					bg = ui.RGB(255, 255, 255)
+				}
+				p.FillPathGradient(&fill, ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
+					{Color: dc.deletedLine, At: 0},
+					{Color: mixLab(bg, dc.modified, lineA), At: 0.5},
+					{Color: dc.addedLine, At: 1},
+				}})
+				edge := ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
+					{Color: dc.deleted.Alpha(edgeA), At: 0},
+					{Color: dc.modified.Alpha(edgeA), At: 0.5},
+					{Color: dc.added.Alpha(edgeA), At: 1},
+				}}
+				p.StrokePathGradient(&top, 1, edge)
+				p.StrokePathGradient(&bot, 1, edge)
+			}
 		}
 	})
 }
