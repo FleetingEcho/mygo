@@ -18,29 +18,37 @@ func (s *diffSplit) gapW() float32 {
 	return s.gap
 }
 
-// unaligned reports whether the sides of the split view are laid out as an
-// IDE's diff does, each as high as its own lines, with the bands between
-// them: Connectors in a split layout. The sides scroll together by the
-// same distance, the bands following their lines.
-func (d *DiffState) unaligned() bool { return d.Connectors && d.Layout == DiffSplit }
+// lineBottom returns the bottom, in the content of h, of line with the
+// annotations under it, but not the filler below.
+func lineBottom(h *heights, line int) float64 {
+	y := h.geometry(line).below
+	_, below := h.blocksOf(line)
+	for i := range below {
+		if below[i].kind == blockAnnotation {
+			y += float64(below[i].height)
+		}
+	}
+	return y
+}
 
 // sideSpan returns the top and the bottom, in the content of h, of the
-// lines a0 up to a1 of a side with the blocks under the last, as
-// annotations, and whether it has any. A side with none has a point, where
-// the lines would go: the top of the line after, or the bottom of the last.
-func sideSpan(h *heights, a0, a1 int) (top, bot float64, ok bool) {
+// lines a0 up to a1 of a side with the annotations under the last, and
+// whether it has any. A side with none gets the middle of the filler laid
+// out for it, which is as high as the other side's lines (fill): a point.
+func sideSpan(h *heights, a0, a1 int, fill float64, emptyText bool) (top, bot float64, ok bool) {
 	if a1 > a0 && a0 >= 0 && a0 < h.n {
 		a1 = min(a1, h.n)
-		return h.geometry(a0).rows, h.geometry(a1 - 1).bottom, true
+		return h.geometry(a0).rows, lineBottom(h, a1-1), true
 	}
 	var y float64
 	switch {
 	case h.n == 0:
-	case a0 >= h.n:
+	case a0 >= h.n || emptyText:
 		y = h.geometry(h.n - 1).below
 	default:
-		y = h.geometry(a0).rows
+		y = h.geometry(a0).rows - fill
 	}
+	y += fill / 2
 	return y, y, false
 }
 
@@ -56,8 +64,9 @@ func (d *DiffState) paintBridge(p *ui.Painter, r ui.Rect) {
 	xl, xr := r.X, r.X+r.W
 	p.Clip(r, 0, func() {
 		for _, h := range d.model.hunks {
-			ot, ob, okO := sideSpan(hOld, h.A0, h.A1)
-			nt, nb, okN := sideSpan(hNew, h.B0, h.B1)
+			fillO, fillN := spanOf(hNew, h.B0, h.B1), spanOf(hOld, h.A0, h.A1)
+			ot, ob, okO := sideSpan(hOld, h.A0, h.A1, fillO, ed0.view.text.Len() == 0)
+			nt, nb, okN := sideSpan(hNew, h.B0, h.B1, fillN, false)
 			if !okO && !okN {
 				continue
 			}
@@ -96,6 +105,17 @@ func (d *DiffState) paintBridge(p *ui.Painter, r ui.Rect) {
 			p.FillPath(&fill, line)
 		}
 	})
+}
+
+// spanOf returns the height of the lines a0 up to a1 of h with the
+// annotations under the last: what the other side's filler takes to keep
+// the rows aligned.
+func spanOf(h *heights, a0, a1 int) float64 {
+	a1 = min(a1, h.n)
+	if a0 < 0 || a1 <= a0 {
+		return 0
+	}
+	return lineBottom(h, a1-1) - h.geometry(a0).rows
 }
 
 // bridgeTints returns the tints of a changed line's background and gutter
