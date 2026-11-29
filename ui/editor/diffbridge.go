@@ -20,9 +20,8 @@ func (s *diffSplit) gapW() float32 {
 
 // unaligned reports whether the sides of the split view are laid out as an
 // IDE's diff does, each as high as its own lines, with the bands between
-// them: Connectors in a split layout. Its scroll is shared by what the
-// sides have in common (syncAnchors), not by the rows, which then are not
-// the same height.
+// them: Connectors in a split layout. The sides scroll together by the
+// same distance, the bands following their lines.
 func (d *DiffState) unaligned() bool { return d.Connectors && d.Layout == DiffSplit }
 
 // sideSpan returns the top and the bottom, in the content of h, of the
@@ -43,86 +42,6 @@ func sideSpan(h *heights, a0, a1 int) (top, bot float64, ok bool) {
 		y = h.geometry(a0).rows
 	}
 	return y, y, false
-}
-
-// syncAnchors returns the places the sides have in common, as pairs of a
-// height in the new side's content and the old side's: the start, the top
-// and the bottom of each change, and the end. Between them the sides
-// scroll together in proportion.
-func (d *DiffState) syncAnchors() [][2]float64 {
-	hOld, hNew := &d.eds[0].view.heights, &d.eds[1].view.heights
-	out := [][2]float64{{0, 0}}
-	add := func(n, o float64) {
-		if last := out[len(out)-1]; n >= last[0] && o >= last[1] {
-			out = append(out, [2]float64{n, o})
-		}
-	}
-	for _, h := range d.model.hunks {
-		ot, ob, _ := sideSpan(hOld, h.A0, h.A1)
-		nt, nb, _ := sideSpan(hNew, h.B0, h.B1)
-		add(nt, ot)
-		add(nb, ob)
-	}
-	add(hNew.total(), hOld.total())
-	return out
-}
-
-// interpolate maps y, a height of column from of the anchors, to the other
-// column to, linearly between the anchors and one to one past the ends.
-func interpolate(anch [][2]float64, y float64, from, to int) float64 {
-	i := 0
-	for i < len(anch) && anch[i][from] < y {
-		i++
-	}
-	switch {
-	case i == 0:
-		return anch[0][to] + (y - anch[0][from])
-	case i == len(anch):
-		last := anch[len(anch)-1]
-		return last[to] + (y - last[from])
-	}
-	a, b := anch[i-1], anch[i]
-	if b[from] == a[from] {
-		return b[to]
-	}
-	return a[to] + (y-a[from])/(b[from]-a[from])*(b[to]-a[to])
-}
-
-// scrollAt returns the scroll of a side (0 old, 1 new) that has the place n
-// of the new side's content as its view's reference point, which moves from
-// the view's top to its bottom as n goes from the start to the end: the two
-// sides start at the top and end at the bottom together, and the place of
-// the view that is the same on both is, between, where n is in the sides'
-// anchors.
-func (d *DiffState) scrollAt(side int, n float64, anch [][2]float64) float64 {
-	total := d.eds[1].view.heights.total()
-	w := 0.0
-	if total > 0 {
-		w = max(0, min(n/total, 1))
-	}
-	if side == 1 {
-		return n - float64(d.eds[1].viewH)*w
-	}
-	return interpolate(anch, n, 0, 1) - float64(d.eds[0].viewH)*w
-}
-
-// placeOf is scrollAt's inverse for a side: the place for its scroll y, by
-// bisection, as scrollAt does not decrease.
-func (d *DiffState) placeOf(side int, y float64, anch [][2]float64) float64 {
-	hi := d.eds[1].view.heights.total()
-	if d.scrollAt(side, hi, anch) <= y {
-		return hi
-	}
-	lo := 0.0
-	for range 40 {
-		mid := (lo + hi) / 2
-		if d.scrollAt(side, mid, anch) < y {
-			lo = mid
-		} else {
-			hi = mid
-		}
-	}
-	return hi
 }
 
 // paintBridge paints in r, the column between the sides, a band for each

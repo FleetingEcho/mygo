@@ -687,7 +687,6 @@ func DiffView(c *ui.Context, d *DiffState) ui.Element {
 	}
 	// Side by side: two editors sharing their scroll.
 	d.scroll.eds = []*editor{&d.eds[0], &d.eds[1]}
-	d.scroll.d = d
 	d.split.gap = 1
 	if d.Connectors {
 		d.split.gap = diffBridgeWidth
@@ -726,7 +725,7 @@ func DiffView(c *ui.Context, d *DiffState) ui.Element {
 			}
 			if ed0 := &d.eds[0]; ed0.reveal != revealNone {
 				ed0.doReveal()
-				d.scroll.setFor(ed0, ed0.scrollY)
+				d.scroll.set(ed0.scrollY)
 			}
 		}
 		d.rebuildIfMoved()
