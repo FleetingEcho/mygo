@@ -7,7 +7,7 @@ import (
 // diffBridgeWidth is the width in DIPs of the column a split view leaves
 // between its sides when Connectors is set: the bands joining each change
 // of the old side to its place on the new one are drawn in it.
-const diffBridgeWidth = 36
+const diffBridgeWidth = 56
 
 // gapW is the width of what lies between the sides: 1 DIP for the line,
 // or the bridge.
