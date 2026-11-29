@@ -154,6 +154,22 @@ func (s *diffSide) paintBlock(p *ui.Painter, ed *editor, b *block, r ui.Rect, to
 				p.StrokePolyline([][2]float32{from, to}, 1, c)
 			})
 		})
+		// With connectors, the side that lacks all of a change shows where
+		// it goes, as a line across at the filler's top, that the band
+		// between the sides leads to.
+		if d := s.d; d.Connectors && d.Layout == DiffSplit && b.hunk < len(d.model.hunks) {
+			hk, dc := d.model.hunks[b.hunk], s.colors(ed)
+			var lc ui.Color
+			switch {
+			case s.old && hk.A1 == hk.A0:
+				lc = dc.added
+			case !s.old && hk.B1 == hk.B0:
+				lc = dc.deleted
+			}
+			if lc.A != 0 {
+				p.StrokePolyline([][2]float32{{r.X, r.Y + 1}, {r.X + r.W, r.Y + 1}}, 2, lc)
+			}
+		}
 	case blockDeleted:
 		s.paintDeleted(p, ed, b, r)
 	}
