@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/egoist/mygo/internal/diff"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -85,6 +86,9 @@ func (s *diffSide) lineStyle(line int) lineLook {
 			st.bar = ui.Color{}
 		}
 	}
+	if d.unaligned() {
+		s.edges(&st, line, ed)
+	}
 	side := DiffNew
 	if s.old {
 		side = DiffOld
@@ -141,26 +145,6 @@ func (s *diffSide) paintBlock(p *ui.Painter, ed *editor, b *block, r ui.Rect, to
 	switch b.kind {
 	case blockSpacer:
 		if b.from == 0 {
-			return
-		}
-		// With connectors a filler is left plain, and where it stands for all
-		// of a change the side lacks a line across it marks the place, in the
-		// middle, that the band between the sides leads to.
-		if d := s.d; d.Connectors && d.Layout == DiffSplit {
-			if b.hunk < len(d.model.hunks) {
-				hk, dc := d.model.hunks[b.hunk], s.colors(ed)
-				var lc ui.Color
-				switch {
-				case s.old && hk.A1 == hk.A0:
-					lc = dc.added
-				case !s.old && hk.B1 == hk.B0:
-					lc = dc.deleted
-				}
-				if lc.A != 0 {
-					y := r.Y + r.H/2
-					p.StrokePolyline([][2]float32{{r.X, y}, {r.X + r.W, y}}, 2, lc)
-				}
-			}
 			return
 		}
 		// A filler: hatched at -45°, every 8 DIPs from its bottom-left
@@ -505,6 +489,35 @@ func (s *diffSide) buildBlocks(c *ui.Context, ed *editor) {
 					d.OnGutterButton(line)
 				}
 			})
+		}
+	}
+}
+
+// edges marks line with the lines across where the other side has lines of
+// a change this side lacks: above it, where they would go before it, or
+// below it, for those after the last line. The band between the sides
+// leads to them.
+func (s *diffSide) edges(st *lineLook, line int, ed *editor) {
+	d := s.d
+	hs := d.model.hunks
+	dc := s.colors(ed)
+	color, start, end := dc.added, func(h *diff.Hunk) int { return h.A0 }, func(h *diff.Hunk) int { return h.A1 }
+	n := ed.view.text.LineCount()
+	if !s.old {
+		color, start, end = dc.deleted, func(h *diff.Hunk) int { return h.B0 }, func(h *diff.Hunk) int { return h.B1 }
+	}
+	// The hunks are in order on both sides: the first at or after line.
+	i := sort.Search(len(hs), func(i int) bool { return start(&hs[i]) >= line })
+	for ; i < len(hs) && start(&hs[i]) == line; i++ {
+		if end(&hs[i]) == line {
+			st.edgeTop = color
+		}
+	}
+	if line == n-1 {
+		for i := sort.Search(len(hs), func(i int) bool { return start(&hs[i]) >= n }); i < len(hs); i++ {
+			if end(&hs[i]) == start(&hs[i]) {
+				st.edgeBottom = color
+			}
 		}
 	}
 }

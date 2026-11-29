@@ -103,7 +103,8 @@ type options struct {
 }
 
 // sharedScroll is the vertical scroll several editors share: the sides of
-// a split diff scroll together by the same distance.
+// a split diff scroll together by the same distance, each stopping at its
+// own end where they are not as high as each other (unaligned layouts).
 type sharedScroll struct {
 	y   float64
 	eds []*editor
@@ -153,6 +154,9 @@ type lineLook struct {
 	bar                ui.Color
 	stripes            bool   // the bar is striped, as deletions' are
 	sign               string // "+" or "-" in classic indicators
+	// edgeTop and edgeBottom are lines across the line, where the other
+	// side has lines the side lacks, as of an IDE's diff (unaligned).
+	edgeTop, edgeBottom ui.Color
 }
 
 // diffRange is a range of a line's bytes a diff highlights.

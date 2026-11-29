@@ -39,6 +39,10 @@ type DiffSeparator struct {
 	// text keeps to, as the separator spans the new side too; 0 in a
 	// unified view.
 	oldWidth float32
+	// blank is set for the half of a separator over the new side of an
+	// unaligned split view, which shows the bar and nothing in it, as the
+	// old side's half has the text and the buttons.
+	blank bool
 }
 
 // ExpandUp shows Step more of its lines, those right above the change
@@ -66,6 +70,9 @@ func DefaultSeparator(c *ui.Context, sep ui.Element, s *DiffSeparator) {
 		bar := ui.Row(c).Grow(1).AlignSelf(ui.Stretch).AlignItems(ui.Center).Gap(t.Space(0.5)).Padding(0, t.Space(1.5)).
 			Radius(6).Background(mixLab(ct.Background, ct.Text, 0.06))
 		bar.Children(func() {
+			if s.blank {
+				return
+			}
 			if s.Lines == 0 {
 				h := ui.Text(c, s.Header).Font(s.Font().Family).FontSize(s.Font().Size - 1).TextColor(t.TextMuted).SingleLine().Shrink(1)
 				if s.oldWidth > 0 {
@@ -134,16 +141,33 @@ func (d *DiffState) buildSeparators(c *ui.Context, ct *Theme) {
 	if render == nil {
 		render = DefaultSeparator
 	}
+	if d.unaligned() {
+		// Each side has its separators at its own heights: the old side's
+		// over its half, and the new side's over the other, as a bar with
+		// no text.
+		w := d.split.widths(d.split.width)
+		for side := range 2 {
+			ed := &d.eds[side]
+			left, right := float32(0), ed.trackWidth()
+			if side == 1 {
+				left = w[0] + d.split.gapW()
+			} else {
+				right = w[1] + d.split.gapW()
+			}
+			d.buildSeparatorsOf(c, ct, ed, render, side, left, right)
+		}
+		return
+	}
 	ed := &d.eds[1]
-	d.buildSeparatorsOf(c, ct, ed, render, 0, ed.trackWidth())
+	d.buildSeparatorsOf(c, ct, ed, render, -1, 0, ed.trackWidth())
 }
 
 // buildSeparatorsOf builds the separators in view of ed, from left to
-// right of the viewer.
-func (d *DiffState) buildSeparatorsOf(c *ui.Context, ct *Theme, ed *editor, render func(*ui.Context, ui.Element, *DiffSeparator), left, right float32) {
+// right of the viewer; side is the side's of an unaligned split view, else -1.
+func (d *DiffState) buildSeparatorsOf(c *ui.Context, ct *Theme, ed *editor, render func(*ui.Context, ui.Element, *DiffSeparator), side int, left, right float32) {
 	ed.blocksInView(func(b *block, top float64) {
-		s := &DiffSeparator{d: d, Step: d.expansionLines(), theme: ct, font: ed.view.font}
-		if d.Layout != DiffUnified {
+		s := &DiffSeparator{d: d, Step: d.expansionLines(), theme: ct, font: ed.view.font, blank: side == 1}
+		if d.Layout != DiffUnified && side < 0 {
 			s.oldWidth = d.split.widths(d.split.width)[0]
 		}
 		var key string
@@ -157,6 +181,9 @@ func (d *DiffState) buildSeparatorsOf(c *ui.Context, ct *Theme, ed *editor, rend
 			key = fmt.Sprint("header ", b.hunk)
 		default:
 			return
+		}
+		if side >= 0 {
+			key = fmt.Sprint(key, " side ", side)
 		}
 		label, desc := s.Header, ""
 		if s.Lines > 0 {

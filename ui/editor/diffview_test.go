@@ -209,6 +209,27 @@ func TestDiffViewerAlign(t *testing.T) {
 	}
 }
 
+// Connector bands join changes whose sides keep their own heights; the
+// shorter side does not grow a blank filler as high as the longer one.
+func TestDiffViewerConnectorsKeepIndependentHeights(t *testing.T) {
+	d := &DiffState{
+		Old:             NewBuffer("before\none old line\nafter\n"),
+		New:             NewBuffer("before\nfirst new line\nsecond new line\nthird new line\nafter\n"),
+		Connectors:      true,
+		ExpandUnchanged: true,
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		DiffView(c, d).Fill()
+	}, 600, 400)
+	tt.Frame()
+
+	oldHeight := d.eds[0].view.heights.total()
+	newHeight := d.eds[1].view.heights.total()
+	if oldHeight >= newHeight {
+		t.Fatalf("connector diff heights old=%v new=%v, want the shorter side to stay shorter", oldHeight, newHeight)
+	}
+}
+
 // An annotation of a collapsed line goes with it, on both sides of a
 // split view: the other side leaves it no room, and the lines after it
 // stay in line.
