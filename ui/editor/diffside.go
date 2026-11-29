@@ -473,6 +473,22 @@ func (s *diffSide) buildBlocks(c *ui.Context, ed *editor) {
 			render(c, bar, &DiffHunkActions{Index: i, Hunk: DiffHunk{hk.A0, hk.A1, hk.B0, hk.B1}, d: d})
 		}
 	}
+	// The actions of lines, at the right edge of their rows.
+	if d.RenderLineActions != nil {
+		for _, la := range d.LineActions {
+			if la.Side != side || la.Line < first || la.Line > last || la.Line >= v.text.LineCount() {
+				continue
+			}
+			g := h.geometry(la.Line)
+			if g.hidden {
+				continue
+			}
+			bar := ui.Row(c).Key(fmt.Sprint("line actions ", la.Side, " ", la.Line, " ", la.Key)).Absolute().
+				Right(ed.trackWidth() + 6).Top(float32(g.rows-ed.scrollY) + 2).
+				Cursor(ui.CursorDefault).KeepFocus().HandleInput(shield)
+			d.RenderLineActions(c, bar, la)
+		}
+	}
 	// The gutter's button, on the line under the pointer.
 	if d.OnGutterButton != nil && !s.empty() && ed.pointerIn && ed.hoverLine >= 0 && ed.hoverLine < v.text.LineCount() && ed.pointer.X < ed.gutterW+40 {
 		g := h.geometry(ed.hoverLine)
