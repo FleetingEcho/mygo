@@ -38,9 +38,9 @@ func sideSpan(h *heights, a0, a1 int) (top, bot float64, ok bool) {
 	switch {
 	case h.n == 0:
 	case a0 >= h.n:
-		y = h.geometry(h.n - 1).bottom
+		y = h.geometry(h.n - 1).below
 	default:
-		y = h.geometry(a0).top
+		y = h.geometry(a0).rows
 	}
 	return y, y, false
 }

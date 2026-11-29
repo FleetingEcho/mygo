@@ -440,10 +440,10 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 			continue
 		}
 		if style.edgeTop.A > 0 && ri == 0 {
-			p.Fill(ui.Rect{X: r.X, Y: y - 1, W: r.W, H: 2}, style.edgeTop, 0)
+			p.Fill(ui.Rect{X: textRect.X, Y: y - 1, W: textRect.W, H: 2}, style.edgeTop, 0)
 		}
 		if style.edgeBottom.A > 0 && ri == len(l.rows)-1 {
-			p.Fill(ui.Rect{X: r.X, Y: y + lh - 1, W: r.W, H: 2}, style.edgeBottom, 0)
+			p.Fill(ui.Rect{X: textRect.X, Y: y + lh - 1, W: textRect.W, H: 2}, style.edgeBottom, 0)
 		}
 		// Backgrounds: the line's, the app's, then the caret's line.
 		if style.bg.A > 0 {
@@ -906,6 +906,13 @@ func (ed *editor) paintGutter(p *ui.Painter, r ui.Rect, f *frame) {
 			var style lineLook
 			if ed.o.decor != nil {
 				style = ed.o.decor.lineStyle(line)
+				// The lines across a change the side lacks go over its gutter too.
+				if style.edgeTop.A > 0 {
+					p.Fill(ui.Rect{X: r.X, Y: y - 1, W: ed.gutterW, H: 2}, style.edgeTop, 0)
+				}
+				if style.edgeBottom.A > 0 {
+					p.Fill(ui.Rect{X: r.X, Y: y + rowsH - 1, W: ed.gutterW, H: 2}, style.edgeBottom, 0)
+				}
 				if style.gutter.A > 0 {
 					p.Fill(ui.Rect{X: r.X, Y: y, W: ed.gutterW, H: rowsH}, style.gutter, 0)
 				}
