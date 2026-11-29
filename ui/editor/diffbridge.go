@@ -59,8 +59,11 @@ func (d *DiffState) paintBridge(p *ui.Painter, r ui.Rect) {
 			case !okN:
 				nt, nb = ot, ot
 			}
-			yl0, yl1 := float32(origin+ot), float32(origin+ob)
-			yr0, yr1 := float32(origin+nt), float32(origin+nb)
+			// The sides' rows are aligned across the change, the shorter
+			// side filled out to the taller: the band spans all of them,
+			// its edges straight from one side to the other.
+			t0, t1 := float32(origin+min(ot, nt)), float32(origin+max(ob, nb))
+			yl0, yl1, yr0, yr1 := t0, t1, t0, t1
 			if max(yl1, yr1) < r.Y || min(yl0, yr0) > r.Y+r.H {
 				continue
 			}
