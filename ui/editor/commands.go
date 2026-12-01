@@ -265,6 +265,9 @@ func (ed *editor) run(cmd Command) bool {
 		if ed.acting() {
 			return ed.acceptAction()
 		}
+		if ed.markdownNewline() {
+			return true
+		}
 		return ed.newline()
 	case NewlineAbove, NewlineBelow:
 		return ed.newlineAround(cmd == NewlineAbove)

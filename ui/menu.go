@@ -988,9 +988,9 @@ func (rt *engine) editCommandOn(s *state, name string) bool {
 	}
 	switch name {
 	case "undo":
-		return len(ed.undo) > 0
+		return ed.canTakeBack(false)
 	case "redo":
-		return len(ed.redo) > 0
+		return ed.canTakeBack(true)
 	case "cut", "copy":
 		return selected
 	case "paste", "pasteAndMatchStyle":
@@ -1037,10 +1037,12 @@ func accelerator(mods Modifiers, key Key) string {
 	return b.String()
 }
 
-// ShortcutText writes a key with modifiers as menus and shortcut lists
-// show it: with the symbols of macOS there, as "\u21e7\u2318Z", and as "Ctrl+Shift+Z"
-// elsewhere.
-func ShortcutText(mods Modifiers, key Key) string { return shortcutText(accelerator(mods, key)) }
+// ShortcutText writes a key with its modifiers as a menu draws it: "⌘K" on
+// a Mac and "Ctrl+K" elsewhere. It is empty for a key of none, so a caller
+// can draw it as a row's shortcut without asking whether there is one.
+func ShortcutText(mods Modifiers, key Key) string {
+	return shortcutText(accelerator(mods, key))
+}
 
 func keyName(k Key) string {
 	switch {
