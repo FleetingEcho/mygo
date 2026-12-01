@@ -889,11 +889,18 @@ func (s *ListState) plan(e *node, n int) (a, first, last int) {
 func (f *listFrame) emphasized() bool {
 	if f.emph == 0 {
 		f.emph = 1
-		if f.s.KeepAccent || f.s.SelectionColor != Transparent || f.owner.focusOwned() {
+		if f.s.KeepAccent || f.s.SelectionColor != Transparent || f.keepsAccent() || f.owner.focusOwned() {
 			f.emph = 2
 		}
 	}
 	return f.emph == 2
+}
+
+// keepsAccent reports whether the theme keeps the accent in every window
+// (InactiveAccent set to Accent), which lists without the focus follow:
+// their chosen rows stay in the accent instead of going gray.
+func (f *listFrame) keepsAccent() bool {
+	return f.theme != nil && f.theme.InactiveAccent != Transparent && f.theme.InactiveAccent == f.theme.Accent
 }
 
 // focusOwned reports whether the element or one of its descendants has

@@ -41,7 +41,8 @@ type Theme struct {
 	// selected tab and the icons of a sidebar, with AccentText on it as on
 	// the accent; primary buttons show as the others there. Left zero, it
 	// is a gray AccentText stands out on; set it to Accent to keep the
-	// accent in every window.
+	// accent in every window, and the chosen rows of lists without the
+	// focus (they otherwise go gray, unless ListState.KeepAccent).
 	InactiveAccent Color
 	Danger         Color
 	// Warning and Success color what calls for attention and what went
