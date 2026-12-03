@@ -39,6 +39,7 @@ type area struct {
 	anchor     int
 	anchorOff  float64
 	lastScroll float64 // the state's offset after the last layout
+	scrollSync *textAreaScroll
 	// reveal scrolls the caret into view at the next layout, after an
 	// edit, a move of the caret or a press.
 	reveal bool
@@ -430,7 +431,9 @@ func (a *area) layout(e *node, cw, ch float32) {
 	a.sync(ed, b, params)
 
 	st := e.st
-	if st.scrollY != a.lastScroll {
+	moved := st.scrollY != a.lastScroll
+	caretMoved := false
+	if moved {
 		a.setScroll(st.scrollY) // the wheel or the scroll bar
 	}
 	reveal := a.reveal
@@ -439,6 +442,7 @@ func (a *area) layout(e *node, cw, ch float32) {
 	a.place(ed, ch, above, below)
 	if a.reveal {
 		a.reveal = false
+		before := a.scroll
 		_, y, h := a.caretAt(ed, ed.caret, ed.composeCaret)
 		switch {
 		case y < a.scroll:
@@ -455,6 +459,11 @@ func (a *area) layout(e *node, cw, ch float32) {
 			a.setScroll(y + float64(h) - float64(ch))
 		}
 		a.place(ed, ch, above, below)
+		caretMoved = !moved && a.scroll != before && e.c.rt.focused == e.id
+		moved = moved || caretMoved
+	}
+	if sync := a.scrollSync; sync != nil {
+		sync.apply(a, ed, ch, above, below, moved)
 	}
 	total := a.hs.top(len(b.paras))
 	if s := max(0, min(a.scroll, total-float64(ch))); s != a.scroll {
@@ -470,6 +479,9 @@ func (a *area) layout(e *node, cw, ch float32) {
 	}
 	st.scrollTo(scrollX, a.scroll)
 	a.lastScroll = a.scroll
+	if sync := a.scrollSync; sync != nil {
+		sync.publish(a, e, ed, ch, moved, caretMoved)
+	}
 	e.contentW, e.contentH = contentW, total+float64(e.padY())
 	if a.laid > maxLaid+a.last-a.first {
 		a.forget(b)

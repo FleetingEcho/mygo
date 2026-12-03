@@ -18,6 +18,10 @@ import (
 // cells apart by tabs. Math, which the editor does not show, stays
 // as written: \[ is an escaped bracket, as everywhere but in math.
 func ParseMarkdown(s string) Text {
+	return parseMarkdown(s, false)
+}
+
+func parseMarkdown(s string, preserveSoftBreaks bool) Text {
 	// Invalid UTF-8 becomes U+FFFD: the halves of a broken sequence,
 	// apart in the source, would meet in the text as one rune, which the
 	// runs count as two.
@@ -26,13 +30,13 @@ func ParseMarkdown(s string) Text {
 	}
 	d := parser.New(parser.GFM | parser.ExtFootnotes | parser.ExtAlerts)
 	d.Set(s)
-	return parseMarkdownDocument(d)
+	return parseMarkdownDocument(d, preserveSoftBreaks, nil)
 }
 
 // parseMarkdownDocument projects an already parsed chunk, retaining the
 // parser's shared cross-chunk reference scope.
-func parseMarkdownDocument(d *parser.Document) Text {
-	m := mdReader{d: d}
+func parseMarkdownDocument(d *parser.Document, preserveSoftBreaks bool, paragraphStarts *[]int) Text {
+	m := mdReader{d: d, preserveSoftBreaks: preserveSoftBreaks, paragraphStarts: paragraphStarts}
 	m.b.buf.Grow(d.SourceLen())
 	m.blocks(0, ParagraphStyle{}, -1)
 	return m.b.text()
@@ -41,12 +45,22 @@ func parseMarkdownDocument(d *parser.Document) Text {
 // mdReader projects the blocks and inlines of a Markdown document
 // directly into the text buffer and run slab of a Text.
 type mdReader struct {
-	d *parser.Document
-	b textBuilder
+	d                  *parser.Document
+	b                  textBuilder
+	preserveSoftBreaks bool
+	paragraphStarts    *[]int
+	inlineEnd          int
 	// html counts the inline HTML tags open, by the attribute they turn
 	// on: <u>, <s>, <b>, <i>, <sup> and <sub> and their synonyms.
 	html  [6]int
 	marks []ui.Color // the background colors of open <mark> tags
+}
+
+func (m *mdReader) start(st ParagraphStyle, sourceOffset int) {
+	if m.paragraphStarts != nil {
+		*m.paragraphStarts = append(*m.paragraphStarts, sourceOffset)
+	}
+	m.b.start(st)
 }
 
 // textBuilder builds the paragraphs of a Text in one byte buffer and
@@ -196,24 +210,24 @@ func (m *mdReader) block(i int, st ParagraphStyle, depth int) {
 	b := m.d.Block(i)
 	switch b.Kind {
 	case parser.Paragraph:
-		m.inlinePara(st, m.d.Inlines(i))
+		m.inlinePara(st, m.d.Inlines(i), b.Start)
 	case parser.Heading:
 		// A heading is no item, as SetHeading and ParseHTML make it.
 		st.Heading, st.List, st.Checked = b.Level, NoList, false
-		m.inlinePara(st, m.d.Inlines(i))
+		m.inlinePara(st, m.d.Inlines(i), b.Start)
 	case parser.ThematicBreak:
 		st.Rule, st.Heading, st.List, st.Checked, st.CodeBlock = true, 0, NoList, false, false
-		m.b.start(st)
+		m.start(st, b.Start)
 	case parser.CodeBlock:
 		st.CodeBlock, st.CodeLanguage, st.Heading = true, b.Language(), 0
 		n := m.d.LineCount(i)
 		for k := range n {
-			line, _ := m.d.Line(i, k)
-			m.b.start(st)
+			line, start := m.d.Line(i, k)
+			m.start(st, start)
 			m.b.add(line, Attributes{})
 		}
 		if n == 0 {
-			m.b.start(st)
+			m.start(st, b.Start)
 		}
 	case parser.HTMLBlock:
 		for _, p := range ParseHTML(m.d.Lines(i)).Paragraphs() {
@@ -223,7 +237,7 @@ func (m *mdReader) block(i int, st ParagraphStyle, depth int) {
 				p.Style.QuoteDepth = depth
 			}
 			p.Style.Indent += st.Indent
-			m.b.start(p.Style)
+			m.start(p.Style, b.Start)
 			for _, r := range p.Runs {
 				m.b.add(r.Text, r.Attributes)
 			}
@@ -271,7 +285,7 @@ func (m *mdReader) block(i int, st ParagraphStyle, depth int) {
 			if m.d.Block(row).Header {
 				rs.Row = HeaderRow
 			}
-			m.b.start(rs)
+			m.start(rs, m.d.Block(row).Start)
 			k := 0
 			for c := range m.d.Children(row) {
 				if k >= len(cols) {
@@ -283,7 +297,7 @@ func (m *mdReader) block(i int, st ParagraphStyle, depth int) {
 				k++
 				m.html, m.marks = [6]int{}, nil
 				in := m.d.Inlines(c)
-				m.inlines(in, 0, len(in), Attributes{}, cell)
+				m.inlines(in, 0, len(in), Attributes{}, " ", cell)
 			}
 			for ; k < len(cols); k++ {
 				if k > 0 {
@@ -314,7 +328,7 @@ func (m *mdReader) item(i int, ist ParagraphStyle, depth int) {
 		if first {
 			first = false
 			if _, ok := m.bareTask(i); ok {
-				m.b.start(ist)
+				m.start(ist, m.d.Block(i).Start)
 				continue
 			}
 			if b.Kind == parser.Paragraph || b.Kind == parser.Heading {
@@ -323,12 +337,12 @@ func (m *mdReader) item(i int, ist ParagraphStyle, depth int) {
 			}
 			// An item starting with code or a list has an empty line of
 			// its own, as it shows.
-			m.b.start(ist)
+			m.start(ist, m.d.Block(i).Start)
 		}
 		m.block(k, under, depth)
 	}
 	if first {
-		m.b.start(ist)
+		m.start(ist, m.d.Block(i).Start)
 	}
 }
 
@@ -357,10 +371,14 @@ func (m *mdReader) bareTask(i int) (checked, ok bool) {
 // inlinePara adds a paragraph of inlines in style st; a hard line break
 // starts another, indented under a list item rather than an item of its
 // own.
-func (m *mdReader) inlinePara(st ParagraphStyle, in []parser.Inline) {
-	m.b.start(st)
+func (m *mdReader) inlinePara(st ParagraphStyle, in []parser.Inline, sourceOffset int) {
+	m.start(st, sourceOffset)
 	m.html, m.marks = [6]int{}, nil
-	m.inlines(in, 0, len(in), Attributes{}, func(s string, a Attributes) {
+	softBreak := " "
+	if m.preserveSoftBreaks && st.Heading == 0 {
+		softBreak = "\n"
+	}
+	m.inlines(in, 0, len(in), Attributes{}, softBreak, func(s string, a Attributes) {
 		for {
 			line, rest, br := strings.Cut(s, "\n")
 			m.b.addLine(line, a)
@@ -371,13 +389,13 @@ func (m *mdReader) inlinePara(st ParagraphStyle, in []parser.Inline) {
 			if st.List != NoList {
 				st = ParagraphStyle{Indent: st.Indent + 1, Quote: st.Quote, QuoteDepth: st.QuoteDepth}
 			}
-			m.b.start(st)
+			m.start(st, m.inlineEnd)
 			s = rest
 		}
 	})
 }
 
-func (m *mdReader) inlines(in []parser.Inline, from, to int, a Attributes, emit func(string, Attributes)) {
+func (m *mdReader) inlines(in []parser.Inline, from, to int, a Attributes, softBreak string, emit func(string, Attributes)) {
 	add := func(s string, a Attributes) {
 		if m.html[0] > 0 {
 			a.Underline = true
@@ -404,12 +422,13 @@ func (m *mdReader) inlines(in []parser.Inline, from, to int, a Attributes, emit 
 	}
 	for k := from; k < to; k = in[k].Next {
 		n := &in[k]
+		m.inlineEnd = n.End
 		x := a
 		switch n.Kind {
 		case parser.Text:
 			add(n.Text, a)
 		case parser.SoftBreak:
-			add(" ", a)
+			add(softBreak, a)
 		case parser.LineBreak:
 			add("\n", a)
 		case parser.Code:
@@ -417,16 +436,16 @@ func (m *mdReader) inlines(in []parser.Inline, from, to int, a Attributes, emit 
 			add(n.Text, x)
 		case parser.Emphasis:
 			x.Italic = true
-			m.inlines(in, k+1, n.Next, x, emit)
+			m.inlines(in, k+1, n.Next, x, softBreak, emit)
 		case parser.Strong:
 			x.Weight = 700
-			m.inlines(in, k+1, n.Next, x, emit)
+			m.inlines(in, k+1, n.Next, x, softBreak, emit)
 		case parser.Strikethrough:
 			x.Strikethrough = true
-			m.inlines(in, k+1, n.Next, x, emit)
+			m.inlines(in, k+1, n.Next, x, softBreak, emit)
 		case parser.Link:
 			x.Link = safeLink(n.Dest)
-			m.inlines(in, k+1, n.Next, x, emit)
+			m.inlines(in, k+1, n.Next, x, softBreak, emit)
 		case parser.Image:
 			x = a.extending()
 			x.Attachment = &Attachment{Name: parser.PlainText(in[k+1 : n.Next]), URL: safeLink(n.Dest)}

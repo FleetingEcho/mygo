@@ -22,6 +22,24 @@ func (v *view) paint(p *ui.Painter, r ui.Rect) {
 		v.clipped = false
 	}
 	v.layout(w, h)
+	if v.linkedReveal {
+		// Viewport queries during the build may have used the old pane
+		// size. Reveal the linked line with this frame's actual wrap.
+		v.linkedReveal = false
+		at := max(0, min(v.linkedCaret, v.shown.Len()))
+		var fraction float64
+		var aligned bool
+		if alignment := v.linkedAlignment; alignment != nil {
+			v.linkedAlignment = nil
+			fraction, aligned = alignment()
+		}
+		if aligned {
+			v.alignTextPosition(at, fraction, h)
+		} else {
+			v.revealTextPosition(at, 0, ui.TextUpstream, h)
+		}
+		v.clampViewport(h)
+	}
 	// Text scrolled partly out of the box is cut at its edges, not painted
 	// over what is around it or over the editor's border and corners:
 	// Element.Clip hides only what children draw, and the editor paints on

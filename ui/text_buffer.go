@@ -250,6 +250,11 @@ func (s TextSnapshot) RuneOffsetOfByte(index int) int {
 	return rope.Prefix(s.root, max(0, min(index, s.ByteLen()))).Runes
 }
 
+// ByteOffsetOfRune returns the UTF-8 byte offset of a rune index.
+func (s TextSnapshot) ByteOffsetOfRune(index int) int {
+	return rope.ByteOfRune(s.root, index)
+}
+
 func (s TextSnapshot) TextForRange(r TextInputRange) (string, TextInputRange) {
 	a, z := s.RuneOffset(min(r.Start, r.End)), s.RuneOffset(max(r.Start, r.End))
 	return nativeText(s.Slice(a, z)), TextInputRange{Start: s.UTF16Offset(a), End: s.UTF16Offset(z)}

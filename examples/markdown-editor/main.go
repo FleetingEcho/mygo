@@ -237,7 +237,11 @@ func restoreDemoImage(doc *mdeditor.Document) {
 	}
 	anchor, caret := doc.Selection()
 	paintDemoImages(doc)
-	doc.SetSelection(anchor, caret)
+	// Setting even the same selection reveals the visual caret. Preserve
+	// the viewport established by the source binding when no repair moved it.
+	if afterAnchor, afterCaret := doc.Selection(); afterAnchor != anchor || afterCaret != caret {
+		doc.SetSelection(anchor, caret)
+	}
 }
 
 func paintDemoImages(doc *mdeditor.Document) {
@@ -316,11 +320,11 @@ func (a *app) splitView(c *ui.Context, doc *mdeditor.Document) {
 			ui.Text(c, "Markdown source").TextColor(c.Theme().Text).FontSize(12)
 			ui.Text(c, "Edit either pane; they update together").TextColor(c.Theme().TextMuted).FontSize(11)
 			raw = binding.RawEditor(c)
-			raw.Fill().FontSize(13)
+			raw.FillWidth().Grow(1).MinHeight(0).FontSize(13)
 		})
 	}, func() {
 		visual = a.visualEditor(c, doc)
-	}).SplitReset(440).Fill()
+	}).SplitReset(440).FillWidth().Grow(1).MinHeight(0)
 	changes, err := binding.Synchronize(raw, visual)
 	if err != nil {
 		log.Printf("Markdown source sync: %v", err)

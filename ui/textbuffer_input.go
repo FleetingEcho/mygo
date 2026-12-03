@@ -84,7 +84,9 @@ func applyBufferChanges(ed *editor, snapshot TextSnapshot) {
 		ed.anchor = mapBufferPosition(ed.anchor, change.Start, removed, inserted, false)
 		first, old, after := ed.buf.replace(change.Start, change.End, change.Replacement)
 		if ed.area != nil {
+			reveal := ed.area.reveal
 			ed.area.edited(&ed.buf, first, old, after)
+			ed.area.reveal = reveal
 		}
 	}
 	ed.published = snapshot

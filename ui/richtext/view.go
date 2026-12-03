@@ -166,19 +166,23 @@ type view struct {
 	// clip is the part of the element the painter's clip showed in the
 	// last paint, from its top, while clipped is true: an editor as tall
 	// as its text, in a scroll container, shows a window of it.
-	clip    [2]float32
-	clipped bool
-	scroll  float64
+	clip          [2]float32
+	clipped       bool
+	scroll        float64
+	scrollVersion uint64
 	// The view keeps its place by paragraph anchor: its top is anchorOff
 	// below the anchor's, or, while anchorText, the view keeps the
 	// anchor's first line where it was when its text was at anchorY in
 	// the content (the caret's paragraph, while the editor is focused).
-	anchor      int
-	anchorOff   float64
-	anchorText  bool
-	anchorY     float64
-	reveal      bool
-	first, last int
+	anchor          int
+	anchorOff       float64
+	anchorText      bool
+	anchorY         float64
+	reveal          bool
+	linkedReveal    bool
+	linkedCaret     int
+	linkedAlignment func() (float64, bool)
+	first, last     int
 	// The selection, in runes: anchor and caret, and the caret's visual
 	// edge.
 	selAnchor, caret int
@@ -1089,6 +1093,7 @@ func (v *view) scrollTo(y float64) bool {
 		return false
 	}
 	v.setScroll(y)
+	v.scrollVersion++
 	return true
 }
 
@@ -1144,28 +1149,62 @@ func (v *view) layout(w, h float32) {
 	v.place(h)
 	if v.reveal {
 		v.reveal = false
-		_, y, ch := v.caretAt(v.caret, v.composeCaret, v.affinity)
-		switch {
-		case y < v.scroll:
-			v.setScroll(y)
-		case y+float64(ch) > v.scroll+float64(h):
-			p := v.shown.paraAt(v.caret)
-			for q, room := p-1, y+float64(ch)-v.hs.top(p); q >= 0 && room < float64(h); q-- {
-				room += float64(v.paraLayout(q).h)
-			}
-			_, y, ch = v.caretAt(v.caret, v.composeCaret, v.affinity)
-			v.setScroll(y + float64(ch) - float64(h))
+		before := v.scroll
+		v.revealTextPosition(v.caret, v.composeCaret, v.affinity, h)
+		if v.focused && v.scroll != before {
+			v.scrollVersion++
 		}
-		v.place(h)
 	}
-	total := v.hs.top(len(v.paras))
-	if s := max(0, min(v.scroll, total-float64(h))); s != v.scroll {
-		v.setScroll(s)
-		v.place(h)
-	}
+	v.clampViewport(h)
 	v.anchorCaret()
 	if v.laid > maxLaid+v.last-v.first {
 		v.forget()
+	}
+}
+
+func (v *view) clampViewport(height float32) {
+	total := v.hs.top(len(v.paras))
+	if scroll := max(0, min(v.scroll, total-float64(height))); scroll != v.scroll {
+		v.setScroll(scroll)
+		v.place(height)
+	}
+}
+
+func (v *view) revealTextPosition(at, extra int, affinity ui.TextAffinity, height float32) {
+	_, y, lineHeight := v.caretAt(at, extra, affinity)
+	switch {
+	case y < v.scroll:
+		v.setScroll(y)
+	case y+float64(lineHeight) > v.scroll+float64(height):
+		p := v.shown.paraAt(at)
+		for q, room := p-1, y+float64(lineHeight)-v.hs.top(p); q >= 0 && room < float64(height); q-- {
+			room += float64(v.paraLayout(q).h)
+		}
+		_, y, lineHeight = v.caretAt(at, extra, affinity)
+		v.setScroll(y + float64(lineHeight) - float64(height))
+	default:
+		return
+	}
+	v.place(height)
+}
+
+func (v *view) alignTextPosition(at int, fraction float64, height float32) {
+	const affinity = ui.TextUpstream
+	_, y, lineHeight := v.caretAt(at, 0, affinity)
+	offset := float64(max(0, height-lineHeight)) * min(max(fraction, 0), 1)
+	if v.scroll == y-offset {
+		return
+	}
+	// Measure the viewport above the target before choosing its offset.
+	// Otherwise an estimate can move the line on the next layout.
+	p := v.shown.paraAt(at)
+	for q, room := p-1, y-v.hs.top(p); q >= 0 && room < offset; q-- {
+		room += float64(v.paraLayout(q).h)
+	}
+	_, y, _ = v.caretAt(at, 0, affinity)
+	if to := max(0, min(y-offset, v.hs.top(len(v.paras))-float64(height))); to != v.scroll {
+		v.setScroll(to)
+		v.place(height)
 	}
 }
 
@@ -1417,6 +1456,59 @@ func (d *Document) ScrollBy(dy float32) bool {
 	}
 	v.services.Invalidate()
 	return true
+}
+
+// ScrollViewport returns the visual editor's scroll anchor as of its most
+// recent layout. Call it on the UI thread.
+func (d *Document) ScrollViewport() (ui.TextScrollViewport, bool) {
+	v := d.laidOut()
+	if v == nil {
+		return ui.TextScrollViewport{}, false
+	}
+	p := v.hs.at(v.scroll)
+	top, bottom := v.hs.top(p), v.hs.top(p+1)
+	return ui.TextScrollViewport{
+		Anchor: ui.TextScrollAnchor{
+			Start:    v.shown.paraStart(p),
+			Fraction: (v.scroll - top) / max(bottom-top, 1),
+			AtEnd:    v.scroll > 0 && v.hs.top(len(v.paras))-float64(v.viewH)-v.scroll < 0.5,
+		},
+		ScrollVersion: v.scrollVersion,
+		TextVersion:   v.version,
+	}, true
+}
+
+// SetScrollAnchor scrolls the visual editor to a paragraph and an offset
+// within it without changing the selection. Call it on the UI thread.
+func (d *Document) SetScrollAnchor(anchor ui.TextScrollAnchor) {
+	v := d.laidOut()
+	if v == nil {
+		return
+	}
+	i := v.shown.paraAt(anchor.Start)
+	v.paraLayout(i)
+	y := v.hs.top(i) + (v.hs.top(i+1)-v.hs.top(i))*min(max(anchor.Fraction, 0), 1)
+	end := max(0, v.hs.top(len(v.paras))-float64(v.viewH))
+	if anchor.AtEnd {
+		y = end
+	}
+	if y = min(y, end); y != v.scroll {
+		v.setScroll(y)
+		v.services.Invalidate()
+	}
+}
+
+// RevealTextPosition scrolls the line containing at into view during the
+// upcoming paint without moving the editor's selection. If alignment is
+// supplied, paint uses its current relative vertical position in [0,1].
+// Call it while building the editor on the UI thread.
+func (d *Document) RevealTextPosition(at int, alignment func() (float64, bool)) {
+	d.lock()
+	v := d.shownIn.Value()
+	d.mu.Unlock()
+	if v != nil && v.doc == d {
+		v.linkedCaret, v.linkedReveal, v.linkedAlignment = at, true, alignment
+	}
 }
 
 // ScrollToParagraph scrolls the editor showing the document to paragraph i

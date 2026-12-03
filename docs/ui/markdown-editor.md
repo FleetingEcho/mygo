@@ -86,7 +86,15 @@ affected top-level Markdown chunks instead of flattening the document per
 keystroke. Raw typing preserves its exact spelling, including incomplete or
 noncanonical Markdown. Visual changes export canonical Markdown only in
 affected regions, and leave raw bytes alone when their canonical export is
-unchanged. Rich-origin updates retain JSON-only attributes and attachment
+unchanged. In this paired view, single line endings within Markdown paragraphs
+remain visible as line breaks in the visual editor. Visual edits may export
+those breaks as paragraph boundaries in the affected region.
+Scrolling either pane follows the corresponding content in the other pane.
+Each pane uses its own paragraph heights, including wrapped text and images.
+While editing in source, the visual pane aligns the edited line with the
+relative height of the source caret in the same frame. Both panes keep
+their own line heights and scroll limits, and the keyboard focus stays in source.
+Rich-origin updates retain JSON-only attributes and attachment
 runtime data; a raw import can require the app to restore application-painted
 attachment callbacks in the changed chunks, as the example's demo image does.
 

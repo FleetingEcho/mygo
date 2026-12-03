@@ -165,6 +165,106 @@ func TestSplitViewSynchronizesBothDirections(t *testing.T) {
 	}
 }
 
+func TestNotionSourceFollowsRepeatedNumberAndEnter(t *testing.T) {
+	a := newApp()
+	a.split = true
+	doc := a.docs[mdeditor.Notion]
+	binding := a.bindings[mdeditor.Notion]
+	tt := ui.NewTester(a.view, 1000, 620)
+	raw, ok := tt.Find("Raw Markdown")
+	if !ok {
+		t.Fatal("raw Markdown editor is not visible")
+	}
+	tt.ClickAt(raw.X+1, raw.Y+1)
+	for range 2 {
+		tt.Key(0, ui.KeyDown)
+	}
+	tt.Key(0, ui.KeyEnter)
+	assertLastLineVisible := func(prefix string) {
+		t.Helper()
+		text := doc.Text().String()
+		at := strings.Index(text, prefix)
+		if at < 0 {
+			t.Fatalf("the typed lines are missing from the visual document")
+		}
+		lastRune := len([]rune(text[:at+len(prefix)-1]))
+		for _, box := range doc.VisibleParagraphs() {
+			if box.Start == lastRune {
+				return
+			}
+		}
+		t.Fatalf("last typed number at rune %d is out of view: %v", lastRune, doc.VisibleParagraphs())
+	}
+	const repetitions = 60
+	for i := range repetitions {
+		tt.TypeKey(0, ui.Key1, "1")
+		prefix := strings.Repeat("\n1", i+1)
+		assertLastLineVisible(prefix)
+		tt.Key(0, ui.KeyEnter)
+		assertLastLineVisible(prefix)
+	}
+	tt.TypeKey(0, ui.Key2, "2")
+	prefix := strings.Repeat("\n1", repetitions) + "\n2"
+	if !strings.Contains(binding.Buffer().String(), prefix) {
+		t.Fatal("source is missing the full repeated input")
+	}
+	assertLastLineVisible(prefix)
+}
+
+func TestNotionCanScrollToLastParagraph(t *testing.T) {
+	const ending = "Scroll back up and watch the outline follow."
+	for _, tc := range []struct {
+		name, label string
+		split       bool
+	}{
+		{"source pane", "Raw Markdown", true},
+		{"visual pane", "Markdown document", true},
+		{"visual only", "Markdown document", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newApp()
+			a.split = tc.split
+			doc := a.docs[mdeditor.Notion]
+			const height = 620
+			tt := ui.NewTester(a.view, 1000, height)
+			pane, ok := tt.Find(tc.label)
+			if !ok {
+				t.Fatalf("%s pane is not visible", tc.label)
+			}
+			move := func(dy float32) { tt.Scroll(pane.X+80, pane.Y+100, 0, dy) }
+			for range 45 {
+				move(100)
+			}
+			viewport, ok := doc.ScrollViewport()
+			if !ok || !viewport.Anchor.AtEnd {
+				t.Fatalf("visual pane did not reach bottom: %+v", viewport)
+			}
+			text := doc.Text()
+			if !strings.HasSuffix(text.String(), ending) {
+				t.Fatal("the final paragraph is missing")
+			}
+			rects, visible := doc.RangeRects(text.Len()-len(ending), text.Len())
+			visual, _ := tt.Find("Markdown document")
+			if !visible || len(rects) == 0 || rects[len(rects)-1].Y+visual.Y+rects[len(rects)-1].H > height+0.5 {
+				t.Fatalf("the final visual paragraph is clipped: %+v (editor %+v)", rects, visual)
+			}
+			move(-140)
+			after, _ := doc.ScrollViewport()
+			if after.Anchor == viewport.Anchor {
+				t.Fatal("scrolling up from the bottom did not move the visual pane")
+			}
+			if tc.label == "Raw Markdown" {
+				tt.ClickAt(pane.X+20, pane.Y+40)
+				tt.Key(ui.Cmd, ui.KeyEnd)
+				caret, ok := tt.TextCaret()
+				if !ok || caret.H <= 0 || caret.Y+caret.H > height+0.5 {
+					t.Fatalf("the raw caret at the end is clipped: %+v", caret)
+				}
+			}
+		})
+	}
+}
+
 func TestSplitViewRestoresOfflineImageRenderer(t *testing.T) {
 	a := newApp()
 	a.split = true

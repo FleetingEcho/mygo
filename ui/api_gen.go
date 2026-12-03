@@ -8213,6 +8213,19 @@ func (_handle Element) SetChanged() Element {
 	return wrapElement(_node.SetChanged())
 }
 
+// SetTextScrollAnchor positions a text area at the next layout, leaving the
+// selection and keyboard focus in place.
+func (_handle Element) SetTextScrollAnchor(anchor TextScrollAnchor) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	_node.markStateRead()
+	return wrapElement(_node.SetTextScrollAnchor(anchor))
+}
+
 // SetTextSelection selects the runes of a text input from start to end, or
 // puts the caret at start when they are equal, and scrolls it into view: the
 // caret after a word the app completed. The offsets are kept within the text.
@@ -8712,6 +8725,19 @@ func (_handle Element) TextRanges(ranges ...TextRange) Element {
 	_ = _ctx
 	_node.markStateRead()
 	return wrapElement(_node.TextRanges(ranges...))
+}
+
+// TextScrollViewport reads the text area's most recent viewport and asks for
+// an updated build when the viewport changes.
+func (_handle Element) TextScrollViewport() (TextScrollViewport, bool) {
+	_node := _handle.node()
+	if _node == nil {
+		return *new(TextScrollViewport), false
+	}
+	_ctx := _node.c
+	_ = _ctx
+	_node.markStateRead()
+	return _node.TextScrollViewport()
 }
 
 // TextSelection returns the selection of a text input as offsets in runes

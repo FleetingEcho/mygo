@@ -416,7 +416,10 @@ func (d *Document) replaceImported(start, end int, text Text) {
 	prefix, _ := d.text.splitParagraphs(first)
 	_, suffix := d.text.splitParagraphs(last)
 	combined := joinParagraphs(joinParagraphs(prefix, text), suffix)
-	d.apply(nil, start, end-start, combined.Len()-prefix.Len()-suffix.Len(), combined)
+	// The splice restores the separator before the suffix, which lies
+	// outside the imported range. Use the net length change for the journal.
+	removed := end - start
+	d.apply(nil, start, removed, removed+combined.Len()-n, combined)
 	clear(d.redo)
 	d.redo = nil
 	d.coalesce = false

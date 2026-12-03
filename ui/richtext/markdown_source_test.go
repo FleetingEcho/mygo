@@ -168,6 +168,55 @@ func TestMarkdownSourceSemanticallyEqualRawImportDoesNotRewriteRich(t *testing.T
 	}
 }
 
+func TestMarkdownSourceTypingBlankLinesKeepsFollowingHeadings(t *testing.T) {
+	const input = "# Playground\n\nWelcome.\n\nEdit this notebook.\n\n## Formatting\n\nTry these marks.\n\n## Lists\n\n- Item"
+	doc := NewDocument(ParseMarkdown(input))
+	doc.SetSelection(doc.Text().Len(), doc.Text().Len())
+	s, err := NewMarkdownSource(doc, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := strings.Index(s.raw.String(), "\n\n## Formatting")
+	for _, r := range "\n\nFirst line\nSecond line\n\nAnother paragraph" {
+		s.raw.Replace(at, at, string(r))
+		at++
+		if _, err := s.Sync(); err != nil {
+			t.Fatalf("typing %q: %v", r, err)
+		}
+		if got, want := doc.Text(), ParseMarkdown(s.raw.String()); !got.Equal(want) {
+			t.Fatalf("after typing %q: got %q, want %q", r, got.String(), want.String())
+		}
+		if got, want := s.lazy.MeasureLen(), doc.Text().Len(); got != want {
+			t.Fatalf("after typing %q: measure = %d, want %d", r, got, want)
+		}
+		if anchor, caret := doc.Selection(); anchor != doc.Text().Len() || caret != anchor {
+			t.Fatalf("after typing %q: selection = (%d, %d), want caret at document end %d", r, anchor, caret, doc.Text().Len())
+		}
+	}
+}
+
+func TestMarkdownSourceMapsCaretToVisualParagraph(t *testing.T) {
+	const raw = "# 示例\r\n\r\n**first\r\nsecond**<br>third\r\n\r\n- item\r\n  continuation\r\n- next"
+	doc := NewDocument(parseMarkdown(raw, true))
+	buffer := ui.NewTextBuffer(raw)
+	source, err := NewMarkdownSourceWithOptions(doc, buffer, MarkdownSourceOptions{PreserveSoftBreaks: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		word      string
+		paragraph int
+	}{
+		{"示例", 0}, {"first", 1}, {"second", 2}, {"third", 3},
+		{"item", 4}, {"continuation", 5}, {"next", 6},
+	} {
+		caret := buffer.RuneOffsetOfByte(strings.Index(raw, tc.word))
+		if got, ok := source.ParagraphAtSource(caret); !ok || got != tc.paragraph {
+			t.Errorf("source caret at %q maps to (%d, %t), want (%d, true)", tc.word, got, ok, tc.paragraph)
+		}
+	}
+}
+
 func TestMarkdownSourceKeepsAttachmentRuntimeOnRichExport(t *testing.T) {
 	draw := func(*ui.Painter, ui.Rect) {}
 	text := TextOf(Paragraph{Runs: []Run{{Text: string(ObjectReplacement), Attributes: Attributes{
@@ -369,7 +418,7 @@ func TestMarkdownSourceBoundedEarlyAndMiddleEdits(t *testing.T) {
 	if !ok {
 		t.Fatal("missing far chunk")
 	}
-	farText := far.Metadata().(Text)
+	farText := far.Metadata().(markdownSourceChunk).text
 	s.raw.Replace(s.raw.RuneOffsetOfByte(at), s.raw.RuneOffsetOfByte(at), "x")
 	if _, err := s.Sync(); err != nil {
 		t.Fatal(err)
@@ -379,7 +428,7 @@ func TestMarkdownSourceBoundedEarlyAndMiddleEdits(t *testing.T) {
 		t.Fatalf("raw edit parsed %d context bytes", got)
 	}
 	after, _ := s.lazy.ChunkAt(farAt + 1)
-	if after != far || !after.Metadata().(Text).Same(farText) {
+	if after != far || !after.Metadata().(markdownSourceChunk).text.Same(farText) {
 		t.Fatal("raw edit rebuilt an unaffected rich chunk")
 	}
 	doc.Edit(func(edit *Edit) {
