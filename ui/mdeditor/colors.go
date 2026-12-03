@@ -1,73 +1,82 @@
 package mdeditor
 
 import (
-	"strings"
+	"fmt"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 )
 
+// paletteColor is a color of the text or background menu. Its name is the
+// Messages' name of the color at index in colorNames' order, so that the menus
+// follow the app's language.
 type paletteColor struct {
-	name  string
+	index int
 	color ui.Color
 }
 
 var textPalette = []paletteColor{
-	{"Default text", ui.Color{}},
-	{"Gray text", ui.RGB(120, 119, 116)},
-	{"Brown text", ui.RGB(159, 107, 83)},
-	{"Orange text", ui.RGB(217, 115, 13)},
-	{"Yellow text", ui.RGB(181, 137, 0)},
-	{"Green text", ui.RGB(15, 123, 15)},
-	{"Blue text", ui.RGB(11, 107, 203)},
-	{"Purple text", ui.RGB(105, 64, 165)},
-	{"Pink text", ui.RGB(173, 26, 114)},
-	{"Red text", ui.RGB(224, 62, 62)},
+	{0, ui.Color{}},
+	{1, ui.RGB(120, 119, 116)},
+	{2, ui.RGB(159, 107, 83)},
+	{3, ui.RGB(217, 115, 13)},
+	{4, ui.RGB(181, 137, 0)},
+	{5, ui.RGB(15, 123, 15)},
+	{6, ui.RGB(11, 107, 203)},
+	{7, ui.RGB(105, 64, 165)},
+	{8, ui.RGB(173, 26, 114)},
+	{9, ui.RGB(224, 62, 62)},
 }
 
 var backgroundPalette = []paletteColor{
-	{"Default background", ui.Color{}},
-	{"Gray background", ui.RGBA(120, 119, 116, 0.28)},
-	{"Brown background", ui.RGBA(159, 107, 83, 0.28)},
-	{"Orange background", ui.RGBA(217, 115, 13, 0.28)},
-	{"Yellow background", ui.RGBA(223, 171, 1, 0.32)},
-	{"Green background", ui.RGBA(15, 123, 15, 0.25)},
-	{"Blue background", ui.RGBA(11, 107, 203, 0.24)},
-	{"Purple background", ui.RGBA(105, 64, 165, 0.24)},
-	{"Pink background", ui.RGBA(173, 26, 114, 0.25)},
-	{"Red background", ui.RGBA(224, 62, 62, 0.25)},
+	{0, ui.Color{}},
+	{1, ui.RGBA(120, 119, 116, 0.28)},
+	{2, ui.RGBA(159, 107, 83, 0.28)},
+	{3, ui.RGBA(217, 115, 13, 0.28)},
+	{4, ui.RGBA(223, 171, 1, 0.32)},
+	{5, ui.RGBA(15, 123, 15, 0.25)},
+	{6, ui.RGBA(11, 107, 203, 0.24)},
+	{7, ui.RGBA(105, 64, 165, 0.24)},
+	{8, ui.RGBA(173, 26, 114, 0.25)},
+	{9, ui.RGBA(224, 62, 62, 0.25)},
 }
 
-func highlightColorMenu(c *ui.Context, doc *Document, readOnly bool) {
+// colorName is the name of color i: Default for 0, then Colors' in order.
+func (m *Messages) colorName(i int) string {
+	names := [...]string{m.Default, m.Colors.Gray, m.Colors.Brown, m.Colors.Orange, m.Colors.Yellow,
+		m.Colors.Green, m.Colors.Blue, m.Colors.Purple, m.Colors.Pink, m.Colors.Red}
+	return names[i]
+}
+
+func highlightColorMenu(c *ui.Context, doc *Document, msg *Messages, readOnly bool) {
 	current := doc.HighlightColor()
 	ui.PopoverMenuButton(c, "▾", func(m *ui.Menu) {
-		if m.Item("Default yellow").Checked(current.A == 0).Chosen() {
+		if m.Item(msg.DefaultYellow).Checked(current.A == 0).Chosen() {
 			doc.ApplyHighlightColor(ui.Color{})
 		}
 		for _, entry := range backgroundPalette[1:] {
-			name := strings.TrimSuffix(entry.name, " background")
-			if m.Item(name).IconColor(entry.color).Checked(current == entry.color).Chosen() {
+			if m.Item(msg.colorName(entry.index)).IconColor(entry.color).Checked(current == entry.color).Chosen() {
 				doc.ApplyHighlightColor(entry.color)
 			}
 		}
-	}).Label("Highlight color").Tooltip("Set highlight color").KeepFocus().Padding(3, 4).Disabled(readOnly)
+	}).Label(msg.HighlightColor).Tooltip(msg.SetHighlightColor).KeepFocus().Padding(3, 4).Disabled(readOnly)
 }
 
 // colorsMenu fills a Color submenu in the order of the Notion reference:
 // text colors, a separator, then background colors.
-func colorsMenu(m *ui.Menu, format func(text bool, color ui.Color)) {
-	m.Item("Text color").Disabled(true)
+func colorsMenu(m *ui.Menu, msg *Messages, format func(text bool, color ui.Color)) {
+	m.Item(msg.TextColor).Disabled(true)
 	for _, entry := range textPalette {
 		entry := entry
-		if m.Item(entry.name).IconColor(entry.color).Chosen() {
+		if m.Item(fmt.Sprintf(msg.TextColorName, msg.colorName(entry.index))).IconColor(entry.color).Chosen() {
 			format(true, entry.color)
 		}
 	}
 	m.Separator()
-	m.Item("Background color").Disabled(true)
+	m.Item(msg.BackgroundColor).Disabled(true)
 	for _, entry := range backgroundPalette {
 		entry := entry
-		if m.Item(entry.name).IconColor(entry.color).Chosen() {
+		if m.Item(fmt.Sprintf(msg.BackgroundColorName, msg.colorName(entry.index))).IconColor(entry.color).Chosen() {
 			format(false, entry.color)
 		}
 	}

@@ -1,6 +1,7 @@
 package mdeditor
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -16,7 +17,7 @@ type codeLanguageDialog struct {
 }
 
 func sameCodeBlock(a, b richtext.ParagraphStyle) bool {
-	return a.CodeBlock && b.CodeBlock && a.CodeLanguage == b.CodeLanguage &&
+	return a.CodeBlock && b.CodeBlock && a.CodeLanguage == b.CodeLanguage && a.Verbatim == b.Verbatim &&
 		a.Indent == b.Indent && a.Quote == b.Quote && a.QuoteDepth == b.QuoteDepth
 }
 
@@ -27,7 +28,7 @@ func buildCodeLanguageMenu(c *ui.Context, doc *Document, state *editorState, edi
 	_, caret := doc.Selection()
 	snapshot := doc.Text()
 	style := snapshot.ParagraphStyleAt(caret)
-	if !style.CodeBlock {
+	if !style.CodeBlock || style.Verbatim != richtext.NoVerbatim {
 		return
 	}
 	start, _ := snapshot.ParagraphRange(caret)
@@ -40,18 +41,20 @@ func buildCodeLanguageMenu(c *ui.Context, doc *Document, state *editorState, edi
 			i--
 		}
 		box = boxes[i]
-		label := "Plain text"
+		label := state.m().PlainText
 		if style.CodeLanguage != "" {
 			label = style.CodeLanguage
 		}
-		ui.Button(c, label+" ▾").Absolute().Right(0).Top(max(0, box.Top-19)).Height(18).MaxWidth(96).Padding(0, 4).FontSize(11).KeepFocus().
-			Disabled(readOnly).Label("Code language: " + label).Tooltip("Change code language").PopoverMenuButton(func(m *ui.Menu) {
+		// In the block's top corner, within its background, which starts a
+		// little above its first line.
+		ui.Button(c, label+" ▾").Absolute().Right(6).Top(max(0, box.Top-5)).Height(18).MaxWidth(96).Padding(0, 4).FontSize(11).KeepFocus().
+			Disabled(readOnly).Label(fmt.Sprintf(state.m().CodeLanguageOf, label)).Tooltip(state.m().ChangeCodeLanguage).PopoverMenuButton(func(m *ui.Menu) {
 			choose := func(language string) {
 				first, last := codeBlockRange(snapshot, start, style)
 				setCodeBlockLanguage(doc, snapshot, first, last, language)
 				editor.Focus(ui.FocusOptions{PreventScroll: true})
 			}
-			if m.Item("Plain text").Checked(style.CodeLanguage == "").Chosen() {
+			if m.Item(state.m().PlainText).Checked(style.CodeLanguage == "").Chosen() {
 				choose("")
 			}
 			if m.Item("JSX").Checked(strings.EqualFold(style.CodeLanguage, "jsx")).Chosen() {
@@ -69,7 +72,7 @@ func buildCodeLanguageMenu(c *ui.Context, doc *Document, state *editorState, edi
 					choose(name)
 				}
 			}
-			if m.Item("Other language…").Chosen() {
+			if m.Item(state.m().OtherLanguage).Chosen() {
 				first, last := codeBlockRange(snapshot, start, style)
 				state.codeLanguage = codeLanguageDialog{open: true, language: style.CodeLanguage,
 					snapshot: snapshot, first: first, last: last}
@@ -138,15 +141,15 @@ func buildCodeLanguageDialog(c *ui.Context, doc *Document, state *editorState, e
 		editor.Focus(ui.FocusOptions{PreventScroll: true})
 	}
 	ui.Modal(c, &dialog.open, func() {
-		ui.Text(c, "Code language").FontSize(18).Bold()
-		if ui.TextInput(c, &dialog.language).Label("Language").Width(215).AutoFocus().Submitted() {
+		ui.Text(c, state.m().CodeLanguage).FontSize(18).Bold()
+		if ui.TextInput(c, &dialog.language).Label(state.m().Language).Width(215).AutoFocus().Submitted() {
 			apply()
 		}
 		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-			if ui.Button(c, "Cancel").Clicked() {
+			if ui.Button(c, state.m().Cancel).Clicked() {
 				dialog.open = false
 			}
-			if ui.PrimaryButton(c, "Apply").Clicked() {
+			if ui.PrimaryButton(c, state.m().Apply).Clicked() {
 				apply()
 			}
 		})

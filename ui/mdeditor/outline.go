@@ -15,7 +15,7 @@ type outlineItem struct {
 	current      bool
 }
 
-func visibleOutline(boxes []richtext.ParagraphBox, text richtext.Text) []outlineItem {
+func visibleOutline(boxes []richtext.ParagraphBox, text richtext.Text, msg *Messages) []outlineItem {
 	var items []outlineItem
 	first := -1
 	if len(boxes) > 0 {
@@ -28,7 +28,7 @@ func visibleOutline(boxes []richtext.ParagraphBox, text richtext.Text) []outline
 		}
 		title := blockTitle(text, box.Start)
 		if title == "" {
-			title = fmt.Sprintf("Heading %d", style.Heading)
+			title = fmt.Sprintf(msg.Heading, style.Heading)
 		}
 		items = append(items, outlineItem{index: box.Index, level: style.Heading, title: title, top: box.Top, current: box.Index == first})
 	}
@@ -53,8 +53,8 @@ func Outline(c *ui.Context, doc *Document) ui.Element {
 	if doc == nil {
 		panic("mdeditor: Outline requires a non-nil Document")
 	}
-	items := visibleOutline(doc.VisibleParagraphs(), doc.Text())
-	column := ui.Column(c).Role(ui.RoleNavigation).Label("Table of contents").Gap(4)
+	items := visibleOutline(doc.VisibleParagraphs(), doc.Text(), &englishMessages)
+	column := ui.Column(c).Role(ui.RoleNavigation).Label(englishMessages.TableOfContents).Gap(4)
 	column.Children(func() { outlineItems(c, doc, items, true) })
 	return column
 }
@@ -97,7 +97,7 @@ func buildOutlineRail(c *ui.Context, doc *Document, state *editorState, editor u
 	}
 	rail.Children(func() {
 		ink := c.Theme().Text
-		trigger := ui.ButtonBase(c).Absolute().Right(0).Top(0).Size(28, railHeight).KeepFocus().Label("Table of contents").Expanded(expanded).
+		trigger := ui.ButtonBase(c).Absolute().Right(0).Top(0).Size(28, railHeight).KeepFocus().Label(state.m().TableOfContents).Expanded(expanded).
 			HandleInput(documentScroll(doc)).
 			Draw(func(p *ui.Painter, r ui.Rect) { drawOutlineTicks(p, r, headings, current, ink) })
 		if trigger.Clicked() {
@@ -157,13 +157,13 @@ const outlineRowHeight = 24
 func buildOutlinePanel(c *ui.Context, doc *Document, state *editorState, headings []richtext.Heading, current int, height float32) {
 	theme := c.Theme()
 	panel := ui.Column(c).Absolute().Right(0).Top(0).Width(242).Padding(8).
-		Background(theme.Surface).Border(1, theme.Border).Radius(16).Role(ui.RoleNavigation).Label("Document outline")
+		Background(theme.Surface).Border(1, theme.Border).Radius(16).Role(ui.RoleNavigation).Label(state.m().DocumentOutline)
 	panel.Children(func() {
 		ui.List(c, &state.outlineList, len(headings), func(i int) {
 			heading := headings[i]
 			title := heading.Title
 			if title == "" {
-				title = fmt.Sprintf("Heading %d", heading.Level)
+				title = fmt.Sprintf(state.m().Heading, heading.Level)
 			}
 			link := ui.ButtonBase(c).Height(outlineRowHeight).Grow(1).Radius(4).
 				Padding(0, 6, 0, 6+float32(heading.Level-1)*11).KeepFocus().Role(ui.RoleLink).Label(title)

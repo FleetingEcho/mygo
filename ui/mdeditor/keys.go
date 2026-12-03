@@ -10,8 +10,9 @@ import (
 // to the underlying editor.
 func editorKeymap(doc *Document, state *editorState, readOnly bool) func(ui.Key, ui.Modifiers) bool {
 	slash := slashKey(doc, state)
+	emoji := emojiKey(doc, state)
 	return func(key ui.Key, mods ui.Modifiers) bool {
-		if slash(key, mods) {
+		if slash(key, mods) || emoji(key, mods) {
 			return true
 		}
 		if key == ui.KeyEscape && state.linkOpen {
@@ -23,6 +24,9 @@ func editorKeymap(doc *Document, state *editorState, readOnly bool) func(ui.Key,
 		}
 		if readOnly {
 			return false
+		}
+		if key == ui.KeyEnter && mods == ui.Shift && breakLine(doc) {
+			return true
 		}
 		if ui.Cmd != ui.Ctrl {
 			switch mods {

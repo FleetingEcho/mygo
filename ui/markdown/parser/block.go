@@ -1328,7 +1328,7 @@ func (p *blockParser) mathStart(container *int) bool {
 	switch {
 	case strings.HasPrefix(rest, "$$"):
 		open, close = "$$", "$$"
-	case strings.HasPrefix(rest, `\[`):
+	case strings.HasPrefix(rest, `\[`) && p.ext&ExtDollarsOnly == 0:
 		open, close = `\[`, `\]`
 	default:
 		return false

@@ -39,7 +39,7 @@ func currentImage(doc *Document) (imageSelection, bool) {
 			at = caret - 1
 		}
 	}
-	if at < 0 {
+	if at < 0 || doc.Text().AttributesAt(at).Attachment.Kind != richtext.ImageObject {
 		return imageSelection{}, false
 	}
 	rect, ok := doc.AttachmentRect(at)
@@ -93,22 +93,27 @@ func buildImageToolbar(c *ui.Context, doc *Document, state *editorState, image i
 		for _, action := range []struct {
 			text, label string
 			align       ui.Align
-		}{{"⇤", "Align image left", ui.Start}, {"↔", "Align image center", ui.Center}, {"⇥", "Align image right", ui.End}} {
+		}{{"⇤", state.m().AlignImageLeft, ui.Start}, {"↔", state.m().AlignImageCenter, ui.Center}, {"⇥", state.m().AlignImageRight, ui.End}} {
 			action := action
 			if ui.Button(c, action.text).KeepFocus().Label(action.label).Clicked() {
 				doc.SetSelection(image.start, image.start)
 				doc.FormatParagraphs(func(p *richtext.ParagraphStyle) { p.Align = action.align })
 			}
 		}
-		if ui.Button(c, "Original size").KeepFocus().Disabled(image.at.Image == nil).Clicked() {
+		if ui.Button(c, state.m().OriginalSize).KeepFocus().Disabled(image.at.Image == nil).Clicked() {
 			resizeImage(doc, image.start, ui.Point{})
 		}
-		if ui.Button(c, "Replace").KeepFocus().Label("Replace image").Disabled(state.imagePicker == nil || state.imageLoading).Clicked() {
+		icons := toolbarIcons()
+		if iconButton(c, icons.replace, state.m().ReplaceImage, state.imagePicker == nil || state.imageLoading).Clicked() {
 			if startImageReplacement(state, image.start) {
 				state.imageReplaceOriginal = image.at
 			}
 		}
-		if ui.Button(c, "Delete").KeepFocus().Label("Delete image").Clicked() {
+		if iconButton(c, icons.download, state.m().DownloadImage, state.downloadImage == nil).Clicked() {
+			state.downloadImage(Image{Name: image.at.Name, URL: image.at.URL, Source: image.at.Image,
+				Width: image.at.Width, Height: image.at.Height, Draw: image.at.Draw})
+		}
+		if iconButton(c, icons.trash, state.m().DeleteImage, false).Clicked() {
 			deleteImage(doc, image.start)
 		}
 	})
@@ -120,9 +125,9 @@ func buildImageResizeHandle(c *ui.Context, doc *Document, state *editorState, te
 	if side > 0 {
 		x = rect.X + rect.W - 3
 	}
-	label := "Resize image left"
+	label := state.m().ResizeImageLeft
 	if side > 0 {
-		label = "Resize image right"
+		label = state.m().ResizeImageRight
 	}
 	handle := ui.ButtonBase(c).Absolute().Left(x).Top(rect.Y+rect.H/2-20).Size(4, 40).
 		KeepFocus().Background(c.Theme().Accent).Radius(2).Cursor(ui.CursorResizeEW).Label(label)

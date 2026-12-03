@@ -448,3 +448,173 @@ func TestMarkdownSourceBoundedEarlyAndMiddleEdits(t *testing.T) {
 		t.Fatalf("rich structure differs from raw Markdown: got %q, want %q", got.String(), want.String())
 	}
 }
+
+// A visual Enter at a paragraph's end leaves an empty paragraph. Markdown only
+// spells it <p></p>, which the source must write and read back, so that both
+// panes stay in step while the paragraph is empty and after it has text.
+func TestMarkdownSourceRichEmptyParagraphStaysInStep(t *testing.T) {
+	doc := NewDocument(ParseMarkdown("Intro\n\nAsk the demo agent.\n\nTail"))
+	s, err := NewMarkdownSource(doc, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	insert := func(at int, text string) {
+		doc.Edit(func(e *Edit) { e.ReplaceString(at, at, text, Attributes{}) })
+		if _, err := s.Sync(); err != nil {
+			t.Fatalf("after inserting %q: %v", text, err)
+		}
+		assertMarkdownSourceTextMatches(t, s)
+		if got, want := s.lazy.MeasureLen(), doc.Text().Len(); got != want {
+			t.Fatalf("after inserting %q: measure = %d, want %d", text, got, want)
+		}
+	}
+	end := strings.Index(doc.Text().String(), "agent.") + len("agent.")
+	insert(end, "\n")
+	insert(end, "\n")
+	if got := s.raw.String(); got != "Intro\n\nAsk the demo agent.\n\n<p></p>\n\n<p></p>\n\nTail" {
+		t.Fatalf("raw = %q", got)
+	}
+	insert(end+1, "new")
+	if !strings.Contains(s.raw.String(), "\n\nnew\n\n<p></p>\n\nTail") {
+		t.Fatalf("raw missed the typed paragraph: %q", s.raw.String())
+	}
+	insert(end+4, "!")
+}
+
+// Backspace into an empty paragraph, a word's trailing space before Enter and
+// Enter at the start of a heading each leave a state Markdown spells only
+// with care; every step must keep the raw source in step with the rich text.
+func TestMarkdownSourceRichEditsAroundEmptyParagraphsStayInStep(t *testing.T) {
+	doc := NewDocument(ParseMarkdown("Intro\n\nAsk the demo agent.\n\n## Head\n\nTail"))
+	s, err := NewMarkdownSourceWithOptions(doc, nil, MarkdownSourceOptions{PreserveSoftBreaks: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := func(name string, at int, del bool, text string) {
+		t.Helper()
+		doc.Edit(func(e *Edit) {
+			if del {
+				e.ReplaceString(at, at+1, "", Attributes{})
+			} else {
+				e.ReplaceString(at, at, text, Attributes{})
+			}
+		})
+		if _, err := s.Sync(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got, want := ParseMarkdown(s.raw.String()), doc.Text(); got.ParagraphCount() != want.ParagraphCount() || got.String() != want.String() {
+			t.Fatalf("%s: raw %q, rich %q", name, s.raw.String(), want.String())
+		}
+		if got, want := s.lazy.MeasureLen(), doc.Text().Len(); got != want {
+			t.Fatalf("%s: measure = %d, want %d", name, got, want)
+		}
+	}
+	step("empty paragraph", 5, false, "\n")
+	step("delete its break", 6, true, "")
+	at := strings.Index(doc.Text().String(), "Ask") + len("Ask")
+	step("trailing space", at, false, " ")
+	step("split after the space", at+1, false, "\n")
+	head := strings.Index(doc.Text().String(), "Head")
+	step("Enter at the start of a heading", head, false, "\n")
+}
+
+type rawEdit struct {
+	at, del int
+	ins     string
+}
+
+// replayRawEdits applies edits to the raw source of a document, one Sync each,
+// and returns what is wrong after the first one that leaves the rich text
+// unlike the Markdown, or "".
+func replayRawEdits(source string, edits []rawEdit) string {
+	doc := NewDocument(ParseMarkdown(source))
+	s, err := NewMarkdownSourceWithOptions(doc, nil, MarkdownSourceOptions{PreserveSoftBreaks: true})
+	if err != nil {
+		return err.Error()
+	}
+	for i, e := range edits {
+		n := len([]rune(s.raw.String()))
+		at := min(e.at, n)
+		s.raw.Replace(at, min(at+e.del, n), e.ins)
+		if _, err := s.Sync(); err != nil {
+			return fmt.Sprintf("edit %d %+v: %v", i, e, err)
+		}
+		if got, want := doc.Text().String(), parseMarkdown(s.raw.String(), true).String(); got != want {
+			return fmt.Sprintf("edit %d %+v\n raw  %q\n rich %q\n want %q", i, e, s.raw.String(), got, want)
+		}
+	}
+	return ""
+}
+
+const rawEditSource = "# Title\n\nFirst paragraph here.\n\nSecond paragraph.\n\n- item one\n- item two\n\n> quote\n\nLast one."
+
+// An empty first paragraph, such as the heading of "# " alone, has no characters.
+// The chunks after it must still know that a paragraph, and so a separator,
+// comes before them, or a later edit replaces the wrong range.
+func TestMarkdownSourceRawEditsAfterAnEmptyFirstParagraph(t *testing.T) {
+	for name, edits := range map[string][]rawEdit{
+		"heading emptied, then a break further on": {{2, 0, "\n\n"}, {22, 0, "\n\n"}},
+		"heading emptied, then a soft break":       {{2, 0, "\n"}, {25, 0, "\n"}},
+		"heading emptied, then a deletion":         {{1, 0, "\n\n"}, {31, 1, ""}},
+		"heading emptied, then a letter":           {{2, 0, "\n\n"}, {17, 0, "x"}, {70, 1, ""}},
+		"empty paragraphs at the start":            {{0, 0, "\n\n"}, {2, 0, "\n\n"}, {35, 0, "\n"}, {75, 1, ""}},
+	} {
+		if failure := replayRawEdits(rawEditSource, edits); failure != "" {
+			t.Errorf("%s: %s", name, failure)
+		}
+	}
+}
+
+func TestMarkdownSourceRandomRawEditsKeepRichInStep(t *testing.T) {
+	for seed := int64(0); seed < 300; seed++ {
+		r := rand.New(rand.NewSource(seed))
+		var edits []rawEdit
+		for range 25 {
+			at := r.Intn(90)
+			switch r.Intn(4) {
+			case 0:
+				edits = append(edits, rawEdit{at, 0, "\n\n"})
+			case 1:
+				edits = append(edits, rawEdit{at, 1, ""})
+			case 2:
+				edits = append(edits, rawEdit{at, 0, "x"})
+			default:
+				edits = append(edits, rawEdit{at, 0, "\n"})
+			}
+		}
+		if failure := replayRawEdits(rawEditSource, edits); failure != "" {
+			t.Fatalf("seed %d: %s", seed, failure)
+		}
+	}
+}
+
+// Undo holds whole texts. Once the source has changed the rich text, they are
+// stale: undoing a step of before would put back text the source never had and
+// leave the two unlike. The history ends with the import instead.
+func TestMarkdownSourceImportEndsTheUndoHistory(t *testing.T) {
+	doc := NewDocument(ParseMarkdown("# Title\n\nFirst paragraph.\n\nSecond paragraph."))
+	s, err := NewMarkdownSourceWithOptions(doc, nil, MarkdownSourceOptions{PreserveSoftBreaks: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.SetSelection(doc.Text().Len(), doc.Text().Len())
+	doc.InsertText(" more")
+	if _, err := s.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if !doc.CanUndo() {
+		t.Fatal("the visual edit is not undoable before the source changes")
+	}
+	raw := s.raw.String()
+	s.raw.Replace(2, 2, "New ")
+	if _, err := s.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if doc.CanUndo() {
+		t.Fatal("undo stays available across a source edit, with texts that predate it")
+	}
+	doc.Undo() // nothing to undo: must change nothing
+	if got, want := doc.Text().String(), parseMarkdown(s.raw.String(), true).String(); got != want {
+		t.Fatalf("rich %q does not match the source %q (was %q)", got, want, raw)
+	}
+}

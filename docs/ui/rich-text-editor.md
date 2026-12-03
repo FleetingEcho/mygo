@@ -221,6 +221,8 @@ made through the document. `EditorOptions` set:
 - `NoMarkdown`, which turns the Markdown shortcuts off;
 - `OnLink`, to open links itself instead of the system;
 - `OnLinkCommand`, to ask for a link's URL on ⌘K, as in a popover;
+- `ParseText`, to turn plain text pasted into formatted text, as an editor
+  of Markdown does;
 - `TagStyle`, to style the runs that carry a `Tag`.
 - `Menu`, to build the context menu in place of the editor's own, as an app
   with a menu of its own opens it;
@@ -631,7 +633,9 @@ in `ui/richtext`).
   spans and marks. Rows with no header go under an empty one, as Markdown
   has no table without.
 
-Paragraph alignment and justification, fonts and foreground colors have no
+`SetAlign` in a table aligns the columns of the cells selected, which the
+delimiter row keeps. Paragraph alignment and justification, fonts and
+foreground colors have no
 Markdown and are left out; alert kinds, fence languages and highlight
 backgrounds are preserved as described above.
 
@@ -644,6 +648,13 @@ text reads as it's written, not bold, as it was when the rows were
 paragraphs, for it shows bold by the theme. Math stays as written, as the
 editor does not show it. What `Markdown` writes reads back the same, but
 for the empty header of rows that had none.
+
+`ParseMarkdownWith` with `MarkdownOptions.Extensions` reads a document to be
+edited and written back: math, footnotes and `[TOC]` as objects, front matter
+and HTML the text can't show as their source (`ParagraphStyle.Verbatim`,
+`HTMLObject`), and hard line breaks, and with `PreserveSoftBreaks` soft ones,
+as line separators (U+2028) in their paragraph
+(`Attributes.SoftBreak` marks a soft one).
 
 ## Incremental Markdown source
 

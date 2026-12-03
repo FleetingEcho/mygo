@@ -55,13 +55,16 @@ type clipAttributes struct {
 	Code          bool    `json:"code,omitempty"`
 	Link          string  `json:"link,omitempty"`
 	Tag           string  `json:"tag,omitempty"`
+	SoftBreak     bool    `json:"softBreak,omitempty"`
 }
 
 type clipAttachment struct {
-	Name   string  `json:"name,omitempty"`
-	URL    string  `json:"url,omitempty"`
-	Width  float32 `json:"width,omitempty"`
-	Height float32 `json:"height,omitempty"`
+	Name   string     `json:"name,omitempty"`
+	URL    string     `json:"url,omitempty"`
+	Width  float32    `json:"width,omitempty"`
+	Height float32    `json:"height,omitempty"`
+	Kind   ObjectKind `json:"kind,omitempty"`
+	Source string     `json:"source,omitempty"`
 }
 
 // copies keeps the last text copied in this process, by the name its
@@ -118,7 +121,7 @@ func clipOf(t Text) clipText {
 			a := r.Attributes
 			cr := clipRun{Text: r.Text, Attributes: clipAttributes{
 				Font: a.Font, Size: a.Size, Weight: a.Weight, Italic: a.Italic, Underline: a.Underline,
-				Strikethrough: a.Strikethrough, Script: a.Script, Code: a.Code, Link: a.Link, Tag: a.Tag,
+				Strikethrough: a.Strikethrough, Script: a.Script, Code: a.Code, Link: a.Link, Tag: a.Tag, SoftBreak: a.SoftBreak,
 			}}
 			if a.Color.A > 0 {
 				cr.Attributes.Color = cssColor(a.Color)
@@ -128,7 +131,10 @@ func clipOf(t Text) clipText {
 			}
 			if at := a.Attachment; at != nil {
 				w, h := at.size()
-				cr.Attachment = &clipAttachment{Name: at.Name, URL: at.URL, Width: w, Height: h}
+				cr.Attachment = &clipAttachment{Name: at.Name, URL: at.URL, Width: w, Height: h, Kind: at.Kind, Source: at.Source}
+				if at.Kind != ImageObject {
+					cr.Attachment.Width, cr.Attachment.Height = 0, 0
+				}
 			}
 			cp.Runs = append(cp.Runs, cr)
 		}
@@ -167,12 +173,16 @@ func (c clipText) text() Text {
 			a := Attributes{
 				Font: cr.Attributes.Font, Size: cr.Attributes.Size, Weight: cr.Attributes.Weight, Italic: cr.Attributes.Italic,
 				Underline: cr.Attributes.Underline, Strikethrough: cr.Attributes.Strikethrough, Script: cr.Attributes.Script, Code: cr.Attributes.Code,
-				Link: safeLink(cr.Attributes.Link), Tag: cr.Attributes.Tag,
+				Link: safeLink(cr.Attributes.Link), Tag: cr.Attributes.Tag, SoftBreak: cr.Attributes.SoftBreak,
 			}
 			a.Color, _ = parseCSSColor(cr.Attributes.Color)
 			a.Background, _ = parseCSSColor(cr.Attributes.Background)
 			if at := cr.Attachment; at != nil {
-				a.Attachment = &Attachment{Name: at.Name, URL: at.URL, Width: side(at.Width), Height: side(at.Height)}
+				if at.Kind != ImageObject && at.Kind <= HTMLObject {
+					a.Attachment = NewObject(at.Kind, at.Source)
+				} else {
+					a.Attachment = &Attachment{Name: at.Name, URL: at.URL, Width: side(at.Width), Height: side(at.Height)}
+				}
 			}
 			p.Runs = append(p.Runs, Run{Text: cr.Text, Attributes: a})
 		}
@@ -191,9 +201,11 @@ func (c clipText) text() Text {
 	return TextOf(paras...)
 }
 
+var plainReplacer = strings.NewReplacer(string(ObjectReplacement), "", string(CellLineBreak), "\n")
+
 // PlainText returns t as plain text, its attachments left out.
 func (t Text) PlainText() string {
-	return strings.ReplaceAll(t.String(), string(ObjectReplacement), "")
+	return plainReplacer.Replace(t.String())
 }
 
 // clipboardData returns t as the clipboard takes it: in the format of
@@ -215,10 +227,28 @@ func (v *view) copySelection() {
 	v.services.WriteClipboardData(clipboardData(v.shown.Slice(a, z)))
 }
 
+// parseText asks the app what pasted plain text stands for. Within code it is
+// only text.
+func (v *view) parseText(s string) (Text, bool) {
+	if v.opts.ParseText == nil || v.opts.ReadOnly {
+		return Text{}, false
+	}
+	a, _ := v.selection()
+	p := v.shown.paraAt(a)
+	if v.para(p).style.CodeBlock || v.shown.AttributesAt(a).Code {
+		return Text{}, false
+	}
+	t, ok := v.opts.ParseText(normalizeNewlines(s))
+	return t, ok && t.Len() > 0
+}
+
 // paste replaces the selection with what the clipboard holds: the richest
 // format the editor reads, or its plain text in the typing attributes when
 // matching the style.
 func (v *view) paste(matchStyle bool) {
+	if v.opts.OnPaste != nil && v.opts.OnPaste() {
+		return
+	}
 	var t Text
 	ok := false
 	if !matchStyle {
@@ -251,17 +281,25 @@ func (v *view) paste(matchStyle bool) {
 		}
 		if !ok {
 			if b, err := d.Read(transfer.Text); err == nil && len(b) > 0 {
-				v.pasteText(string(b))
-				return
+				if t, ok = v.parseText(string(b)); !ok {
+					v.pasteText(string(b))
+					return
+				}
 			}
 		}
 	}
 	if !ok {
 		s := v.services.ReadClipboard()
-		if s != "" {
-			v.pasteText(s)
+		if s == "" {
+			return
 		}
-		return
+		if !matchStyle {
+			t, ok = v.parseText(s)
+		}
+		if !ok {
+			v.pasteText(s)
+			return
+		}
 	}
 	v.record(false)
 	d := v.doc

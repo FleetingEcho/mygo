@@ -19,6 +19,7 @@ func BubbleMenu(c *ui.Context, doc *Document) ui.Element {
 
 func bubbleButtons(c *ui.Context, doc *Document, state *editorState) {
 	t := c.Theme()
+	msg := state.m()
 	formatting := doc.Formatting()
 	button := func(label, name string, on bool, run func()) ui.Element {
 		b := ui.Button(c, label).KeepFocus().Label(name).Padding(3, 6).Role(ui.RoleToggleButton).Checked(on)
@@ -32,29 +33,32 @@ func bubbleButtons(c *ui.Context, doc *Document, state *editorState) {
 	}
 	ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {
 		ui.PopoverMenuButton(c, "T⌄", func(m *ui.Menu) {
-			for _, item := range DefaultSlashItems()[:9] {
+			for _, item := range msg.Blocks[:9] {
 				item := item
 				if m.Item(item.Title).Chosen() {
 					doc.FormatParagraphs(func(p *richtext.ParagraphStyle) { setSlashStyle(item, p) })
 				}
 			}
-		}).KeepFocus().Label("Turn into")
-		button("B", "Bold", formatting.Bold == richtext.FormatOn, doc.ToggleBold).Bold()
-		button("I", "Italic", formatting.Italic == richtext.FormatOn, doc.ToggleItalic).Italic()
-		button("S", "Strikethrough", formatting.Strikethrough == richtext.FormatOn, doc.ToggleStrikethrough).Strikethrough()
-		button("</>", "Code", formatting.Code == richtext.FormatOn, doc.ToggleCode)
-		button("▧", "Highlight", formatting.Highlight == richtext.FormatOn, doc.ToggleHighlight)
-		highlightColorMenu(c, doc, false)
+		}).KeepFocus().Label(msg.TurnInto)
+		button("B", msg.Bold, formatting.Bold == richtext.FormatOn, doc.ToggleBold).Bold()
+		button("I", msg.Italic, formatting.Italic == richtext.FormatOn, doc.ToggleItalic).Italic()
+		button("S", msg.Strikethrough, formatting.Strikethrough == richtext.FormatOn, doc.ToggleStrikethrough).Strikethrough()
+		button("</>", msg.CodeInline, formatting.Code == richtext.FormatOn, doc.ToggleCode)
+		button("▧", msg.Highlight, formatting.Highlight == richtext.FormatOn, doc.ToggleHighlight)
+		highlightColorMenu(c, doc, msg, false)
 		ui.PopoverMenuButton(c, "A⌄", func(m *ui.Menu) {
-			colorsMenu(m, func(text bool, color ui.Color) { setSelectionColor(doc, text, color) })
-		}).KeepFocus().Label("Text and highlight color")
-		link := button("↗", "Link", formatting.Link != "", func() { openLink(doc, state) })
+			colorsMenu(m, msg, func(text bool, color ui.Color) { setSelectionColor(doc, text, color) })
+		}).KeepFocus().Label(msg.TextAndHighlight)
+		link := button("↗", msg.Link, formatting.Link != "", func() { openLink(doc, state) })
 		buildLinkPopover(c, doc, state, link, false)
 	})
 }
 
 func buildBubbleMenu(c *ui.Context, doc *Document, state *editorState, text ui.Element) {
-	if text.Pressed() || doc.Formatting().Paragraph.CodeBlock {
+	found := state.find.selected(doc)
+	if text.Pressed() || found || state.find.open && !text.Focused() || doc.Formatting().Paragraph.CodeBlock {
+		// While searching, the selection is the search's, or the keys are in
+		// its bar.
 		return
 	}
 	rects, ok := doc.SelectionRects()
@@ -71,7 +75,7 @@ func buildBubbleMenu(c *ui.Context, doc *Document, state *editorState, text ui.E
 	ui.Overlay(c, func() {
 		panel := ui.Box(c).AttachTo(anchor, ui.AnchorTopLeft, ui.AnchorBottomLeft).KeepFocus().
 			Background(c.Theme().Surface).Border(1, c.Theme().Border).Radius(c.Theme().Radius).Padding(3).
-			Label("Selection formatting")
+			Label(state.m().SelectionFormatting)
 		panel.Children(func() { bubbleButtons(c, doc, state) })
 	})
 }

@@ -16,7 +16,20 @@ func startImageReplacement(state *editorState, at int) bool {
 }
 
 func beginImagePicker(state *editorState, replaceAt int) bool {
-	if state.imagePicker == nil || state.imageLoading {
+	picker := state.imagePicker
+	if picker == nil {
+		return false
+	}
+	return beginImageLoad(state, replaceAt, func(ctx context.Context) ([]Image, error) {
+		image, err := picker(ctx)
+		return []Image{image}, err
+	})
+}
+
+// beginImageLoad runs load off the main thread and inserts what it returns,
+// in one place at a time: false while an earlier one is still loading.
+func beginImageLoad(state *editorState, replaceAt int, load func(context.Context) ([]Image, error)) bool {
+	if state.imageLoading {
 		return false
 	}
 	state.imageReplaceAt = replaceAt
@@ -29,10 +42,10 @@ func beginImagePicker(state *editorState, replaceAt int) bool {
 	if state.imageResults == nil {
 		state.imageResults = make(chan imageResult, 1)
 	}
-	results, picker, services := state.imageResults, state.imagePicker, state.services
+	results, services := state.imageResults, state.services
 	go func() {
-		image, err := picker(ctx)
-		results <- imageResult{generation: generation, image: image, err: err}
+		images, err := load(ctx)
+		results <- imageResult{generation: generation, images: images, err: err}
 		services.Invalidate()
 	}()
 	return true
@@ -53,17 +66,18 @@ func drainImageResults(doc *Document, state *editorState) {
 				}
 				continue
 			}
-			image := result.image
-			if image.Source == nil && image.URL == "" && image.Name == "" {
-				continue
-			}
-			attachment := &richtext.Attachment{
-				Name: image.Name, URL: image.URL, Image: image.Source,
-				Width: image.Width, Height: image.Height, Draw: image.Draw,
-			}
-			if state.imageReplaceAt >= 0 {
-				replaceAttachment(doc, state.imageReplaceAt, attachment, state.imageReplaceOriginal)
-			} else {
+			for _, image := range append(result.images, result.image) {
+				if image.Source == nil && image.URL == "" && image.Name == "" {
+					continue
+				}
+				attachment := &richtext.Attachment{
+					Name: image.Name, URL: image.URL, Image: image.Source,
+					Width: image.Width, Height: image.Height, Draw: image.Draw,
+				}
+				if state.imageReplaceAt >= 0 {
+					replaceAttachment(doc, state.imageReplaceAt, attachment, state.imageReplaceOriginal)
+					break
+				}
 				insertBlockImage(doc, attachment)
 			}
 		default:

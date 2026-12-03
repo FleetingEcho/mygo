@@ -1,18 +1,16 @@
 # Markdown editor
 
-Package `ui/mdeditor` is a pure-Go Markdown editor for native UI. Three presets
+Package `ui/mdeditor` is a pure-Go Markdown editor for native UI. Two presets
 share one [rich-text editor](rich-text-editor.md), rather than maintaining
-three text implementations:
+two text implementations:
 
 - **Simple:** a formatting toolbar above a centered reading column.
 - **Notion:** block handles, slash commands, a selection bubble, a heading
   outline, alert callouts and syntax-colored code cards.
-- **Agent:** Simple's editing surface, zoom controls and a model-agnostic
-  prompt/review bar.
 
-The package imports `ui/editor` only for its tokenizers. It has no model SDK,
-file-dialog, networking or backend dependency. Apps and adapter plugins supply
-those capabilities explicitly.
+The package imports `ui/editor` only for its tokenizers. It has no
+file-dialog, networking or backend dependency. Apps supply those capabilities
+explicitly.
 
 ```go
 import "github.com/egoist/mygo/ui/mdeditor"
@@ -44,12 +42,8 @@ Markdown intentionally loses alignment and application paragraph IDs. HTML,
 Markdown, RTF and clipboard exchange remain available through `Rich().Text()`.
 
 `View.Changed` reports direct user edits and every document-version change from
-commands, slash items, images, undo/redo, the application or accepted agent
-changes. It does not depend only on the caret view's user-input flag. Read it
+commands, slash items, images, undo/redo, the application. It does not depend only on the caret view's user-input flag. Read it
 once per build, not from multiple independent save paths.
-
-`View.AgentSession()` exposes the current review session when an agent exists.
-Call review commands on the UI thread.
 
 ## Live Markdown source and preview
 
@@ -105,6 +99,19 @@ sync result reports raw changes, rich changes and full resets. Continue to
 persist rich-text JSON, not Markdown, when alignment, IDs, fonts, foreground
 colors or attachment runtime state must be preserved.
 
+**Make the visual pane a read-only preview beside the source.** The binding
+supports editing in both panes, but Markdown cannot spell some states a visual
+edit makes, such as an empty list or task item, or an empty paragraph with an
+alignment. The source then waits until the state has text again, and a
+randomized test of both panes still finds such cases. The example therefore
+builds the visual editor with `Options.ReadOnly` while the source is open:
+every visual command is off (typing, paste, cut, undo, the toolbar, the block
+handles, the slash menu, the image controls, dropping files), selecting and
+copying still work, and only the source is edited. Closing the source returns
+the visual editor to normal; what was edited meanwhile is in the source when it
+opens again. An app that wants two-way editing builds the editor without
+`ReadOnly` and accepts that source updates for those states are deferred.
+
 The example enables this paired view with **Source**:
 `go run ./examples/markdown-editor`.
 
@@ -121,30 +128,65 @@ view := mdeditor.Editor(c, doc, mdeditor.Options{
 })
 ```
 
-`Preset` is `Simple`, `Notion` or `AgentPreset` (the interface is named
-`Agent`). Presets are option bundles, not separate document engines.
+`Preset` is `Simple` or `Notion`. Presets are option bundles, not separate
+document engines.
 
 - `Toolbar`: nil selects the preset's toolbar; `&ToolbarOptions{}` disables it;
   `ToolbarOptions{Zoom:true}` adds zoom controls. The configuration type is
   named `ToolbarOptions` so the standalone builder can be `Toolbar`.
-- The toolbar's **More document actions** menu copies or downloads the whole
-  document as Markdown. Configure `Options.DownloadMarkdown` with the
-  app's save action to enable downloads. The example offers `document.md`
+- The **Copy Markdown** and **Download Markdown** buttons at the right of the
+  toolbar copy or download the whole document as Markdown. Configure
+  `Options.DownloadMarkdown` with the app's save action to enable downloads. The example offers `document.md`
   through the native save picker or the browser's download flow.
 - `Bubble`: shows formats above a non-empty selection.
 - `Slash`: nil selects the preset's items; an empty non-nil slice disables the
   menu. `DefaultSlashItems` returns editable defaults.
 - `Handles` and `Outline`: add block controls and the heading rail;
   Notion enables them.
-- `Agent`: supplies an `Agent` backend and enables the prompt/review bar.
 - `Theme`: independently supplies a native `ui.Theme` and `richtext.Theme`.
-  `Dark` optionally scopes the editor and adds a theme toggle.
+  `Dark` optionally scopes the editor to light or dark.
 - `ImagePicker`: an async app callback that chooses and decodes an image off
   the main thread, returning `Image{Source, Name, URL, Width, Height}`. `Draw`
   can instead supply an app-painted preview. Add inserts an attachment-only
   paragraph; Replace substitutes only the selected attachment. Both are one
   undo step.
-- `OnError`: receives asynchronous picker, agent and review errors.
+- `ImageStore`, `ImageFolder`, `ImageBase`: dropping image files on the editor
+  and pasting a picture from the clipboard. A dialog asks which folder the
+  images go in (`ImageFolder`, `assets` unless set; with `ImageBase`, the document's
+  folder, the field holds the full path, caret after it, and links stay relative
+  when it is under that folder), then `ImageStore(ctx, files, folder)`
+  runs off the main thread and returns the `Image`s to insert, one block each.
+  A file is an `ImageFile`: a dropped one has a `Path`; a pasted picture has its
+  PNG `Data` and a generated name, `image-20261203-153012.png`. A paste takes
+  the picture only when the clipboard has no text, as after a screenshot or
+  "Copy Image" in a browser; cells copied from a spreadsheet, which also put
+  their picture there, paste as text. The editor never touches the file system:
+  copying, naming and decoding are the app's, as with `ImagePicker`. Non-image
+  files are reported to `OnError` and skipped; Escape or Cancel adds nothing.
+  Nil `ImageStore` leaves drops to the window and a picture paste does nothing.
+  The example's store creates the folder, never overwrites (an identical file,
+  a screenshot pasted twice included, is reused; a different one with the same
+  name gets `-1`, `-2`), makes names safe for every file system, writes
+  relative, escaped links, and takes back what it wrote when one file of a
+  drop fails.
+- `SourceMode`: adds a Source button, a code icon, at the right of the
+  toolbar, before the copy and download buttons. It shows the document's Markdown in the code editor of `ui/editor` (Markdown highlighted, a minimap, line numbers, folding, finding) in the editor's place
+  (the formatting controls give way, and the same button, now the Editor button, returns), and what
+  is typed reaches the document as it is typed, so nothing is applied when the
+  source is left. It is built off the UI thread, as a large document takes seconds to write as Markdown and parse: the editor gives way to a note (`Messages.PreparingSource`) at once, and the source replaces it when ready; the Editor button leaves meanwhile and drops it. It is built with a `Binding` made when the source opens, from
+  the document as it is then; a document the source cannot be built from stays
+  in the editor and the error goes to `OnError`. Off in a read-only editor and
+  without a toolbar. The example turns it on, besides its side-by-side
+  comparison, which is a separate toggle in its header.
+- `DownloadImage`: the app's save action for the image selected in the
+  inspector, called on the UI thread with its `Image{Name, URL, Source}`. The
+  inspector's Download button is off without it. The example reads the file or
+  address the image names (a link relative to the document's folder, an
+  absolute path, or `http(s)`), proposes its own file name, or the image's name
+  with the extension its content has, and saves through the native save panel
+  (a link that downloads in the browser).
+- `Messages`: the texts the editor shows (see "Languages"). Nil is English.
+- `OnError`: receives asynchronous picker and image errors.
 
 Toolbar and command controls keep the text selection focused where the native
 controls support it. Active toggle states come from `Document.Formatting`;
@@ -175,7 +217,6 @@ Type a hyphen followed by a space at the start of a paragraph to begin a bullet 
 | Mod-K | Open the link URL field; Enter applies, Open uses `ui.SafeToOpen`, Remove unsets |
 | Mod-Z / Mod-Shift-Z / Mod-Y | Undo / redo / redo |
 | Up, Down, Enter, Escape in a slash menu | Move, choose, dismiss without deleting `/query` |
-| Enter / Shift-Enter in the agent prompt | Send or stop / insert a newline |
 | Stop | Cancel the request and discard its pending proposals |
 
 ## Slash and block controls
@@ -253,66 +294,111 @@ preserved. Release commits one undoable edit, and cancellation restores the
 original dimensions. `AttachmentRect` gives the inspector the painted image box.
 
 Loading/decoding stays in app code, including caches and browser file-drop
-policy. The example opens a native image chooser and decodes files in the
-worker, and its Notion document includes an offline drawn preview. No OS picker
-or network fetch happens implicitly.
+policy (see `ImageStore` for files dropped on the editor). The example opens a native image chooser and decodes files in the
+worker, and its Notion document includes an offline drawn preview. The
+library never opens a picker or fetches an address itself. The example loads
+the images a document names, off the UI thread: `http(s)` addresses, and files
+below the working directory, with a labeled placeholder of the declared size
+until a picture arrives or if it cannot load.
 
-## Agents and review
+## Writing
 
-An adapter implements one interface, called off the main thread:
+- **Find and replace** (off with `NoFind`): ⌘F (Ctrl+F) opens a bar that
+  highlights the matches, with Match case, Whole word and Regular expression.
+  Enter or ⌘G goes to the next, ⇧⌘G to the previous, Escape closes. ⌘⌥F (Ctrl+H)
+  adds replacing; Replace all is one step of undo. The source of `SourceMode`
+  has the code editor's own find.
+- **Typing makes the block**: `# `, `- `, `1. `, `[ ] `, `> `, three backticks
+  and Enter, `---`, `**bold**`, `*italic*`, `` `code` ``, `~~struck~~`,
+  `==highlighted==`, `[text](url)`, `$x^2$`, `$$` and Enter, `[^1]`, and
+  `[toc]` and Enter.
+- **Shift-Enter** starts a line within the paragraph; Enter starts a paragraph.
+- **Pasting Markdown** (off with `NoMarkdownPaste`): plain text that holds
+  Markdown's marks arrives formatted. Paste and match style, and pasting into
+  code, leave it as it is.
+- **Table columns** align from the toolbar's alignment buttons and the table
+  menu, and are written in the table's delimiter row.
+- **Pairs** (off with `NoAutoPair`): an opening bracket or quote adds its closing
+  one, typing the closing one goes over it, and Backspace between an empty pair
+  takes both.
+- **Emoji** (off with `NoEmoji`): `:roc` lists the emoji of that name under the
+  caret (arrows, Enter or Tab), and `:rocket:` typed whole becomes one.
+- **Counts**: `StatusBar` shows words and characters at the foot, of the
+  selection too. Each ideograph, kana and hangul syllable is a word. A document
+  over 200,000 characters is counted off the UI thread.
+
+## What it keeps
+
+`NewDocument`, `SetMarkdown` and `Binding` read a document to be written back
+(`richtext.MarkdownOptions.Extensions`), so what the editor cannot show is not
+lost:
+
+- **Front matter**, `---` (YAML) or `+++` (TOML) at the very start, is a block
+  of its source, edited as text and written back between its fences.
+- **HTML comments** and blocks with elements the text cannot show, such as
+  `<details>` or `<video>`, are blocks of their source. Such tags and comments
+  within a line stand in it as written. Blocks of the tags the editor shows
+  (`<p>`, `<img>`, headings, lists, tables and the like) still read as text;
+  once written from the text they are Markdown, without attributes such as
+  `align` or `width`.
+- **Lines within a paragraph** stay lines, shown as such: a soft break is
+  written as the line ending it was, with no space put between Chinese or
+  Japanese lines, and a hard break (`\` or two spaces at the end) with the
+  backslash. Both are a line separator (U+2028) in the text, the soft one
+  marked `richtext.Attributes.SoftBreak`.
+- `H~2~O` and `snake_case` are written without escapes.
+
+Markdown's other spellings are normalized when written from the text: `*` lists
+become `-`, Setext headings `#`, `~~~` fences backticks, and reference links
+inline ones. `Binding` keeps the source of what was not edited as it was.
+
+## Math, footnotes and contents
+
+`NewDocument`, `SetMarkdown` and `Binding` read math between dollar signs,
+footnotes and `[TOC]` as objects (`richtext.Attachment.Kind`), written back as
+they were. `\[ \]` and `\( \)` are not math here: they escape brackets, as in
+CommonMark. A document made with `NewRichDocument` of `richtext.ParseMarkdown`
+keeps them as text; read it with `richtext.ParseMarkdownWith`.
+
+- **Math** is laid out by `ui/tex`, a subset of TeX drawn with the system's
+  fonts: scripts, fractions, roots, sums and integrals with limits, Greek and the
+  usual symbols, growing delimiters, accents, `\text`, `\mathbb`, matrices,
+  `cases` and `aligned`. It is not a full TeX: macros, colors and most packages'
+  commands are errors, and a formula that does not parse shows its source in the
+  danger color. The caret beside a formula opens a field with its TeX and a
+  preview; Enter applies, Escape closes.
+- **Footnotes**: `[^label]` and `[^label]: text`. The mark and the definition
+  each offer a button to the other.
+- **Contents**: `[TOC]` alone in a paragraph lists the headings, each a link.
+- **Diagrams** are not drawn: a `mermaid` block is a block of code like any
+  other, shown as its text.
+
+The insert menus offer Math, Footnote and Table of contents. An app with its own
+`Messages.Blocks` adds `SlashMath`, `SlashFootnote` and `SlashContents` to it.
+
+## Languages
+
+The editor has no text of its own beyond English defaults: every label,
+tooltip, menu item, dialog and accessible name is a field of `Messages`.
+Translate by starting from `DefaultMessages()`, replacing what the app shows
+another way, and passing it in `Options.Messages` (`ToolbarOptions.Messages`
+for the standalone `Toolbar`, an optional argument of `Binding.RawEditor`):
 
 ```go
-type Agent interface {
-	Edit(ctx context.Context, req mdeditor.Request, out chan<- mdeditor.Proposal) error
-}
+m := mdeditor.DefaultMessages()
+m.Undo, m.Redo = "撤销", "重做"
+mdeditor.Editor(c, doc, mdeditor.Options{Messages: &m})
 ```
 
-`AgentFunc` adapts a function. The session owns channel closure. Backends send
-`Proposal{ChangeID, ParagraphID, NewMarkdown}` values; `Done:true` finishes.
-`Request` includes an immutable whole-document snapshot, scoped stable IDs and
-`Paragraphs []ParagraphRequest`, a structured **ID → Markdown** mapping.
-Adapters must use this mapping, not positions inferred from exported Markdown.
-
-The optional real adapter [`plugins/mdeditor-claude`](../plugins/mdeditor-claude.md)
-uses Claude Messages with the standard library alone:
-
-```go
-claudeAgent, err := claude.New(claude.Options{
-	APIKey: os.Getenv("ANTHROPIC_API_KEY"),
-	Model:  appConfiguredModel,
-})
-if err != nil { /* configuration error */ }
-
-view := mdeditor.Editor(c, doc, mdeditor.Options{
-	Preset: mdeditor.AgentPreset,
-	Agent:  claudeAgent,
-	OnError: func(err error) { app.report(err) },
-})
-```
-
-No live network call is part of tests or examples. The example uses a local,
-deterministic backend.
-
-A caret means the whole document; a non-empty selection scopes the request to
-its paragraph IDs. Proposals do not change text or undo history. Review shows a
-struck, tinted original and an inserted replacement below it, each with
-accessible Accept/Reject actions. The prompt also provides current-change,
-accept/reject-all, previous/next and close-suggestions commands.
-
-- Accept locates the paragraph by ID and applies exactly one `Document.Edit`.
-- Accept All is one combined edit.
-- Reject and Close do not add undo history.
-- Stop cancels the context and clears this request's pending review. Escape
-  does not cancel a running request, matching the public AI page.
-- Editing another paragraph is allowed and does not invalidate the proposal.
-  Editing/deleting its target marks it conflicted instead of overwriting it.
-- Invalid, out-of-scope, multi-paragraph and stale-generation proposals are not
-  applied. Empty `NewMarkdown` requests a paragraph deletion.
-
-A `NewAgentSession` allows apps to drive this state without the prompt UI.
-Ask/Drain/review commands run on the UI thread; workers only enqueue deliveries
-and invalidate the weak window service. `Window.Update` or `Services.Invalidate`
-must schedule the build that drains them.
+Build it in the view from `c.Locale()` and the app's own catalog, and the
+editor follows `App.SetLocale` without a restart; `examples/markdown-editor`
+does so with a Simplified Chinese catalog. A field left empty is English, so
+a partial translation never shows a blank. Fields with a verb (`Heading`'s
+`%d`, `NotAnImage`'s `%s`) name it in their comment. Shortcuts are not part of
+the texts: a tooltip is its label and the key. `Blocks` holds the block kinds
+of the slash menu, "Turn into" and the plus button, with their titles,
+descriptions and search keywords. The standalone `BubbleMenu`, `SlashMenu`,
+`Handles` and `Outline` have no options and show English.
 
 ## Composition
 
@@ -323,9 +409,8 @@ The preset pieces also work independently:
 - `SlashMenu(c, doc)` or `SlashMenu(c, doc, items)`;
 - `Outline(c, doc)`;
 - `Handles(c, doc, richEditorElement)`, including the drop indicator;
-- `AgentBar(c, doc, session)`.
 
-Use stable `c.Key` values for documents and agent backends when switching them
+Use stable `c.Key` values for documents when switching them
 in the same layout, so per-window state has intentional identity.
 
 ## Accessibility, security and platforms
@@ -366,6 +451,5 @@ The evidence matrix and status tracker is
   typing updates the outline index for the changed paragraphs. The editor lays
   out visible paragraphs and the expanded outline lays out visible titles.
 
-Tests use `ui.Tester` pointer gestures for drag/resize, deterministic fake
-agents, menu paths, codec round trips and `internal/wait`; no wall-clock sleeps
+Tests use `ui.Tester` pointer gestures for drag/resize, menu paths, codec round trips and `internal/wait`; no wall-clock sleeps
 decide behavior.

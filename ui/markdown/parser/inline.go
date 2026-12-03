@@ -469,7 +469,7 @@ func (ip *inlineParser) parseBackslash() {
 				ip.pos++
 			}
 			return
-		case (c == '(' || c == '[') && ip.ext&ExtMath != 0:
+		case (c == '(' || c == '[') && ip.ext&ExtMath != 0 && ip.ext&ExtDollarsOnly == 0:
 			end, none := `\)`, &ip.noParen
 			if c == '[' {
 				end, none = `\]`, &ip.noBracket
@@ -1075,7 +1075,7 @@ func (ip *inlineParser) parseCloseBracket() {
 		ip.d.steps += start - 1 - op.index
 		key := normalizeLabel(s[op.index+1 : start-1])
 		ip.noteLabel("^" + key)
-		if ip.d.hasFootnote(key) {
+		if ip.ext&ExtLooseFootnotes != 0 || ip.d.hasFootnote(key) {
 			ip.pos = start
 			f := ip.newNode(FootnoteRef, s[op.index+1:start-1], ip.nodes[op.node].start, start)
 			ip.processEmphasis(op.index, false)

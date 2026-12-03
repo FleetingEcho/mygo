@@ -21,14 +21,14 @@ observations. The public AI Toolkit page was exercised in a fresh headless
 Chromium profile. The supplied reference images guide composition, not behavior.
 
 MyGo verification lives in `ui/richtext/extensions_test.go`, and in
-`ui/mdeditor/{editor,slash,blocks,syntax,agent_session,agent_ui}_test.go`; it
-uses `ui.Tester`, round trips and deterministic fake agents, never sleeps.
+`ui/mdeditor/{editor,slash,blocks,syntax}_test.go`; it
+uses `ui.Tester`, round trips, never sleeps.
 
 ## Simple Editor
 
 | Feature | Verified Tiptap target | MyGo state on 2026-12-02 |
 |---|---|---|
-| Toolbar order | History; headings/lists/quote/code; marks; scripts; alignment; image Add; search/theme | Base groups implemented. Search is open; image/theme actions use native controls |
+| Toolbar order | History; headings/lists/quote/code; marks; scripts; alignment; image Add; search/theme | Base groups implemented. Search is open; image actions use native controls; no theme control |
 | Icons/dividers | 16 px template SVGs and dividers; not uniformly Lucide | Native compact controls, textual symbols and dividers. Exact SVG family is a visual deviation |
 | Disabled history | Undo/redo disabled when commands cannot run; refocus editor | Implemented and tested through toolbar/undo/redo |
 | Tooltips | Text tooltips; shortcut badges normally off | Accessible tooltips implemented; MyGo includes shortcut text, a native-content deviation |
@@ -52,13 +52,13 @@ uses `ui.Tester`, round trips and deterministic fake agents, never sleeps.
 | Placeholder | No visible Placeholder extension in Simple | Simple has no default placeholder; explicit app placeholders work |
 | Focus/selection | Blur preserves selection decoration; no editor outline (S) | Richtext focus/selection remains native; exact blur appearance is open |
 | Gap cursor | ProseMirror Gapcursor around non-text blocks | Ordinary attachment/text selection works; a separate gap-cursor node mode is open |
-| Undo/redo | Mod-Z/Shift-Z/Y; normal history | Preserved through richtext, including commands, images, block moves and agent acceptance |
+| Undo/redo | Mod-Z/Shift-Z/Y; normal history | Preserved through richtext, including commands, images, and block moves |
 | Hard break/tasks | Shift-Enter hard break; task Enter/Tab nesting | Richtext owns equivalent input behavior; no mdeditor-specific divergence added |
 | Block input rules | Headings, N-start ordered lists, bullets, tasks, quote, code fences with language, HR alternatives | Existing headings/bullets/tasks/quote/rules and `---` work; N-start numbering, `~~~`, language-form input and HR alternatives are open |
 | Inline input rules | Bold, italic, strike, code, `==highlight==`; Markdown-link conversion disabled | Implemented through richtext input rules and highlight tests |
 | Undo an input rule | Immediate Backspace restores matched literal source (S) | **Open**; current Backspace unstyles rather than restoring every literal prefix |
 | Typography | Curly quotes, dashes, arrows, symbols, fractions, multiplication and unicode powers (S) | **Open**; not enabled in mdeditor |
-| Theme toggle | Trailing light/dark control (S) | Implemented through scoped native themes |
+| Theme toggle | Trailing light/dark control (S) | Not offered; the editor follows the window theme, or `Options.Dark` |
 
 ## Notion-like editor
 
@@ -76,11 +76,11 @@ remain U in most rows.
 | Drag result | Reordering documented; nesting behavior U | Grip-to-gap pointer drag, drop line and autoscroll tested below and above with undo. Guttering no longer loses hover identity before drag. Nesting/list/quote semantics remain open |
 | Selection bubble | Marks, colors, links, alignment and writing assistance documented | Turn-into, core marks, text/background palettes and link implemented; hidden while pressed/code block. Template-specific writing-assistance controls are open |
 | Callout/toggles/columns | Not established by public component list | Callout included as the supplied-image/GitHub-alert design; toggles and columns not added speculatively |
-| Mentions/emoji/AI | Menus documented; interactions U | Not added as unverified parity claims. The agent preset supplies a separate model-agnostic workflow |
+| Mentions/emoji/AI | Menus documented; interactions U | Not added as unverified parity claims. |
 | Table of contents | `toc-node` and heading navigation exist; tick rail U | Fixed heading rail follows scroll position. Hover opens the indexed full outline, and titles jump to their sections |
-| Theme | Light/dark documented | Scoped light/dark toggle works |
+| Theme | Light/dark documented | Follows the window theme, or `Options.Dark`; no toggle |
 | Collaboration | Participants/carets/avatars documented | Out of scope |
-| Top toolbar | Undo/redo and adaptive layout documented | Minimal history/theme top bar implemented; adaptive overflow belongs to native toolbar |
+| Top toolbar | Undo/redo and adaptive layout documented | Minimal history top bar implemented; adaptive overflow belongs to native toolbar |
 
 ## AI Toolkit page
 

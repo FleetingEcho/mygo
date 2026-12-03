@@ -72,6 +72,11 @@ type Attributes struct {
 	// an image, or a drawing of the app's, inside the line. Only that
 	// character takes it.
 	Attachment *Attachment
+	// SoftBreak makes a line separator (U+2028) within a paragraph the line
+	// ending of its source, which Markdown writes as it is; without it the
+	// separator is a hard break, written with a backslash. No other
+	// character takes it.
+	SoftBreak bool `json:"softBreak,omitempty"`
 }
 
 // Bold reports whether the run is bold: its weight is 600 or more.
@@ -82,7 +87,7 @@ func (a Attributes) Bold() bool { return a.Weight >= 600 }
 // NSTextView and the expand rules of Peritext and Loro leave them; every
 // other attribute carries on to what is typed after it.
 func (a Attributes) extending() Attributes {
-	a.Link, a.Code, a.Tag, a.Attachment = "", false, "", nil
+	a.Link, a.Code, a.Tag, a.Attachment, a.SoftBreak = "", false, "", nil, false
 	return a
 }
 
@@ -107,6 +112,11 @@ type Attachment struct {
 	Draw func(p *ui.Painter, r ui.Rect)
 	// Data is the app's.
 	Data any
+	// Kind says what the attachment is when it is not an image or a file:
+	// math, a footnote's mark or a table of contents, which Source holds the
+	// TeX or the label of. See NewObject.
+	Kind   ObjectKind
+	Source string
 }
 
 // size returns the size of the box of the attachment.
@@ -167,24 +177,43 @@ func (s ParagraphStyle) normalized() ParagraphStyle {
 	if !s.CodeBlock {
 		s.CodeLanguage = ""
 	}
+	if !s.CodeBlock || s.Verbatim > TOMLFrontMatter {
+		s.Verbatim = NoVerbatim
+	}
 	if s.Rule {
 		// A rule is an empty block, not a heading, item, code line or row.
 		s.Heading, s.List, s.Checked, s.CodeBlock = 0, NoList, false, false
 		s.Row, s.Columns = NoRow, ""
 		s.Align, s.Justify = ui.Start, false
-		s.Callout, s.CodeLanguage = "", ""
+		s.Callout, s.CodeLanguage, s.Verbatim = "", "", NoVerbatim
 	}
 	if s.Row != NoRow {
 		// A row is a row, nothing else: a heading's or an item's style
 		// goes, as a cell can't be one.
 		s.Heading, s.List, s.Checked, s.CodeBlock = 0, NoList, false, false
 		s.Rule, s.Justify = false, false
-		s.Callout, s.CodeLanguage = "", ""
+		s.Callout, s.CodeLanguage, s.Verbatim = "", "", NoVerbatim
 	} else {
 		s.Columns = ""
 	}
 	return s
 }
+
+// VerbatimKind says what a paragraph of code that is the document's own
+// source holds.
+type VerbatimKind uint8
+
+const (
+	// NoVerbatim is a paragraph that is no such source.
+	NoVerbatim VerbatimKind = iota
+	// RawHTML is a block of HTML kept as written, such as a comment or an
+	// element the editor cannot show.
+	RawHTML
+	// YAMLFrontMatter and TOMLFrontMatter are the metadata at the start of
+	// a document, between --- lines or +++ lines.
+	YAMLFrontMatter
+	TOMLFrontMatter
+)
 
 // ParagraphStyle is the style of a paragraph of an Text: what it
 // is (a heading, an item of a list, a quote, a block of code) and how its
@@ -219,6 +248,10 @@ type ParagraphStyle struct {
 	Callout string `json:"callout,omitempty"`
 	// CodeLanguage is the first word of a fenced code block's info string.
 	CodeLanguage string `json:"codeLanguage,omitempty"`
+	// Verbatim marks code that is source of the Markdown document itself,
+	// front matter or HTML the editor cannot show: Markdown writes it as
+	// it is, without the fences of code.
+	Verbatim VerbatimKind `json:"verbatim,omitempty"`
 	// Row makes the paragraph a row of a table, its cells apart by tabs
 	// (U+0009), a cell's lines by line separators (U+2028): a HeaderRow
 	// starts a table, and the BodyRows right after it are its rows, as
@@ -244,12 +277,14 @@ type ParagraphStyle struct {
 // cleanCodeLanguage keeps a language to one safe, fence- and class-compatible
 // word. Other words of an info string are presentation metadata outside the
 // editor's model.
+var languageStripper = strings.NewReplacer("\\", "", "[", "", "]", "")
+
 func cleanCodeLanguage(s string) string {
 	s = strings.TrimSpace(s)
 	if i := strings.IndexAny(s, " \t`\"'<>"); i >= 0 {
 		s = s[:i]
 	}
-	s = strings.NewReplacer("\\", "", "[", "", "]", "").Replace(s)
+	s = languageStripper.Replace(s)
 	return s
 }
 

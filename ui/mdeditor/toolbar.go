@@ -27,43 +27,56 @@ func Toolbar(c *ui.Context, doc *Document, options ...ToolbarOptions) ui.Element
 		return editorState{zoom: 1, services: c.Services()}
 	})
 	state.services = c.Services()
+	state.msg = config.Messages.messages()
 	box.Children(func() {
 		drainImageResults(doc, state)
-		toolbarRow(c, doc, doc.Rich(), &config, state, false, nil)
+		toolbarRow(c, doc, doc.Rich(), &config, state, false)
 	})
 	return box
 }
 
-func toolbar(c *ui.Context, doc *Document, rich *richtext.Document, config *ToolbarOptions, state *editorState, readOnly bool, dark *bool) ui.Element {
+func toolbar(c *ui.Context, doc *Document, rich *richtext.Document, config *ToolbarOptions, state *editorState, readOnly bool) ui.Element {
 	return ui.Column(c).MinWidth(0).Children(func() {
-		toolbarRow(c, doc, rich, config, state, readOnly, dark)
+		toolbarRow(c, doc, rich, config, state, readOnly)
 		ui.Box(c).Height(1).FillWidth().Background(c.Theme().Border)
 	})
 }
 
-func toolbarRow(c *ui.Context, doc *Document, rich *richtext.Document, config *ToolbarOptions, state *editorState, readOnly bool, dark *bool) {
-	ui.Row(c).MinWidth(0).AlignItems(ui.Center).Padding(0, 4, 0, 0).Children(func() {
-		ui.Toolbar(c, func() { toolbarItems(c, doc, rich, config, state, readOnly, dark) }).Label("Formatting").Grow(1)
-		ink := c.Theme().Text
-		ui.Button(c, "").Size(28, 24).KeepFocus().Label("More document actions").Tooltip("More document actions").
-			Draw(func(p *ui.Painter, r ui.Rect) {
-				x, y := r.X+r.W/2, r.Y+r.H/2
-				for _, dx := range [...]float32{-5, 0, 5} {
-					p.Fill(ui.Rect{X: x + dx - 1, Y: y - 1, W: 2, H: 2}, ink, 1)
+// toolbarRow is the formatting controls and, at their right, the buttons of the
+// whole document: its source, copying it and downloading it.
+func toolbarRow(c *ui.Context, doc *Document, rich *richtext.Document, config *ToolbarOptions, state *editorState, readOnly bool) {
+	m := state.m()
+	icons := toolbarIcons()
+	ui.Row(c).MinWidth(0).AlignItems(ui.Center).Children(func() {
+		ui.Toolbar(c, func() { toolbarItems(c, doc, rich, config, state, readOnly) }).Label(m.Formatting).Grow(1)
+		ui.Toolbar(c, func() {
+			if state.sourceEnabled {
+				label, tip, on := m.Source, m.SourceTip, state.inSource()
+				if on {
+					label, tip = m.EditorButton, m.EditorTip
 				}
-			}).PopoverMenuButton(func(m *ui.Menu) {
-			if m.Item("Copy Markdown").Chosen() {
+				b := iconButton(c, icons.code, label, false).Tooltip(tip).Role(ui.RoleToggleButton).Checked(on)
+				if on {
+					b = b.Background(c.Theme().Accent.Alpha(0.18))
+				}
+				if b.Clicked() {
+					state.sourceToggle = true
+					state.services.Invalidate()
+				}
+			}
+			if iconButton(c, icons.copy, m.CopyMarkdown, false).Clicked() {
 				c.WriteClipboard(doc.Markdown())
 			}
-			if m.Item("Download Markdown").Disabled(state.downloadMarkdown == nil).Chosen() {
+			if iconButton(c, icons.download, m.DownloadMarkdown, state.downloadMarkdown == nil).Clicked() {
 				state.downloadMarkdown(doc.Markdown())
 			}
-		})
+		}).Label(m.DocumentActions).Gap(0).Padding(c.Theme().Space(1), c.Theme().Space(1), c.Theme().Space(1), 0).Shrink(0)
 	})
 }
 
-func toolbarItems(c *ui.Context, doc *Document, rich *richtext.Document, config *ToolbarOptions, state *editorState, readOnly bool, dark *bool) {
+func toolbarItems(c *ui.Context, doc *Document, rich *richtext.Document, config *ToolbarOptions, state *editorState, readOnly bool) {
 	t := c.Theme()
+	m := state.m()
 	f := doc.Formatting()
 	divider := func() { ui.Box(c).Width(1).Height(20).Background(t.Border) }
 	button := func(text, label, tip string, on, toggle, disabled bool, run func()) ui.Element {
@@ -86,13 +99,19 @@ func toolbarItems(c *ui.Context, doc *Document, rich *richtext.Document, config 
 		return button(text, label, tip, on == richtext.FormatOn, true, readOnly, run)
 	}
 
-	action("↶", "Undo", "Undo", readOnly || !doc.CanUndo(), doc.Undo)
-	action("↷", "Redo", "Redo", readOnly || !doc.CanRedo(), doc.Redo)
-	if config.Minimal {
-		if dark != nil {
-			ui.Spacer(c)
-			button("◐", "Toggle theme", "Toggle light and dark themes", *dark, false, false, func() { *dark = !*dark })
+	icons := toolbarIcons()
+	history := func(icon *ui.SVG, label string, disabled bool, run func()) {
+		if iconButton(c, icon, label, disabled).Clicked() {
+			run()
 		}
+	}
+	if state.inSource() {
+		// The source is edited as text, which has its own undo.
+		return
+	}
+	history(icons.undo, m.Undo, readOnly || !doc.CanUndo(), doc.Undo)
+	history(icons.redo, m.Redo, readOnly || !doc.CanRedo(), doc.Redo)
+	if config.Minimal {
 		return
 	}
 	divider()
@@ -101,15 +120,15 @@ func toolbarItems(c *ui.Context, doc *Document, rich *richtext.Document, config 
 	if !f.ParagraphsMixed && f.Paragraph.Heading > 0 {
 		heading = fmt.Sprintf("H%d⌄", f.Paragraph.Heading)
 	}
-	ui.PopoverMenuButton(c, heading, func(m *ui.Menu) {
+	ui.PopoverMenuButton(c, heading, func(menu *ui.Menu) {
 		for level := 0; level <= 4; level++ {
 			level := level
-			label := "Body"
+			label := m.Body
 			if level > 0 {
-				label = fmt.Sprintf("Heading %d", level)
+				label = fmt.Sprintf(m.Heading, level)
 			}
 			active := !f.ParagraphsMixed && f.Paragraph.Heading == level
-			if m.Item(label).Checked(active).Chosen() {
+			if menu.Item(label).Checked(active).Chosen() {
 				if active && level > 0 {
 					doc.SetHeading(0)
 				} else {
@@ -117,37 +136,37 @@ func toolbarItems(c *ui.Context, doc *Document, rich *richtext.Document, config 
 				}
 			}
 		}
-	}).KeepFocus().Label("Paragraph style")
+	}).KeepFocus().Label(m.ParagraphStyle).Disabled(readOnly)
 
-	ui.PopoverMenuButton(c, "≡⌄", func(m *ui.Menu) {
+	ui.PopoverMenuButton(c, "≡⌄", func(menu *ui.Menu) {
 		for _, item := range []struct {
 			label string
 			kind  richtext.ListKind
-		}{{"Bullet list", richtext.Bullets}, {"Ordered list", richtext.Numbers}, {"Task list", richtext.Tasks}} {
+		}{{m.BulletList, richtext.Bullets}, {m.NumberedList, richtext.Numbers}, {m.TaskList, richtext.Tasks}} {
 			item := item
 			active := !f.ParagraphsMixed && f.Paragraph.List == item.kind
-			if m.Item(item.label).Checked(active).Chosen() {
+			if menu.Item(item.label).Checked(active).Chosen() {
 				doc.ToggleList(item.kind)
 			}
 		}
-	}).KeepFocus().Label("List")
-	button("❝", "Blockquote", "Blockquote (Mod-Shift-B)", f.Paragraph.Quote, true, readOnly, doc.ToggleQuote)
-	button("{}", "Code block", "Code block (Mod-Alt-C)", f.Paragraph.CodeBlock, true, readOnly, doc.ToggleCodeBlock)
+	}).KeepFocus().Label(m.List).Disabled(readOnly)
+	button("❝", m.Blockquote, m.Blockquote+" (Mod-Shift-B)", f.Paragraph.Quote, true, readOnly, doc.ToggleQuote)
+	button("{}", m.CodeBlock, m.CodeBlock+" (Mod-Alt-C)", f.Paragraph.CodeBlock, true, readOnly, doc.ToggleCodeBlock)
 	divider()
 
-	format("B", "Bold", "Bold (Mod-B)", f.Bold, doc.ToggleBold).Bold()
-	format("I", "Italic", "Italic (Mod-I)", f.Italic, doc.ToggleItalic).Italic()
-	format("S", "Strikethrough", "Strikethrough (Mod-Shift-S)", f.Strikethrough, doc.ToggleStrikethrough).Strikethrough()
-	format("</>", "Inline code", "Code (Mod-E)", f.Code, doc.ToggleCode)
-	format("U", "Underline", "Underline (Mod-U)", f.Underline, doc.ToggleUnderline).Underline()
-	format("▧", "Highlight", "Highlight (Mod-Shift-H)", f.Highlight, doc.ToggleHighlight)
-	highlightColorMenu(c, doc, readOnly)
-	link := button("↗", "Link", "Link (Mod-K)", f.Link != "", true, false, func() { openLink(doc, state) })
+	format("B", m.Bold, m.Bold+" (Mod-B)", f.Bold, doc.ToggleBold).Bold()
+	format("I", m.Italic, m.Italic+" (Mod-I)", f.Italic, doc.ToggleItalic).Italic()
+	format("S", m.Strikethrough, m.Strikethrough+" (Mod-Shift-S)", f.Strikethrough, doc.ToggleStrikethrough).Strikethrough()
+	format("</>", m.InlineCode, m.InlineCode+" (Mod-E)", f.Code, doc.ToggleCode)
+	format("U", m.Underline, m.Underline+" (Mod-U)", f.Underline, doc.ToggleUnderline).Underline()
+	format("▧", m.Highlight, m.Highlight+" (Mod-Shift-H)", f.Highlight, doc.ToggleHighlight)
+	highlightColorMenu(c, doc, m, readOnly)
+	link := button("↗", m.Link, m.Link+" (Mod-K)", f.Link != "", true, false, func() { openLink(doc, state) })
 	buildLinkPopover(c, doc, state, link, readOnly)
 	divider()
 
-	button("x²", "Superscript", "Superscript (Mod-.)", f.Superscript == richtext.FormatOn, true, readOnly, doc.ToggleSuperscript)
-	button("x₂", "Subscript", "Subscript (Mod-,)", f.Subscript == richtext.FormatOn, true, readOnly, doc.ToggleSubscript)
+	button("x²", m.Superscript, m.Superscript+" (Mod-.)", f.Superscript == richtext.FormatOn, true, readOnly, doc.ToggleSuperscript)
+	button("x₂", m.Subscript, m.Subscript+" (Mod-,)", f.Subscript == richtext.FormatOn, true, readOnly, doc.ToggleSubscript)
 	divider()
 
 	for _, alignment := range []struct {
@@ -156,50 +175,47 @@ func toolbarItems(c *ui.Context, doc *Document, rich *richtext.Document, config 
 		on               bool
 		run              func()
 	}{
-		{"⇤", "Align left", "Align left (Mod-Shift-L)", ui.Start, !f.ParagraphsMixed && !f.Paragraph.Justify && f.Paragraph.Align == ui.Start, func() { doc.SetAlign(ui.Start) }},
-		{"↔", "Align center", "Align center (Mod-Shift-E)", ui.Center, !f.ParagraphsMixed && !f.Paragraph.Justify && f.Paragraph.Align == ui.Center, func() { doc.SetAlign(ui.Center) }},
-		{"⇥", "Align right", "Align right (Mod-Shift-R)", ui.End, !f.ParagraphsMixed && !f.Paragraph.Justify && f.Paragraph.Align == ui.End, func() { doc.SetAlign(ui.End) }},
-		{"☰", "Justify", "Justify (Mod-Shift-J)", ui.Start, !f.ParagraphsMixed && f.Paragraph.Justify, func() { doc.SetJustify(true) }},
+		{"⇤", m.AlignLeft, m.AlignLeft + " (Mod-Shift-L)", ui.Start, !f.ParagraphsMixed && !f.Paragraph.Justify && f.Paragraph.Align == ui.Start, func() { doc.SetAlign(ui.Start) }},
+		{"↔", m.AlignCenter, m.AlignCenter + " (Mod-Shift-E)", ui.Center, !f.ParagraphsMixed && !f.Paragraph.Justify && f.Paragraph.Align == ui.Center, func() { doc.SetAlign(ui.Center) }},
+		{"⇥", m.AlignRight, m.AlignRight + " (Mod-Shift-R)", ui.End, !f.ParagraphsMixed && !f.Paragraph.Justify && f.Paragraph.Align == ui.End, func() { doc.SetAlign(ui.End) }},
+		{"☰", m.Justify, m.Justify + " (Mod-Shift-J)", ui.Start, !f.ParagraphsMixed && f.Paragraph.Justify, func() { doc.SetJustify(true) }},
 	} {
 		alignment := alignment
 		button(alignment.text, alignment.label, alignment.tip, alignment.on, true, readOnly, alignment.run)
 	}
 	divider()
-	action("", "Add image", "Add image (Mod-Shift-I)", readOnly || state.imagePicker == nil || state.imageLoading, func() { startImagePicker(state) }).Children(func() {
+	action("", m.AddImage, m.AddImage+" (Mod-Shift-I)", readOnly || state.imagePicker == nil || state.imageLoading, func() { startImagePicker(state) }).Children(func() {
 		ui.Box(c).Size(14, 14).Draw(func(p *ui.Painter, r ui.Rect) {
 			x, y := r.X, r.Y
 			p.Stroke(ui.Rect{X: x + 1, Y: y + 1, W: 12, H: 12}, t.Text, 2, 1.2)
 			p.Fill(ui.Rect{X: x + 4, Y: y + 4, W: 2, H: 2}, t.Text, 1)
 			p.StrokePolyline([][2]float32{{x + 2, y + 11}, {x + 5, y + 8}, {x + 7, y + 10}, {x + 10, y + 7}, {x + 12, y + 9}}, 1.2, t.Text)
 		})
-		ui.Text(c, "Add").SingleLine()
+		ui.Text(c, m.Add).SingleLine()
 	})
 
 	if config.Zoom {
 		divider()
-		action("−", "Zoom out", "Zoom out", false, func() {
+		action("−", m.ZoomOut, m.ZoomOut, false, func() {
 			state.zoom = max(0.5, state.zoom-0.1)
 			c.SetZoom(state.zoom)
 		})
-		action(fmt.Sprintf("%.0f%%", state.zoom*100), "Zoom level", "Reset zoom", false, func() {
+		action(fmt.Sprintf("%.0f%%", state.zoom*100), m.ZoomLevel, m.ResetZoom, false, func() {
 			state.zoom = 1
 			c.SetZoom(1)
 		})
-		action("+", "Zoom in", "Zoom in", false, func() {
+		action("+", m.ZoomIn, m.ZoomIn, false, func() {
 			state.zoom = min(2, state.zoom+0.1)
 			c.SetZoom(state.zoom)
 		})
 	}
-	if dark != nil {
-		ui.Spacer(c)
-		button("◐", "Toggle theme", "Toggle light and dark themes", *dark, false, false, func() { *dark = !*dark })
-	}
 }
 
 func buildLinkPopover(c *ui.Context, doc *Document, state *editorState, anchor ui.Element, readOnly bool) {
+	m := state.m()
 	ui.Popover(c, anchor, &state.linkOpen, func() {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			input := ui.TextInput(c, &state.linkURL).Placeholder("https://").Width(240).AutoFocus().Label("URL").Disabled(readOnly)
+			input := ui.TextInput(c, &state.linkURL).Placeholder("https://").Width(240).AutoFocus().Label(m.LinkURL).Disabled(readOnly)
 			apply := func() {
 				if readOnly {
 					return
@@ -210,15 +226,15 @@ func buildLinkPopover(c *ui.Context, doc *Document, state *editorState, anchor u
 			if input.Submitted() {
 				apply()
 			}
-			if ui.PrimaryButton(c, "Apply").Disabled(readOnly).Clicked() {
+			if ui.PrimaryButton(c, m.Apply).Disabled(readOnly).Clicked() {
 				apply()
 			}
 			link := doc.Formatting().Link
-			if ui.Button(c, "Open").Disabled(!ui.SafeToOpen(link)).Clicked() {
+			if ui.Button(c, m.Open).Disabled(!ui.SafeToOpen(link)).Clicked() {
 				c.Services().OpenURL(link)
 				state.linkOpen = false
 			}
-			if ui.Button(c, "Remove").Disabled(readOnly || link == "").Clicked() {
+			if ui.Button(c, m.Remove).Disabled(readOnly || link == "").Clicked() {
 				doc.SetLink("")
 				state.linkOpen = false
 			}

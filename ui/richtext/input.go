@@ -405,6 +405,11 @@ func (v *view) key(key ui.Key, mods ui.Modifiers) bool {
 		switch {
 		case a != z:
 			v.deleteRange(a, z, false)
+		case m == 0 && v.caret == ps && p > 0 && st.Row == NoRow && v.para(p).n > 0 && v.para(p-1).style.Row != NoRow:
+			// A nonempty block cannot join a table row. Move into the last
+			// cell while keeping the table and the following block intact.
+			v.moveTo(ps-1, ui.TextUpstream, false)
+			v.hasDesired = false
 		case m == 0 && v.caret == ps && special(st):
 			// At the start of a list's item, a heading, a quotation or a
 			// block of code, Backspace takes the style away before joining.
@@ -414,6 +419,8 @@ func (v *view) key(key ui.Key, mods ui.Modifiers) bool {
 			v.deleteRange(s, v.caret, false)
 		case word:
 			v.deleteRange(v.prevWord(v.caret), v.caret, false)
+		case m == 0 && v.betweenPair():
+			v.deleteRange(v.caret-1, v.caret+1, true)
 		case v.caret > ps && text.IsCombiningMark(v.runeAt(v.caret-1)):
 			v.deleteRange(v.caret-1, v.caret, true)
 		case v.caret > 0:

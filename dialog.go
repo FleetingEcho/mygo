@@ -2,6 +2,7 @@ package mygo
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo/internal/platform"
@@ -200,10 +201,18 @@ func (d DialogModule) SaveCopy(path, name string) (string, error) {
 	if phone {
 		return r.path, r.err
 	}
-	to, err := d.Save(SaveDialogOptions{DefaultPath: name})
+	// The panel does not keep the extension of the proposed name by itself: a
+	// name typed without one, or one the system hides, is saved without it. Ask
+	// for files of that type, and add the extension where it is still missing.
+	options := SaveDialogOptions{DefaultPath: name, CreateDirectories: true}
+	if ext := filepath.Ext(name); len(ext) > 1 {
+		options.Filters = []FileFilter{{Name: strings.ToUpper(ext[1:]) + " file", Extensions: []string{ext[1:]}}}
+	}
+	to, err := d.Save(options)
 	if err != nil || to == "" {
 		return "", err
 	}
+	to = withExtensionOf(to, name)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
@@ -297,4 +306,13 @@ func (DialogModule) Message(opts MessageOptions) (MessageResult, error) {
 func (d DialogModule) Error(title, content string) {
 	needsApp("Dialog.Error")
 	_, _ = d.Message(MessageOptions{Type: MessageError, Message: title, Detail: content})
+}
+
+// withExtensionOf returns path with the extension of name added when path has
+// none of its own. An extension the user chose is kept.
+func withExtensionOf(path, name string) string {
+	if ext := filepath.Ext(name); ext != "" && filepath.Ext(path) == "" {
+		return path + ext
+	}
+	return path
 }

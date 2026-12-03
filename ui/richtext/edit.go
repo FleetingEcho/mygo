@@ -283,6 +283,9 @@ func (v *view) enter() {
 			return
 		}
 	}
+	if a == z && v.caret == pe && v.objectLine(p) {
+		return
+	}
 	if !v.opts.NoMarkdown && a == z && v.caret == pe && !st.CodeBlock {
 		if line := v.lineOf(p); strings.HasPrefix(line, "```") && !strings.Contains(line[3:], "`") {
 			language := cleanCodeLanguage(line[3:])
@@ -329,6 +332,7 @@ func (v *view) enter() {
 
 // typed runs the Markdown shortcuts after s was typed at the caret.
 func (v *view) typed(s string) {
+	v.autoPair(s)
 	if v.opts.NoMarkdown || v.opts.ReadOnly {
 		return
 	}
@@ -366,12 +370,72 @@ func (v *view) typed(s string) {
 	switch s {
 	case "*", "_", "`", "~", "=":
 		v.inlineShortcut(ps, before)
+	case ")":
+		v.linkShortcut(ps, before)
+	case "$":
+		v.mathShortcut(ps, before)
+	case "]":
+		v.footnoteShortcut(ps, before)
 	}
+}
+
+// linkShortcut turns "[text](url)", typed up to its closing parenthesis, into
+// text that links to url. An image's "![alt](url)" is left as it is.
+func (v *view) linkShortcut(ps int, before []rune) {
+	n := len(before)
+	if n < 5 || before[n-1] != ')' {
+		return
+	}
+	urlStart := -1
+	for i := n - 2; i >= 1; i-- {
+		if unicode.IsSpace(before[i]) || before[i] == ')' {
+			return
+		}
+		if before[i] == '(' {
+			urlStart = i
+			break
+		}
+	}
+	if urlStart < 2 || before[urlStart-1] != ']' || n-1-urlStart-1 < 1 {
+		return
+	}
+	closeBracket := urlStart - 1
+	open := -1
+	for i := closeBracket - 1; i >= 0; i-- {
+		if before[i] == ']' {
+			return
+		}
+		if before[i] == '[' {
+			open = i
+			break
+		}
+	}
+	if open < 0 || closeBracket-open < 2 || open > 0 && before[open-1] == '!' {
+		return
+	}
+	url := string(before[urlStart+1 : n-1])
+	start, mid, end := ps+open, ps+closeBracket, ps+n
+	v.edit(func(e *Edit) {
+		e.Format(start+1, mid, func(a *Attributes) { a.Link = url })
+		e.ReplaceString(mid, end, "", Attributes{})
+		e.ReplaceString(start, start+1, "", Attributes{})
+		e.Select(mid-1, mid-1)
+	})
+	v.doc.lock()
+	plain := Attributes{}
+	if start > ps {
+		plain = v.doc.text.AttributesAt(start - 1).extending()
+	}
+	v.doc.typing = &plain
+	v.doc.mu.Unlock()
 }
 
 // blockShortcut turns what was typed before a space at the start of a
 // paragraph into its style: "# " a heading, "- " a list, "> " a quotation.
 func (v *view) blockShortcut(ps int, prefix string) {
+	if v.defineFootnote(ps, prefix) {
+		return
+	}
 	var set func(s *ParagraphStyle)
 	switch {
 	case prefix != "" && strings.Trim(prefix, "#") == "" && len(prefix) <= 6:

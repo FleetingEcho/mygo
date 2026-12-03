@@ -185,9 +185,8 @@ UI as they read other apps (see [Accessibility](accessibility.md)).
 - [Markdown](markdown.md): CommonMark and GitHub's Markdown, as finished
   documents or a language model's replies streaming in, selectable and
   copied as text or Markdown.
-- [Markdown editor](markdown-editor.md): Simple, Notion-like and agent
-  presets over richtext, with block controls, callouts, syntax-colored code
-  and model proposals to review. [Parity status](markdown-editor-parity.md).
+- [Markdown editor](markdown-editor.md): Simple and Notion-like
+  presets over richtext, with block controls, callouts and syntax-colored code. [Parity status](markdown-editor-parity.md).
 
 ## Dates and colors
 

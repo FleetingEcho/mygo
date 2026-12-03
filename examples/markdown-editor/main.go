@@ -1,5 +1,5 @@
-// Markdown-editor demonstrates ui/mdeditor's Simple, Notion and Agent
-// presets over one pure-Go richtext engine.
+// Markdown-editor demonstrates ui/mdeditor's Simple and Notion presets over
+// one pure-Go richtext engine.
 //
 //	go run ./examples/markdown-editor
 package main
@@ -15,25 +15,24 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/mdeditor"
-	"github.com/egoist/mygo/ui/richtext"
 )
 
 type app struct {
 	preset     int
-	dark       bool
 	split      bool
 	splitWidth float32
-	docs       [3]*mdeditor.Document
-	bindings   [3]*mdeditor.Binding
-	agent      demoAgent
+	docs       [2]*mdeditor.Document
+	bindings   [2]*mdeditor.Binding
+	images     *imageStore
+	folder     string // the document's folder, where dropped images are copied
 	win        *mygo.Window
 }
 
 func newApp() *app {
 	a := &app{
-		dark:   true,
+		folder: documentFolder(),
 		preset: int(mdeditor.Notion),
-		docs: [3]*mdeditor.Document{
+		docs: [2]*mdeditor.Document{
 			mdeditor.NewDocument(`# Formatting scratchpad
 
 Select some text and use the toolbar to try **bold**, *italic*, <u>underline</u>, ~~strikethrough~~, or <mark>highlight</mark>. Try the link, superscript, and subscript controls on this paragraph.
@@ -45,11 +44,11 @@ Edit this notebook as you go. Hover over the ticks on the right to open the outl
 
 ## Formatting
 
-Select this line to open the floating toolbar. It contains **bold**, *italic*, ***bold italic***, <u>underline</u>, ~~strikethrough~~, <BT>inline code</BT>, <mark>highlight</mark>, and <mark style="background-color:#4b836b">custom highlight</mark>.
+Select this line to open the floating toolbar. It contains **bold**, *italic*, ***bold italic***, <u>underline</u>, ~~strikethrough~~, <BT>inline code<BT>, <mark>highlight</mark>, and <mark style="background-color:#4b836b">custom highlight</mark>.
 
 Use superscript in E = mc<sup>2</sup> and subscript in H<sub>2</sub>O. Try a [link with a label](https://example.com/) or an autolink such as <https://example.com/>. Select the link and open the Link control to edit or remove it.
 
-Copy a formatted selection and paste it elsewhere in the document to see which marks it keeps. Imported footnotes appear as bracketed notes.[^sample]
+Copy a formatted selection and paste it elsewhere in the document to see which marks it keeps. A footnote mark leads to its note.[^sample]
 
 [^sample]: This note is editable text.
 
@@ -70,7 +69,7 @@ Drag this paragraph below the next one.
 
 This paragraph is the drop target.
 
-Switch to **Simple** to try the full formatting toolbar, including paragraph alignment and justification. Use the theme button to compare light and dark, and Undo to reverse an edit.
+Switch to **Simple** to try the full formatting toolbar, including paragraph alignment and justification. Use Undo to reverse an edit.
 
 ---
 
@@ -127,6 +126,29 @@ Click or Tab into the third column and edit a cell. The grid icon beside the act
 
 Choose **Table** from the **+** menu or type <BT>/table<BT> on an empty line. Set the row and column counts in the dialog, then choose **Insert table**.
 
+## Math
+
+Inline math such as $E = mc^2$ sits within a line. Type a formula between dollar signs, or <BT>$$<BT> and Enter for one on its own lines, and click it to edit its TeX.
+
+$$
+\int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}
+$$
+
+$$
+A = \begin{pmatrix} a & b \\ c & d \end{pmatrix}, \quad \sum_{i=1}^{n} i = \frac{n(n+1)}{2}
+$$
+
+## Diagrams
+
+A Mermaid block stays the text it is.
+
+<BT><BT><BT>mermaid
+flowchart LR
+    subgraph Basics [Phase 0]
+        A0["Data structures"] --> A1["Recursion"]
+    end
+<BT><BT><BT>
+
 ## Code blocks
 
 Click inside a code block to reveal its language menu. Change the language to compare highlighting while keeping the source. To start a new block, type a fence such as <BT><BT> <BT><BT><BT>jsx <BT><BT> and press Enter.
@@ -175,41 +197,65 @@ Click the image to reveal the inspector. Drag either resize handle, or use the i
 
 ---
 
-## Agent review
+## HTML blocks
 
-Switch to **Agent** and select a paragraph. Ask the demo agent to revise it, then compare the original with the proposed text. Try accepting, rejecting, navigating between changes, or stopping a request. The Agent toolbar also has zoom controls.
+Markdown can carry HTML. This README header centers its paragraphs with <BT>align<BT>, links badges and text, and picks an image inside a <BT>picture<BT>. The demo draws a placeholder for every image it has no file for.
 
-### Try a small revision
+<p align="center">
+  <img src="docs/icon.png" width="96" alt="lazygitGo icon">
+</p>
 
-The draft has teh typo. Ask the demo agent to fix it.
+<h1 align="center">lazygitGo</h1>
 
-#### Review the result
+<p align="center">
+  <strong>A native desktop Git client with Lazygit's engine, a visual history, and a built-in code editor.</strong>
+</p>
 
-Accept a suggestion and use Undo to restore the original.
+<p align="center">
+  <a href="https://github.com/FleetingEcho/lazygitGo/releases"><img alt="Release" src="https://img.shields.io/github/v/release/FleetingEcho/lazygitGo?display_name=tag&color=2f81f7"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3fb950"></a>
+  <img alt="Platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-8957e5">
+  <img alt="Go" src="https://img.shields.io/badge/built%20with-Go-00add8">
+</p>
 
-##### Compare appearances
+<p align="center">
+  <a href="https://github.com/FleetingEcho/lazygitGo/releases"><b>Download</b></a> ·
+  <a href="#install">Install</a> ·
+  <a href="#what-you-can-do">Features</a> ·
+  <a href="#keyboard-first">Shortcuts</a> ·
+  <a href="docs/guide.md">Guide</a> ·
+  <a href="README-CN.md">简体中文</a>
+</p>
 
-Use the theme control to switch between light and dark.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/graph.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/graph.png">
+    <img src="docs/screenshots/graph.png" alt="lazygitGo Graph: contributors, commit activity, languages, branch health, code changes and the working tree">
+  </picture>
+</p>
+
+---
+
+## Outline depth
+
+The outline rail lists every heading level, down to the sixth. A table of contents block, <BT>[TOC]<BT> alone on a line, lists them in the text too:
+
+[TOC]
+
+### Third level
+
+#### Fourth level
+
+##### Fifth level
 
 ###### One last heading
 
 Scroll back up and watch the outline follow.`, "<BT>", "`")),
-			mdeditor.NewDocument(`# Agent review
-
-Select the practice paragraph to scope a request to it. Leave the selection empty to let the demo agent consider the whole document.
-
-## Practice paragraph
-
-The draft has teh typo. Ask the demo agent to fix it.
-
-## Review suggestions
-
-Press Enter in the prompt to send, or Shift-Enter to add a line. Compare the proposed change with the original, then accept it, reject it, or use Stop while the request is running. Try Undo after accepting a proposal.
-
-The demo backend runs locally. Use the zoom controls in the toolbar to change the page scale.`),
 		},
 	}
-	withDemoImage(a.docs[mdeditor.Notion])
+	a.images = newImageStore()
+	withDemoImage(a.docs[mdeditor.Notion], a.images)
 	a.splitWidth = 440
 	for i, doc := range a.docs {
 		binding, err := mdeditor.NewBinding(doc)
@@ -224,19 +270,19 @@ The demo backend runs locally. Use the zoom controls in the toolbar to change th
 
 // withDemoImage initializes the sample's local image placeholder so the
 // inspector can be tried offline.
-func withDemoImage(doc *mdeditor.Document) {
-	paintDemoImages(doc)
+func withDemoImage(doc *mdeditor.Document, images *imageStore) {
+	paintDemoImages(doc, images)
 	doc.SetText(doc.Rich().Text())
 }
 
 // restoreDemoImage restores view-only paint callbacks after raw imports. It
 // never uses SetText, so rich boundaries, selection and undo are not reset.
-func restoreDemoImage(doc *mdeditor.Document) {
+func restoreDemoImage(doc *mdeditor.Document, images *imageStore) {
 	if doc == nil {
 		return
 	}
 	anchor, caret := doc.Selection()
-	paintDemoImages(doc)
+	paintDemoImages(doc, images)
 	// Setting even the same selection reveals the visual caret. Preserve
 	// the viewport established by the source binding when no repair moved it.
 	if afterAnchor, afterCaret := doc.Selection(); afterAnchor != anchor || afterCaret != caret {
@@ -244,56 +290,22 @@ func restoreDemoImage(doc *mdeditor.Document) {
 	}
 }
 
-func paintDemoImages(doc *mdeditor.Document) {
-	if doc == nil {
-		return
-	}
-	rich := doc.Rich()
-	rich.Edit(func(e *richtext.Edit) {
-		for i, run := range e.Text().Runs(0, e.Text().Len()) {
-			at := run.Attributes.Attachment
-			if at == nil || at.URL != "editor-preview.png" || at.Draw != nil {
-				continue
-			}
-			cloned := *at
-			cloned.Width, cloned.Height = 560, 320
-			cloned.Draw = func(p *ui.Painter, r ui.Rect) {
-				p.Clip(r, 8, func() {
-					p.Fill(r, ui.Hex("#172235"), 8)
-					p.Fill(ui.Rect{X: r.X + r.W/2, Y: r.Y, W: r.W / 2, H: r.H}, ui.Hex("#176479").Alpha(0.55), 8)
-					title := ui.ShapeText("Markdown\nEditor Preview", ui.Font{Size: r.H * 0.15, Weight: 700, LineHeight: 1.1}, r.W-48)
-					_, th := title.Size()
-					p.TextLayout(title, r.X+24, r.Y+r.H*0.28-th/4, ui.RGB(255, 255, 255))
-					subtitle := ui.ShapeText("Resize or align this image", ui.Font{Size: r.H * 0.07, Weight: 700}, r.W-48)
-					p.TextLayout(subtitle, r.X+24, r.Y+r.H*0.70, ui.RGB(255, 255, 255))
-					if r.H > 120 {
-						note := ui.ShapeText("Choose Replace to use your own image", ui.Font{Size: r.H * 0.05}, r.W-48)
-						p.TextLayout(note, r.X+24, r.Y+r.H*0.85, cMuted())
-					}
-				})
-			}
-			attrs := run.Attributes
-			attrs.Attachment = &cloned
-			e.ReplaceString(i, i+1, string(richtext.ObjectReplacement), attrs)
-		}
-	})
-}
-
 func cMuted() ui.Color { return ui.RGBA(255, 255, 255, 0.75) }
 
 func (a *app) view(c *ui.Context) {
+	a.images.pump(c.Services(), a.docs[:])
 	ui.Column(c).Fill().Children(func() {
 		ui.Row(c).Gap(10).Padding(8, 14).AlignItems(ui.Center).Children(func() {
-			ui.Segmented(c, &a.preset, "Simple", "Notion", "Agent").Label("Editor preset")
-			ui.Text(c, "one rich-text engine · three presets").TextColor(c.Theme().TextMuted).FontSize(12)
-			ui.Toggle(c, &a.split, "Source")
+			ui.Segmented(c, &a.preset, "Simple", "Notion").Label("Editor preset")
+			ui.Text(c, "one rich-text engine · two presets").TextColor(c.Theme().TextMuted).FontSize(12)
+			ui.Toggle(c, &a.split, "Side by side")
 		})
 		doc := a.docs[a.preset]
 		if a.split {
 			a.splitView(c, doc)
 			return
 		}
-		view := a.visualEditor(c, doc)
+		view := a.visualEditor(c, doc, false)
 		if view.Changed() {
 			// Apps should persist doc.Rich().Text() as JSON here. Markdown is
 			// import/export; JSON keeps alignment and paragraph identity.
@@ -302,12 +314,13 @@ func (a *app) view(c *ui.Context) {
 	})
 }
 
-func (a *app) visualEditor(c *ui.Context, doc *mdeditor.Document) mdeditor.View {
-	options := mdeditor.Options{Preset: mdeditor.Preset(a.preset), Dark: &a.dark,
-		ImagePicker: a.pickImage, DownloadMarkdown: a.downloadMarkdown, OnError: func(err error) { log.Print(err) }}
-	if a.preset == int(mdeditor.AgentPreset) {
-		options.Agent = a.agent
-	}
+// visualEditor builds the visual pane. Beside the source it is a read-only
+// preview: while both are open only the source is edited, which keeps the two
+// from fighting over states Markdown cannot spell (empty list items, empty
+// paragraphs with alignment). Close the source to edit visually.
+func (a *app) visualEditor(c *ui.Context, doc *mdeditor.Document, preview bool) mdeditor.View {
+	options := mdeditor.Options{Preset: mdeditor.Preset(a.preset), ReadOnly: preview, SourceMode: true, StatusBar: true, Messages: editorMessages(c.Locale()),
+		ImagePicker: a.pickImage, ImageStore: storeImages(a.folder), ImageBase: a.folder, DownloadMarkdown: a.downloadMarkdown, DownloadImage: a.downloadImage, OnError: func(err error) { log.Print(err) }}
 	return mdeditor.Editor(c.Key(a.preset), doc, options)
 }
 
@@ -318,19 +331,19 @@ func (a *app) splitView(c *ui.Context, doc *mdeditor.Document) {
 	ui.Split(c, &a.splitWidth, func() {
 		ui.Column(c).Fill().Padding(16, 12).Gap(8).Background(c.Theme().Background).Children(func() {
 			ui.Text(c, "Markdown source").TextColor(c.Theme().Text).FontSize(12)
-			ui.Text(c, "Edit either pane; they update together").TextColor(c.Theme().TextMuted).FontSize(11)
-			raw = binding.RawEditor(c)
+			ui.Text(c, "Edit the source; the preview on the right is read-only").TextColor(c.Theme().TextMuted).FontSize(11)
+			raw = binding.RawEditor(c, editorMessages(c.Locale()))
 			raw.FillWidth().Grow(1).MinHeight(0).FontSize(13)
 		})
 	}, func() {
-		visual = a.visualEditor(c, doc)
+		visual = a.visualEditor(c, doc, true)
 	}).SplitReset(440).FillWidth().Grow(1).MinHeight(0)
 	changes, err := binding.Synchronize(raw, visual)
 	if err != nil {
 		log.Printf("Markdown source sync: %v", err)
 	}
 	if changes.RichChanged || changes.Reset {
-		restoreDemoImage(doc)
+		restoreDemoImage(doc, a.images)
 	}
 	if visual.Changed() {
 		// JSON keeps alignment, attachment runtime state and paragraph identity.
@@ -373,37 +386,9 @@ func (a *app) pickImage(ctx context.Context) (mdeditor.Image, error) {
 	return mdeditor.Image{Name: filepath.Base(paths[0]), URL: paths[0], Source: bitmap, Width: w, Height: h}, nil
 }
 
-// demoAgent is a deterministic local backend, not a network service. It uses
-// the request's structured paragraph mapping and respects cancellation.
-type demoAgent struct{}
-
-func (demoAgent) Edit(ctx context.Context, request mdeditor.Request, out chan<- mdeditor.Proposal) error {
-	paragraphs := make(map[string]string, len(request.Paragraphs))
-	for _, paragraph := range request.Paragraphs {
-		paragraphs[paragraph.ID] = paragraph.Markdown
-	}
-	for i, id := range request.Scope {
-		markdown := paragraphs[id]
-		if markdown == "" {
-			continue
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
-		replacement := strings.ReplaceAll(markdown, " teh ", " the ")
-		if replacement == markdown {
-			replacement = strings.TrimRight(markdown, " \n") + " ✨"
-		}
-		out <- mdeditor.Proposal{ChangeID: fmt.Sprintf("demo-%d", i+1), ParagraphID: id, NewMarkdown: replacement}
-	}
-	out <- mdeditor.Proposal{Done: true}
-	return nil
-}
-
 func main() {
 	a := newApp()
+	a.images.fetch = fetchImage
 	mygo.App.WhenReady(func() {
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title: "Markdown Editor", Width: 1000, Height: 720,

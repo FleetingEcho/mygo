@@ -15,7 +15,13 @@ import (
 // HTML's <u>, which Markdown keeps. Body paragraphs are apart by a blank
 // line, so that they stay paragraphs; alignment, fonts and colors have no
 // Markdown and are left out.
-func (t Text) Markdown() string {
+func (t Text) Markdown() string { return t.markdown(false) }
+
+// markdown writes t as Markdown. With emptyParagraphs, an empty plain
+// paragraph is written <p></p>, which reads back as itself: Markdown has no
+// other spelling for it, as blank lines only separate. The live source uses it
+// so that a visual Enter keeps both panes in step.
+func (t Text) markdown(emptyParagraphs bool) string {
 	var b strings.Builder
 	var paras []Paragraph
 	for _, p := range t.Paragraphs() {
@@ -27,6 +33,9 @@ func (t Text) Markdown() string {
 	var numbers, cols []int
 	listQuote := ""
 	prevList, prevEmpty := false, false
+	// note is whether the paragraphs indented without a list are a
+	// footnote's, which its definition started.
+	note := false
 	for i := 0; i < len(paras); i++ {
 		p := paras[i]
 		st := p.Style
@@ -35,6 +44,11 @@ func (t Text) Markdown() string {
 			quote = strings.Repeat("> ", st.quoteDepth())
 		}
 		under := ""
+		if startsNote(p) {
+			note = true
+		} else if st.Indent == 0 && st.List == NoList {
+			note = false
+		}
 		if st.List == NoList {
 			// Indented under an item, at the column of its text, which
 			// keeps it in the item, a quotation in it too; not under one,
@@ -47,6 +61,10 @@ func (t Text) Markdown() string {
 			if k > 0 {
 				under = strings.Repeat(" ", cols[k-1])
 			}
+		}
+		if under == "" && note && st.List == NoList && st.Indent > 0 {
+			// A footnote's paragraphs after its first.
+			quote = strings.Repeat("    ", st.Indent) + quote
 		}
 		switch {
 		case i > 0 && under == "" && sameCallout(paras[i-1].Style, st):
@@ -75,7 +93,12 @@ func (t Text) Markdown() string {
 		}
 		switch {
 		case st.Rule:
-			b.WriteString(quote + "---")
+			rule := "---"
+			if i == 0 && hasRuleAfter(paras) {
+				// Two --- lines would read as front matter.
+				rule = "***"
+			}
+			b.WriteString(quote + rule)
 			continue
 		case st.Row != NoRow:
 			end := tableEnd(paras, i)
@@ -85,14 +108,21 @@ func (t Text) Markdown() string {
 			prevList = false
 			continue
 		case st.CodeBlock:
+			if st.Verbatim != NoVerbatim {
+				end := codeEnd(paras, i)
+				if writeVerbatim(&b, paras[i:end], quote, i == 0 && under == "") {
+					i = end - 1
+					continue
+				}
+			}
 			fence := "```"
-			for k := i; k < len(paras) && paras[k].Style.CodeBlock && paras[k].Style.CodeLanguage == st.CodeLanguage; k++ {
+			for k := i; k < len(paras) && sameCode(paras[k].Style, st); k++ {
 				for strings.Contains(plainOf(paras[k]), fence) {
 					fence += "`"
 				}
 			}
 			b.WriteString(quote + fence + st.CodeLanguage + "\n")
-			for ; i < len(paras) && paras[i].Style.CodeBlock && paras[i].Style.CodeLanguage == st.CodeLanguage; i++ {
+			for ; i < len(paras) && sameCode(paras[i].Style, st); i++ {
 				b.WriteString(quote + plainOf(paras[i]) + "\n")
 			}
 			i--
@@ -133,22 +163,242 @@ func (t Text) Markdown() string {
 			}
 		default:
 			b.WriteString(quote)
+			if emptyParagraphs && len(paras) > 1 && len(p.Runs) == 0 {
+				b.WriteString("<p></p>")
+				continue
+			}
 		}
 		if st.Heading > 0 {
 			// A heading's closing #s are not its text: escape them, unless
 			// a backslash already does, as before a heading of #s alone.
 			var h strings.Builder
 			writeMarkdownRuns(&h, p.Runs)
-			s := h.String()
+			// A heading is one line: a hard break in it is <br>.
+			s := strings.ReplaceAll(strings.ReplaceAll(h.String(), "\\\n", "<br>"), "\n", " ")
 			if k := len(strings.TrimRight(s, "#")); k < len(s) && (k-len(strings.TrimRight(s[:k], "\\")))%2 == 0 {
 				s = s[:k] + "\\" + s[k:]
 			}
+			from := b.Len()
 			b.WriteString(s)
+			if emptyParagraphs {
+				spellEdgeSpaces(&b, from)
+			}
 			continue
 		}
-		writeMarkdownRuns(&b, p.Runs)
+		from := b.Len()
+		runs := p.Runs
+		if st.List == NoList && st.Row == NoRow {
+			runs = standing(runs)
+		}
+		if hasBreak(runs) {
+			// The lines after the first go on the paragraph's own indent.
+			next := quote
+			if st.List != NoList {
+				next += strings.Repeat(" ", cols[st.Indent])
+			} else if startsNote(p) {
+				next += "    "
+			}
+			var w strings.Builder
+			writeMarkdownRuns(&w, runs)
+			b.WriteString(strings.ReplaceAll(w.String(), "\n", "\n"+next))
+		} else {
+			writeMarkdownRuns(&b, runs)
+		}
+		if emptyParagraphs {
+			spellEdgeSpaces(&b, from)
+		}
 	}
 	return b.String()
+}
+
+// sameCode reports whether a paragraph of style a is a line of the block of
+// code of style b.
+func sameCode(a, b ParagraphStyle) bool {
+	return a.CodeBlock && a.CodeLanguage == b.CodeLanguage && a.Verbatim == b.Verbatim
+}
+
+// codeEnd returns where the block of code starting at paragraph i ends.
+func codeEnd(paras []Paragraph, i int) int {
+	end := i + 1
+	for end < len(paras) && sameCode(paras[end].Style, paras[i].Style) {
+		end++
+	}
+	return end
+}
+
+func hasRuleAfter(paras []Paragraph) bool {
+	for _, p := range paras[1:] {
+		if p.Style.Rule && !p.Style.Quote {
+			return true
+		}
+	}
+	return false
+}
+
+// writeVerbatim writes the lines of a block that is the document's own source
+// as they are, each after prefix, and reports whether they read back so. Front
+// matter is only that at the start of the document. When it can't, the caller
+// writes them as fenced code, which keeps their text.
+func writeVerbatim(b *strings.Builder, paras []Paragraph, prefix string, atStart bool) bool {
+	lines := make([]string, len(paras))
+	for i, p := range paras {
+		lines[i] = plainOf(p)
+	}
+	source := strings.Join(lines, "\n")
+	switch kind := paras[0].Style.Verbatim; kind {
+	case YAMLFrontMatter, TOMLFrontMatter:
+		fence := "---"
+		if kind == TOMLFrontMatter {
+			fence = "+++"
+		}
+		if !atStart || prefix != "" {
+			return false
+		}
+		for _, line := range lines {
+			if strings.TrimRight(line, " \t") == fence {
+				return false
+			}
+		}
+		if source != "" {
+			source += "\n"
+		}
+		b.WriteString(fence + "\n" + source + fence)
+		return true
+	default:
+		var back []string
+		for _, p := range readMarkdown(source, MarkdownOptions{Extensions: true}).Paragraphs() {
+			if p.Style.Verbatim != RawHTML || p.Style.Quote || p.Style.Indent != 0 {
+				return false
+			}
+			back = append(back, plainOf(p))
+		}
+		// Blocks apart by blank lines read as blocks next to each other.
+		if strings.Join(back, "\n") != source {
+			return false
+		}
+		for i, line := range lines {
+			if i > 0 {
+				b.WriteByte('\n')
+			}
+			b.WriteString(prefix + line)
+		}
+		return true
+	}
+}
+
+func hasBreak(runs []Run) bool {
+	for _, r := range runs {
+		if strings.ContainsRune(r.Text, CellLineBreak) {
+			return true
+		}
+	}
+	return false
+}
+
+// splitBreaks gives each line separator of runs a run of its own.
+func splitBreaks(runs []Run) []Run {
+	if !hasBreak(runs) {
+		return runs
+	}
+	var out []Run
+	for _, r := range runs {
+		for k, part := range strings.Split(r.Text, string(CellLineBreak)) {
+			piece := r
+			if k > 0 {
+				piece.Text = string(CellLineBreak)
+				out = append(out, piece)
+			}
+			if part != "" {
+				piece.Text = part
+				out = append(out, piece)
+			}
+		}
+	}
+	return out
+}
+
+// writeBreaks writes the line separators left in s, the Markdown of runs: a
+// soft break ends the line, and a hard one ends it with a backslash. Where
+// Markdown has no such break, beside an empty line or before a tag that would
+// start a block of HTML, it is <br>.
+func writeBreaks(s string, runs []Run) string {
+	var soft []bool
+	for _, r := range runs {
+		for _, c := range r.Text {
+			if c == CellLineBreak {
+				soft = append(soft, r.Attributes.SoftBreak)
+			}
+		}
+	}
+	lines := strings.Split(s, string(CellLineBreak))
+	if len(lines) != len(soft)+1 {
+		return s
+	}
+	var b strings.Builder
+	b.WriteString(lines[0])
+	for i, line := range lines[1:] {
+		switch {
+		case strings.TrimSpace(line) == "" || strings.TrimSpace(lines[i]) == "" || startsHTMLBlock(line):
+			b.WriteString("<br>")
+		case soft[i]:
+			b.WriteString("\n")
+		default:
+			b.WriteString("\\\n")
+		}
+		b.WriteString(line)
+	}
+	return b.String()
+}
+
+// startsHTMLBlock reports whether line, after a line of text, would end its
+// paragraph with a block of HTML.
+func startsHTMLBlock(line string) bool {
+	if !strings.HasPrefix(line, "<") {
+		return false
+	}
+	n := 0
+	for range readMarkdown("x\n"+line, MarkdownOptions{}).Paragraphs() {
+		n++
+	}
+	return n > 1
+}
+
+// escapeTextDollars escapes the dollar signs of s, the Markdown of runs, but
+// those that math objects and code spans are written with.
+func escapeTextDollars(s string, runs []Run) string {
+	var keep []string
+	for _, r := range runs {
+		if a := r.Attributes.Attachment; a != nil && a.Kind == MathObject {
+			keep = append(keep, a.markdown())
+		} else if a != nil && a.Kind == DisplayMathObject {
+			keep = append(keep, "$$"+strings.ReplaceAll(a.Source, "\n", " ")+"$$")
+		} else if r.Attributes.Code {
+			keep = append(keep, codeSpan(strings.TrimSpace(r.Text)))
+		}
+	}
+	var b strings.Builder
+	for len(s) > 0 {
+		if len(keep) > 0 && strings.HasPrefix(s, keep[0]) {
+			b.WriteString(keep[0])
+			s, keep = s[len(keep[0]):], keep[1:]
+			continue
+		}
+		if s[0] == '$' {
+			b.WriteByte('\\')
+		}
+		b.WriteByte(s[0])
+		s = s[1:]
+	}
+	return b.String()
+}
+
+// startsNote reports whether p defines a footnote.
+func startsNote(p Paragraph) bool {
+	if len(p.Runs) == 0 {
+		return false
+	}
+	a := p.Runs[0].Attributes.Attachment
+	return a != nil && a.Kind == FootnoteDefinition
 }
 
 // plainOf returns the text of a paragraph.
@@ -269,8 +519,24 @@ func (m mark) close(html bool) string {
 // start a block at the start of the paragraph is escaped, as the text
 // of an item or a heading too.
 func writeMarkdownRuns(b *strings.Builder, runs []Run) {
-	s, delims := renderRuns(runs, nil)
-	if len(delims) > 0 && !readsAs(s, runs) {
+	runs = displaced(runs)
+	if mathDollars(runs) {
+		// Text that would read as math keeps its dollar signs escaped.
+		var w strings.Builder
+		writeMarkedRuns(&w, runs)
+		b.WriteString(escapeTextDollars(w.String(), runs))
+		return
+	}
+	writeMarkedRuns(b, runs)
+}
+
+func writeMarkedRuns(b *strings.Builder, runs []Run) {
+	render := func(html map[delimKey]bool) (string, []delim) {
+		s, delims := renderRuns(splitBreaks(runs), html)
+		return s, delims
+	}
+	s, delims := render(nil)
+	if len(delims) > 0 && !readsAs(writeBreaks(s, runs), runs) {
 		html := map[delimKey]bool{}
 		for _, d := range delims {
 			if !d.flanks(s) {
@@ -278,8 +544,8 @@ func writeMarkdownRuns(b *strings.Builder, runs []Run) {
 			}
 		}
 		if len(html) > 0 {
-			s2, _ := renderRuns(runs, html)
-			if readsAs(s2, runs) {
+			s2, _ := render(html)
+			if s2 = writeBreaks(s2, runs); readsAs(s2, runs) {
 				b.WriteString(s2)
 				return
 			}
@@ -287,7 +553,14 @@ func writeMarkdownRuns(b *strings.Builder, runs []Run) {
 		for _, d := range delims {
 			html[d.key] = true
 		}
-		s, _ = renderRuns(runs, html)
+		s, _ = render(html)
+	}
+	s = writeBreaks(s, runs)
+	if strings.Contains(s, `\~`) {
+		// A tilde that opens no strikethrough, as in H~2~O, stays as it is.
+		if plain := strings.ReplaceAll(s, `\~`, "~"); readsAs(plain, runs) {
+			s = plain
+		}
 	}
 	b.WriteString(s)
 }
@@ -367,6 +640,19 @@ func renderRuns(runs []Run, html map[delimKey]bool) (string, []delim) {
 			closeTo(0)
 			b.WriteString(pending)
 			pending = ""
+			if at.Kind != ImageObject {
+				spelled := at.markdown()
+				if r.Attributes.Tag == displacedTag {
+					spelled = at.inlineHTML()
+				}
+				if at.Kind == DisplayMathObject && r.Attributes.Tag != standingTag {
+					// Not alone in a plain paragraph: within its line.
+					spelled = "$$" + strings.ReplaceAll(at.Source, "\n", " ") + "$$"
+				}
+				b.WriteString(spelled)
+				first = false
+				continue
+			}
 			b.WriteString("![" + escapeMarkdown(at.Name) + "](" + markdownURL(at.URL) + ")")
 			first = false
 			continue
@@ -379,6 +665,12 @@ func renderRuns(runs []Run, html map[delimKey]bool) (string, []delim) {
 			// spaces alone.
 			core = r.Text
 		case core == "":
+			if r.Text == string(CellLineBreak) {
+				// Spaces before a break would make it another, or be lost;
+				// what follows starts a line.
+				pending = edgeSpaceSpeller.Replace(pending)
+				first = true
+			}
 			pending += r.Text
 			continue
 		default:
@@ -393,8 +685,14 @@ func renderRuns(runs []Run, html map[delimKey]bool) (string, []delim) {
 		closeTo(k)
 		if first {
 			// Spaces at the start would make a block of code.
-			lead = strings.NewReplacer(" ", "&#32;", "\t", "&#9;").Replace(pending + lead)
-			pending = ""
+			at := strings.LastIndex(pending, string(CellLineBreak))
+			if at >= 0 {
+				at += len(string(CellLineBreak))
+			} else {
+				at = 0
+			}
+			lead = edgeSpaceSpeller.Replace(pending[at:] + lead)
+			pending = pending[:at]
 		}
 		b.WriteString(pending + lead)
 		for _, m := range want[k:] {
@@ -423,11 +721,19 @@ func renderRuns(runs []Run, html map[delimKey]bool) (string, []delim) {
 	return b.String(), delims
 }
 
+// The replacers are built once: building one costs more than a paragraph's
+// export, and a document's export builds one per paragraph.
+var (
+	edgeSpaceSpeller = strings.NewReplacer(" ", "&#32;", "\t", "&#9;")
+	angleEscaper     = strings.NewReplacer("<", "%3C", ">", "%3E")
+)
+
 // readsAs reports whether s reads back as runs, as far as Markdown keeps
 // them: their text, and the marks of all but whitespace.
 func readsAs(s string, runs []Run) bool {
 	var got []Run
-	for _, p := range ParseMarkdown(s).Paragraphs() {
+	breaks := hasBreak(runs)
+	for _, p := range readMarkdown(s, MarkdownOptions{Extensions: breaks || hasObjects(runs), PreserveSoftBreaks: breaks}).Paragraphs() {
 		if got != nil {
 			return false
 		}
@@ -442,6 +748,9 @@ type runMarks struct {
 	script                            Script
 	background                        ui.Color
 	link, atName, atURL               string
+	atKind                            ObjectKind
+	atSource                          string
+	soft                              bool // a line separator's
 }
 
 // markScanner walks the runes of runs and the marks Markdown keeps for
@@ -496,6 +805,7 @@ func (s *markScanner) next() (rune, runMarks, bool) {
 			s.cur = runMarks{bold: a.Bold(), italic: a.Italic, strike: a.Strikethrough, under: a.Underline, code: a.Code, script: a.Script, background: a.Background, link: a.Link}
 			if a.Attachment != nil {
 				s.cur.atName, s.cur.atURL = a.Attachment.Name, a.Attachment.URL
+				s.cur.atKind, s.cur.atSource = a.Attachment.Kind, a.Attachment.Source
 			}
 		}
 		c, size := utf8.DecodeRuneInString(r.Text[s.bi:])
@@ -503,7 +813,7 @@ func (s *markScanner) next() (rune, runMarks, bool) {
 		s.rem -= size
 		m := s.cur
 		if unicode.IsSpace(c) && !m.code {
-			m = runMarks{}
+			m = runMarks{soft: c == CellLineBreak && r.Attributes.SoftBreak}
 		}
 		return c, m, true
 	}
@@ -552,13 +862,25 @@ func codeSpan(s string) string {
 	return fence + s + fence
 }
 
+func isWordRune(r rune) bool {
+	return r != utf8.RuneError && (unicode.IsLetter(r) || unicode.IsDigit(r))
+}
+
 // escapeMarkdown escapes what Markdown would read as marks.
 func escapeMarkdown(s string) string {
 	var b strings.Builder
 	for i, r := range s {
 		switch r {
-		case '\\', '*', '_', '`', '[', ']', '<', '~':
+		case '\\', '*', '`', '[', ']', '<', '~':
 			b.WriteByte('\\')
+		case '_':
+			// Between letters or digits it opens no emphasis, as in
+			// snake_case.
+			before, _ := utf8.DecodeLastRuneInString(s[:i])
+			after, _ := utf8.DecodeRuneInString(s[i+1:])
+			if !isWordRune(before) || !isWordRune(after) {
+				b.WriteByte('\\')
+			}
 		case '&':
 			// Not the start of an entity, as &amp; or &#38;.
 			if i+1 < len(s) && (s[i+1] == '#' || unicode.IsLetter(rune(s[i+1]))) {
@@ -590,7 +912,29 @@ func escapeBlockStart(s string) string {
 // markdownURL returns a URL as the destination of a link.
 func markdownURL(u string) string {
 	if strings.ContainsAny(u, " ()<>") {
-		return "<" + strings.NewReplacer("<", "%3C", ">", "%3E").Replace(u) + ">"
+		return "<" + angleEscaper.Replace(u) + ">"
 	}
 	return u
+}
+
+// spellEdgeSpaces writes the spaces that begin and end b after from as
+// character references: a paragraph's leading and trailing spaces are not part
+// of its Markdown text, which would leave the source and the rich text a space
+// apart.
+func spellEdgeSpaces(b *strings.Builder, from int) {
+	all := b.String()
+	text := all[from:]
+	rest := strings.TrimLeft(text, " \t")
+	lead := text[:len(text)-len(rest)]
+	trimmed := strings.TrimRight(rest, " \t")
+	tail := rest[len(trimmed):]
+	if lead == "" && tail == "" {
+		return
+	}
+	spell := edgeSpaceSpeller.Replace
+	b.Reset()
+	b.WriteString(all[:from])
+	b.WriteString(spell(lead))
+	b.WriteString(trimmed)
+	b.WriteString(spell(tail))
 }

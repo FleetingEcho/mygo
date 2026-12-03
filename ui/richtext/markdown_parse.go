@@ -2,6 +2,7 @@ package richtext
 
 import (
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/internal/rope"
@@ -22,21 +23,43 @@ func ParseMarkdown(s string) Text {
 }
 
 func parseMarkdown(s string, preserveSoftBreaks bool) Text {
+	return readMarkdown(s, MarkdownOptions{PreserveSoftBreaks: preserveSoftBreaks})
+}
+
+func readMarkdown(s string, o MarkdownOptions) Text {
 	// Invalid UTF-8 becomes U+FFFD: the halves of a broken sequence,
 	// apart in the source, would meet in the text as one rune, which the
 	// runs count as two.
 	if !utf8.ValidString(s) {
 		s = strings.ToValidUTF8(s, "\uFFFD")
 	}
-	d := parser.New(parser.GFM | parser.ExtFootnotes | parser.ExtAlerts)
+	// The parser's buffers are reused: a document's export parses every
+	// paragraph again to see that it reads back, and a new parser is a large
+	// allocation. The Text built from it shares nothing with it.
+	pool := &parserPool
+	if o.Extensions {
+		pool = &extendedParserPool
+	}
+	d, _ := pool.Get().(*parser.Document)
+	if d == nil {
+		d = parser.New(o.extensions())
+	}
 	d.Set(s)
-	return parseMarkdownDocument(d, preserveSoftBreaks, nil)
+	text := parseMarkdownDocument(d, o.PreserveSoftBreaks, nil)
+	d.Set("")
+	pool.Put(d)
+	return text
 }
+
+const markdownExtensions = parser.GFM | parser.ExtFootnotes | parser.ExtAlerts
+
+var parserPool, extendedParserPool sync.Pool
 
 // parseMarkdownDocument projects an already parsed chunk, retaining the
 // parser's shared cross-chunk reference scope.
 func parseMarkdownDocument(d *parser.Document, preserveSoftBreaks bool, paragraphStarts *[]int) Text {
-	m := mdReader{d: d, preserveSoftBreaks: preserveSoftBreaks, paragraphStarts: paragraphStarts}
+	m := mdReader{d: d, preserveSoftBreaks: preserveSoftBreaks, paragraphStarts: paragraphStarts,
+		extended: d.Extensions()&parser.ExtDollarsOnly != 0}
 	m.b.buf.Grow(d.SourceLen())
 	m.blocks(0, ParagraphStyle{}, -1)
 	return m.b.text()
@@ -48,8 +71,11 @@ type mdReader struct {
 	d                  *parser.Document
 	b                  textBuilder
 	preserveSoftBreaks bool
+	extended           bool // read math, footnotes and [TOC] as objects
 	paragraphStarts    *[]int
 	inlineEnd          int
+	lineBreak          string // what a hard line break adds, "\n" if empty
+	closing            int    // the </span>s left of objects written as spans
 	// html counts the inline HTML tags open, by the attribute they turn
 	// on: <u>, <s>, <b>, <i>, <sup> and <sub> and their synonyms.
 	html  [6]int
@@ -61,6 +87,12 @@ func (m *mdReader) start(st ParagraphStyle, sourceOffset int) {
 		*m.paragraphStarts = append(*m.paragraphStarts, sourceOffset)
 	}
 	m.b.start(st)
+}
+
+// object adds a paragraph that is one object.
+func (m *mdReader) object(st ParagraphStyle, kind ObjectKind, source string, sourceOffset int) {
+	m.start(st, sourceOffset)
+	m.b.add(string(ObjectReplacement), Attributes{Attachment: NewObject(kind, source)})
 }
 
 // textBuilder builds the paragraphs of a Text in one byte buffer and
@@ -78,6 +110,9 @@ type textBuilder struct {
 	// label is a footnote's prefix, prepended to the first paragraph of
 	// its definition.
 	label string
+	// note is the mark of a footnote's definition, which starts its first
+	// paragraph.
+	note *Attachment
 }
 
 // slabRuns caps a run slab's size: each paragraph's runs are a bounded
@@ -98,6 +133,11 @@ func (b *textBuilder) start(st ParagraphStyle) {
 	if b.label != "" {
 		b.addLine(b.label, Attributes{})
 		b.label = ""
+	}
+	if b.note != nil {
+		b.addLine(string(ObjectReplacement), Attributes{Attachment: b.note})
+		b.last = Attributes{}
+		b.note = nil
 	}
 }
 
@@ -210,7 +250,14 @@ func (m *mdReader) block(i int, st ParagraphStyle, depth int) {
 	b := m.d.Block(i)
 	switch b.Kind {
 	case parser.Paragraph:
+		if m.extended && st.List == NoList && strings.EqualFold(strings.TrimSpace(m.d.Lines(i)), "[toc]") {
+			m.object(st, ContentsObject, "", b.Start)
+			return
+		}
 		m.inlinePara(st, m.d.Inlines(i), b.Start)
+	case parser.MathBlock:
+		st.Heading = 0
+		m.object(st, DisplayMathObject, strings.TrimSpace(m.d.Lines(i)), b.Start)
 	case parser.Heading:
 		// A heading is no item, as SetHeading and ParseHTML make it.
 		st.Heading, st.List, st.Checked = b.Level, NoList, false
@@ -229,7 +276,19 @@ func (m *mdReader) block(i int, st ParagraphStyle, depth int) {
 		if n == 0 {
 			m.start(st, b.Start)
 		}
+	case parser.Frontmatter:
+		kind, language := YAMLFrontMatter, "yaml"
+		if b.Info() == "toml" {
+			kind, language = TOMLFrontMatter, "toml"
+		}
+		m.source(i, ParagraphStyle{CodeBlock: true, CodeLanguage: language, Verbatim: kind})
 	case parser.HTMLBlock:
+		if m.extended && needsSource(m.d.Lines(i)) {
+			st.CodeBlock, st.CodeLanguage, st.Verbatim, st.Heading = true, "html", RawHTML, 0
+			st.List, st.Checked = NoList, false
+			m.source(i, st)
+			return
+		}
 		for _, p := range ParseHTML(m.d.Lines(i)).Paragraphs() {
 			depth := p.Style.quoteDepth() + st.quoteDepth()
 			p.Style.Quote = depth > 0
@@ -308,6 +367,26 @@ func (m *mdReader) block(i int, st ParagraphStyle, depth int) {
 	case parser.FootnoteDefinition:
 		// The label goes before the first paragraph, after the labels of
 		// the definitions it is in.
+		if m.extended {
+			// The paragraphs after the first are indented under it.
+			m.b.note = NewObject(FootnoteDefinition, b.Label())
+			under := st
+			under.Indent = st.Indent + 1
+			first := true
+			for k := range m.d.Children(i) {
+				if first {
+					first = false
+					m.block(k, st, depth)
+				} else {
+					m.block(k, under, depth)
+				}
+			}
+			if m.b.note != nil {
+				// An empty footnote still shows its mark.
+				m.start(st, b.Start)
+			}
+			return
+		}
 		prev := m.b.label
 		m.b.label = prev + "[" + b.Label() + "] "
 		m.blocks(i, st, depth)
@@ -316,6 +395,70 @@ func (m *mdReader) block(i int, st ParagraphStyle, depth int) {
 			m.b.label = prev
 		}
 	}
+}
+
+// source adds the lines of block i as paragraphs of style st.
+func (m *mdReader) source(i int, st ParagraphStyle) {
+	n := m.d.LineCount(i)
+	for k := range n {
+		line, start := m.d.Line(i, k)
+		m.start(st, start)
+		m.b.add(line, Attributes{})
+	}
+	if n == 0 {
+		m.start(st, m.d.Block(i).Start)
+	}
+}
+
+// shownTags are the elements of HTML blocks that the text shows.
+var shownTags = map[string]bool{
+	"a": true, "b": true, "blockquote": true, "br": true, "center": true, "code": true, "del": true,
+	"div": true, "em": true, "figcaption": true, "figure": true, "font": true, "h1": true, "h2": true,
+	"h3": true, "h4": true, "h5": true, "h6": true, "hr": true, "i": true, "img": true, "ins": true,
+	"li": true, "mark": true, "ol": true, "p": true, "pre": true, "s": true, "small": true, "big": true,
+	"span": true, "strike": true, "strong": true, "sub": true, "sup": true, "table": true, "tbody": true,
+	"td": true, "th": true, "thead": true, "tr": true, "u": true, "ul": true,
+}
+
+// needsSource reports whether reading the block of HTML s as text would lose
+// some of it altogether: a comment, an element the text does not show, or a
+// block that shows nothing.
+func needsSource(s string) bool {
+	for rest := s; ; {
+		_, after, found := strings.Cut(rest, "<")
+		if !found {
+			break
+		}
+		rest = after
+		if after == "" {
+			break
+		}
+		if after[0] == '!' || after[0] == '?' {
+			return true
+		}
+		name := strings.TrimPrefix(after, "/")
+		n := 0
+		for n < len(name) && (isASCIIAlnum(name[n]) || n > 0 && name[n] == '-') {
+			n++
+		}
+		if n > 0 && !shownTags[strings.ToLower(name[:n])] {
+			return true
+		}
+	}
+	// <p></p> is how the live source writes an empty paragraph.
+	if strings.EqualFold(strings.TrimSpace(s), "<p></p>") {
+		return false
+	}
+	for _, p := range ParseHTML(s).Paragraphs() {
+		if len(p.Runs) > 0 || p.Style.Rule {
+			return false
+		}
+	}
+	return true
+}
+
+func isASCIIAlnum(c byte) bool {
+	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9'
 }
 
 // item adds a list item: its first paragraph in the item's style ist, and
@@ -368,15 +511,26 @@ func (m *mdReader) bareTask(i int) (checked, ok bool) {
 	return false, false
 }
 
+// softLine, as the text of a soft break, keeps it in its paragraph as a line
+// separator marked so.
+const softLine = "\x00soft"
+
 // inlinePara adds a paragraph of inlines in style st; a hard line break
 // starts another, indented under a list item rather than an item of its
 // own.
 func (m *mdReader) inlinePara(st ParagraphStyle, in []parser.Inline, sourceOffset int) {
 	m.start(st, sourceOffset)
 	m.html, m.marks = [6]int{}, nil
+	m.lineBreak = ""
+	if m.extended {
+		m.lineBreak = string(CellLineBreak)
+	}
 	softBreak := " "
 	if m.preserveSoftBreaks && st.Heading == 0 {
 		softBreak = "\n"
+		if m.extended {
+			softBreak = softLine
+		}
 	}
 	m.inlines(in, 0, len(in), Attributes{}, softBreak, func(s string, a Attributes) {
 		for {
@@ -428,9 +582,14 @@ func (m *mdReader) inlines(in []parser.Inline, from, to int, a Attributes, softB
 		case parser.Text:
 			add(n.Text, a)
 		case parser.SoftBreak:
+			if softBreak == softLine {
+				x.SoftBreak = true
+				add(string(CellLineBreak), x)
+				continue
+			}
 			add(softBreak, a)
 		case parser.LineBreak:
-			add("\n", a)
+			add(m.hardBreak(), a)
 		case parser.Code:
 			x.Code = true
 			add(n.Text, x)
@@ -451,26 +610,68 @@ func (m *mdReader) inlines(in []parser.Inline, from, to int, a Attributes, softB
 			x.Attachment = &Attachment{Name: parser.PlainText(in[k+1 : n.Next]), URL: safeLink(n.Dest)}
 			emit(string(ObjectReplacement), x)
 		case parser.HTML:
+			if m.extended && strings.HasPrefix(n.Text, "<span data-md=") {
+				if object := spanObject(n.Text); object != nil {
+					x = a.extending()
+					x.Attachment = object
+					emit(string(ObjectReplacement), x)
+					m.closing++
+					continue
+				}
+			}
 			m.tag(n.Text, a, emit)
 		case parser.FootnoteRef:
-			add("["+n.Text+"]", a)
+			if m.extended {
+				x = a.extending()
+				x.Attachment = NewObject(FootnoteReference, n.Text)
+				emit(string(ObjectReplacement), x)
+			} else {
+				add("["+n.Text+"]", a)
+			}
+		case parser.Math:
+			x = a.extending()
+			// Within a line, math between $$ is within the line too: on
+			// lines of its own it is a block.
+			x.Attachment = NewObject(MathObject, strings.TrimSpace(n.Text))
+			emit(string(ObjectReplacement), x)
 		}
 	}
 }
 
+func (m *mdReader) hardBreak() string {
+	if m.lineBreak == "" {
+		return "\n"
+	}
+	return m.lineBreak
+}
+
 // tag applies an inline HTML tag: the opening and closing tags of
 // underlines, strikethrough, bold, italic, scripts and highlights, and
-// line breaks. Other tags are left out, as a browser shows none.
+// line breaks. Other tags and comments are left out, as a browser shows
+// none, or kept as objects of their source in a document to write back.
 func (m *mdReader) tag(s string, a Attributes, emit func(string, Attributes)) {
+	source := s
+	keep := func() {
+		if m.extended {
+			x := a.extending()
+			x.Attachment = NewObject(HTMLObject, source)
+			emit(string(ObjectReplacement), x)
+		}
+	}
 	s = strings.ToLower(strings.TrimSpace(s))
-	if !strings.HasPrefix(s, "<") || !strings.HasSuffix(s, ">") {
+	if s == "</span>" && m.closing > 0 {
+		m.closing--
+		return
+	}
+	if !strings.HasPrefix(s, "<") || !strings.HasSuffix(s, ">") || strings.HasPrefix(s, "<!") || strings.HasPrefix(s, "<?") {
+		keep()
 		return
 	}
 	s = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(s, "<"), ">"))
 	closing := strings.HasPrefix(s, "/")
 	s = strings.TrimPrefix(s, "/")
 	s = strings.TrimSuffix(s, "/")
-	name, rest, _ := strings.Cut(strings.TrimSpace(s), " ")
+	name, rest, _ := strings.Cut(strings.Join(strings.Fields(s), " "), " ")
 	if name == "mark" {
 		if closing {
 			if len(m.marks) > 0 {
@@ -497,7 +698,7 @@ func (m *mdReader) tag(s string, a Attributes, emit func(string, Attributes)) {
 	which := -1
 	switch name {
 	case "br":
-		emit("\n", a)
+		emit(m.hardBreak(), a)
 		return
 	case "u", "ins":
 		which = 0
@@ -513,6 +714,7 @@ func (m *mdReader) tag(s string, a Attributes, emit func(string, Attributes)) {
 		which = 5
 	}
 	if which < 0 {
+		keep()
 		return
 	}
 	if closing {

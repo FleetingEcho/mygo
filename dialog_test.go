@@ -169,3 +169,17 @@ func TestDialogMessageCancel(t *testing.T) {
 		})
 	}
 }
+
+func TestWithExtensionOf(t *testing.T) {
+	for _, c := range []struct{ path, name, want string }{
+		{"/tmp/notes", "document.md", "/tmp/notes.md"},
+		{"/tmp/notes.md", "document.md", "/tmp/notes.md"},
+		{"/tmp/notes.txt", "document.md", "/tmp/notes.txt"}, // the user's own extension stays
+		{"/tmp/notes", "document", "/tmp/notes"},
+		{"/tmp/my.notes", "document.md", "/tmp/my.notes"},
+	} {
+		if got := withExtensionOf(c.path, c.name); got != c.want {
+			t.Errorf("withExtensionOf(%q, %q) = %q, want %q", c.path, c.name, got, c.want)
+		}
+	}
+}

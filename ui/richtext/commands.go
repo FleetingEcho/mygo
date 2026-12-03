@@ -91,6 +91,11 @@ func (d *Document) formatting() Formatting {
 	pa, pz := d.text.paragraphSpan(a, z)
 	seqEach(d.text.seq(), pa, func(i int, p *richPara) bool {
 		st := p.style
+		if st.Row != NoRow {
+			// A cell aligns as its column does.
+			_, caret := d.span()
+			st.Align = columnAlign(st.Columns, d.text.columnAt(caret))
+		}
 		if i == pa {
 			f.Paragraph = st
 		} else if st.ID = f.Paragraph.ID; st != f.Paragraph {
@@ -444,7 +449,12 @@ func (d *Document) Indent(levels int) {
 // SetAlign aligns the lines of the paragraphs selected and turns
 // justification off.
 func (d *Document) SetAlign(a ui.Align) {
-	d.FormatParagraphs(func(p *ParagraphStyle) {
+	d.lock()
+	defer d.mu.Unlock()
+	if d.alignColumns(a) {
+		return
+	}
+	d.formatParagraphs(func(p *ParagraphStyle) {
 		p.Align = a
 		p.Justify = false
 	})

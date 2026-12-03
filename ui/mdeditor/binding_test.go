@@ -3,6 +3,7 @@ package mdeditor
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
@@ -63,7 +64,7 @@ func TestBindingShowsSourceLineBreaks(t *testing.T) {
 	tt.ClickAt(rawBox.X+1, rawBox.Y+1)
 	tt.Type("first\n")
 	tt.Type("**second**\n\n")
-	if got, want := doc.Text().String(), "first\nsecond\nTail"; got != want {
+	if got, want := doc.Text().String(), "first\u2028second\nTail"; got != want {
 		t.Fatalf("visual text = %q, want %q", got, want)
 	}
 	if got, want := binding.Buffer().String(), "first\n**second**\n\nTail"; got != want {
@@ -79,8 +80,44 @@ func TestBindingShowsSourceLineBreaks(t *testing.T) {
 	if got := binding.Buffer().String(); !strings.Contains(got, "***second***") {
 		t.Fatalf("visual formatting did not synchronize: source = %q", got)
 	}
-	if got := doc.Text().String(); got != "first\nsecond\nTail" {
+	if got := doc.Text().String(); got != "first\u2028second\nTail" {
 		t.Fatalf("visual formatting changed the line breaks: %q", got)
+	}
+}
+
+func TestBindingBackspaceFromHeadingAfterTable(t *testing.T) {
+	const markdown = "| Key | Value |\n| --- | --- |\n| A | B |\n\n## 表达式"
+	doc := NewDocument(markdown)
+	binding, err := NewBinding(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Row(c).Fill().Children(func() {
+			raw := binding.RawEditor(c)
+			raw.Fill()
+			visual := Editor(c.Key("visual"), doc, Options{Preset: Notion})
+			if _, err := binding.Synchronize(raw, visual); err != nil {
+				t.Error(err)
+			}
+		})
+	}, 1000, 600)
+	if err := tt.Click("Markdown document"); err != nil {
+		t.Fatal(err)
+	}
+	heading, _ := doc.Text().ParagraphRange(doc.Text().Len())
+	doc.SetSelection(heading, heading)
+	tt.Frame()
+
+	tt.Key(0, ui.KeyBackspace)
+	if a, z := doc.Selection(); a != heading-1 || z != a {
+		t.Errorf("selection after Backspace = (%d, %d), want caret at the end of the table (%d)", a, z, heading-1)
+	}
+	if got := binding.Buffer().String(); got != markdown {
+		t.Errorf("Backspace at the table boundary changed the source to %q", got)
+	}
+	if doc.CanUndo() {
+		t.Error("moving to the table created an undo step")
 	}
 }
 
@@ -209,17 +246,13 @@ func TestBindingRevealsEditBelowShorterVisualViewport(t *testing.T) {
 		if rawViewport.Anchor.Start != 0 {
 			t.Fatal("typing scrolled the source viewport")
 		}
-		visible := false
 		visual, _ := tt.Find("Markdown document")
-		for _, box := range doc.VisibleParagraphs() {
-			if doc.Text().Slice(box.Start, box.Start+len("marker")).String() == "marker" &&
-				box.Top >= 0 && box.Top+box.Height <= visual.H+0.1 {
-				visible = true
-				break
-			}
-		}
-		if !visible {
-			t.Fatalf("typing did not fully reveal the visual line: %v", doc.VisibleParagraphs())
+		// The line is one of its paragraph's: find where it is drawn.
+		text := doc.Text().String()
+		line := utf8.RuneCountInString(text[:strings.Index(text, "marker")])
+		rects, visible := doc.RangeRects(line, line+len("marker"))
+		if !visible || len(rects) == 0 || rects[0].Y < 0 || rects[0].Y+rects[0].H > visual.H+0.1 {
+			t.Fatalf("typing did not fully reveal the visual line: %v in %v", rects, visual.H)
 		}
 	}
 }
@@ -306,7 +339,7 @@ func TestBindingFollowsEditingInScrolledSource(t *testing.T) {
 					paintError = "the frame painted before the visual text was updated"
 					return
 				}
-				at += len(expected) - 1
+				at = utf8.RuneCountInString(text[:at]) + len(expected) - 1
 				rects, visible := doc.RangeRects(at, at+1)
 				if !visible {
 					paintError = "the frame painted the edit outside the visual viewport"

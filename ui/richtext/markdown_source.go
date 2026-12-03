@@ -47,6 +47,13 @@ type MarkdownSourceOptions struct {
 	// PreserveSoftBreaks displays single line endings in Markdown
 	// paragraphs as line breaks in the rich editor.
 	PreserveSoftBreaks bool
+	// Extensions reads math, footnotes and [TOC] as objects, as
+	// MarkdownOptions.Extensions does. The document should be read so too.
+	Extensions bool
+}
+
+func (o MarkdownSourceOptions) markdown() MarkdownOptions {
+	return MarkdownOptions{PreserveSoftBreaks: o.PreserveSoftBreaks, Extensions: o.Extensions}
 }
 
 // NewMarkdownSource binds an existing rich document and raw buffer. A nil raw
@@ -64,10 +71,10 @@ func NewMarkdownSourceWithOptions(doc *Document, raw *ui.TextBuffer, options Mar
 		return nil, errors.New("richtext: MarkdownSource requires a rich document")
 	}
 	if raw == nil {
-		raw = ui.NewTextBuffer(doc.Text().Markdown())
+		raw = ui.NewTextBuffer(doc.Text().markdown(true))
 	}
 	s := &MarkdownSource{doc: doc, raw: raw, options: options}
-	s.lazy = parser.NewLazy(parser.GFM | parser.ExtFootnotes | parser.ExtAlerts)
+	s.lazy = parser.NewLazy(options.markdown().extensions())
 	s.lazy.Set(raw.String())
 	if err := mapInitialMarkdown(s, doc.Text()); err != nil {
 		return nil, err
@@ -127,8 +134,23 @@ func (s *MarkdownSource) TextPositionAtSource(caret int) (int, bool) {
 		_, lineEnd := raw.LineRange(raw.LineAt(caret))
 		end = min(end, lineEnd)
 	}
-	fraction := float64(min(max(caret-start, 0), max(end-start, 0))) / float64(max(end-start, 1))
 	richStart, richEnd := text.ParagraphRange(text.paraStart(paragraph))
+	// A paragraph of several lines of the source keeps them apart by line
+	// separators: map within the caret's line.
+	if lines := strings.Split(text.Slice(richStart, richEnd).String(), string(CellLineBreak)); len(lines) > 1 && text.ParagraphStyleAt(richStart).Row == NoRow {
+		k := raw.LineAt(caret) - raw.LineAt(start)
+		if k >= 0 && k < len(lines) {
+			from, to := raw.LineRange(raw.LineAt(caret))
+			from = max(from, start)
+			offset := richStart
+			for _, line := range lines[:k] {
+				offset += utf8.RuneCountInString(line) + 1
+			}
+			fraction := float64(min(max(caret-from, 0), max(to-from, 0))) / float64(max(to-from, 1))
+			return offset + int(fraction*float64(utf8.RuneCountInString(lines[k]))+0.5), true
+		}
+	}
+	fraction := float64(min(max(caret-start, 0), max(end-start, 0))) / float64(max(end-start, 1))
 	return richStart + int(fraction*float64(richEnd-richStart)), true
 }
 
@@ -226,7 +248,7 @@ func (s *MarkdownSource) Sync() (MarkdownSync, error) {
 		beforeVersion := s.doc.Version()
 		for _, edit := range rawChanges.Edits {
 			s.lazy.Edit(edit.ByteStart, edit.ByteEnd, edit.Replacement)
-			if s.lazy.LastChange().DefinitionsChanged {
+			if change := s.lazy.LastChange(); change.DefinitionsChanged || change.Reset {
 				return s.rebuildFromRaw()
 			}
 			if err := s.importLazyChange(s.lazy.LastChange()); err != nil {
@@ -240,7 +262,21 @@ func (s *MarkdownSource) Sync() (MarkdownSync, error) {
 		if !richOK {
 			return s.rebuildFromRich()
 		}
-		return s.exportRichChange(richRegion, richParts, richVersion)
+		changes, err := s.exportRichChange(richRegion, richParts, richVersion)
+		if errors.Is(err, ErrMarkdownSourceMismatch) {
+			// The localized export failed after it began to edit the parsed
+			// chunks, which then no longer match the raw text. Never leave them
+			// that way: export the whole document, which starts them afresh.
+			if whole, wholeErr := s.rebuildFromRich(); wholeErr == nil {
+				return whole, nil
+			}
+		}
+		if err == nil && !changes.Reset && s.richVersion == richVersion && s.lazy.MeasureLen() != s.doc.Text().Len() {
+			// The edit reached chunks that measure nothing, such as an empty
+			// paragraph, and left some behind. Start afresh from the rich text.
+			return s.rebuildFromRich()
+		}
+		return changes, err
 	}
 	return MarkdownSync{}, nil
 }
@@ -269,7 +305,13 @@ func (s *MarkdownSource) importLazyChange(change parser.LazyChange) error {
 		}
 	}
 	if !before.Equal(replacement) {
-		s.doc.replaceImported(start, end, replacement)
+		// The range begins with the separator after an earlier paragraph. An
+		// empty one has no characters, so only the chunks can tell.
+		separatorBefore := start > 0
+		if len(change.After) > 0 {
+			separatorBefore = separatorBefore || hasParagraphBefore(change.After[0].Chunk)
+		}
+		s.doc.replaceImported(start, end, replacement, separatorBefore)
 	}
 	return nil
 }
@@ -288,8 +330,12 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 		}
 		return MarkdownSync{}, ErrMarkdownSourceMismatch
 	}
-	if previous, exists := first.Previous(); exists {
-		first = previous
+	// An empty paragraph measures one separator and is easily missed at the
+	// edge of a change: start a chunk earlier than the change's own.
+	for range 2 {
+		if previous, exists := first.Previous(); exists {
+			first = previous
+		}
 	}
 	last, found := s.lazy.MeasureChunkAt(max(region.start, region.oldEnd-1))
 	if !found {
@@ -314,7 +360,22 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 		return MarkdownSync{}, err
 	}
 	newRich := s.doc.Text().Slice(cleanRichStart, newRichEnd)
-	before, after := oldRich.Markdown(), newRich.Markdown()
+	before, after := oldRich.markdown(true), newRich.markdown(true)
+	if s.caretInEmptyParagraph(cleanRichStart, newRichEnd) {
+		// The caret waits in a paragraph that is still empty, as after Enter
+		// and before the first letter. Showing <p></p> for that moment is
+		// noise: leave the source as it is. The rich version stays unconsumed,
+		// so the next Sync, when the caret has left or text has come, writes
+		// everything that is pending at once.
+		return MarkdownSync{}, nil
+	}
+	if !s.representable(newRich, after) {
+		// Markdown cannot spell this state, such as an empty paragraph between
+		// two others, which a visual Enter creates before the text follows.
+		// Leave the raw source, its chunks and the consumed rich version
+		// untouched: the next Sync composes this edit with the ones after it.
+		return MarkdownSync{}, nil
+	}
 	s.richVersion = version
 	if before == after {
 		if oldRich.Len() != newRich.Len() {
@@ -359,7 +420,7 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 	replacement := prefix + after + separator
 	s.lazy.Edit(rawStart, rawEnd, replacement)
 	change := s.lazy.LastChange()
-	if change.DefinitionsChanged {
+	if change.DefinitionsChanged || change.Reset {
 		return s.rebuildFromRich()
 	}
 	if len(change.Before) == 0 {
@@ -376,12 +437,12 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 
 func (s *MarkdownSource) exportWholeWithoutFlatteningHistory(version uint64) (MarkdownSync, error) {
 	// Empty rich text maps to an empty raw document without a measurable chunk.
-	s.lazy.Edit(0, 0, s.doc.Text().Markdown())
+	s.lazy.Edit(0, 0, s.doc.Text().markdown(true))
 	change := s.lazy.LastChange()
 	if _, err := s.decodeLazyChunks(change.After, s.doc.Text(), 0, true); err != nil {
 		return MarkdownSync{}, err
 	}
-	s.raw.Replace(s.raw.RuneOffsetOfByte(0), s.raw.RuneOffsetOfByte(s.raw.ByteLen()), s.doc.Text().Markdown())
+	s.raw.Replace(s.raw.RuneOffsetOfByte(0), s.raw.RuneOffsetOfByte(s.raw.ByteLen()), s.doc.Text().markdown(true))
 	s.rawVersion, s.richVersion = s.raw.Version(), version
 	return MarkdownSync{RawChanged: true}, nil
 }
@@ -394,7 +455,7 @@ func (s *MarkdownSource) rebuildFromRaw() (MarkdownSync, error) {
 }
 
 func (s *MarkdownSource) rebuildFromRich() (MarkdownSync, error) {
-	markdown := s.doc.Text().Markdown()
+	markdown := s.doc.Text().markdown(true)
 	s.lazy.Set(markdown)
 	if err := mapInitialMarkdown(s, s.doc.Text()); err != nil {
 		return MarkdownSync{}, err
@@ -405,26 +466,37 @@ func (s *MarkdownSource) rebuildFromRich() (MarkdownSync, error) {
 }
 
 func mapInitialMarkdown(s *MarkdownSource, current Text) error {
-	joined := Text{}
+	// position is the rich length of the chunks so far, and paragraphs is
+	// whether any of them held a paragraph, which the next is then joined to by
+	// a newline. The chunks are not joined into a text to slice again: a
+	// chunk's own text is what its range of the document must read as.
 	position := 0
+	paragraphs := false
 	for chunk := range s.lazy.Chunks() {
 		fragment := s.decodeChunk(chunk)
-		next := joinParagraphs(joined, fragment.text)
-		leading := 0
-		if position > 0 {
-			leading = 1
+		next, leading := position, 0
+		if fragment.text.paras != nil {
+			if paragraphs {
+				leading = 1
+			}
+			next = position + leading + fragment.text.Len()
 		}
-		actual := current.Slice(position+leading, next.Len())
-		expected := next.Slice(position+leading, next.Len())
-		if actual.Len() != expected.Len() || actual.ParagraphCount() != expected.ParagraphCount() || actual.String() != expected.String() {
+		actual := current.Slice(position+leading, next)
+		// Slice reads an empty range as no paragraph at all.
+		want := fragment.text
+		if want.Len() == 0 {
+			want = Text{}
+		}
+		if actual.Len() != want.Len() || actual.ParagraphCount() != want.ParagraphCount() || actual.String() != want.String() {
 			return fmt.Errorf("%w at rich offset %d", ErrMarkdownSourceMismatch, position)
 		}
 		if fragment.text.paras != nil {
 			fragment.text = actual
+			paragraphs = true
 		}
 		chunk.SetMetadata(fragment)
-		chunk.SetMeasure(next.Len() - position)
-		joined, position = next, next.Len()
+		chunk.SetMeasure(next - position)
+		position = next
 	}
 	if position != current.Len() {
 		return fmt.Errorf("%w at rich offset %d (total %d)", ErrMarkdownSourceMismatch, position, current.Len())
@@ -448,23 +520,31 @@ func mapInitialMarkdownDecoded(s *MarkdownSource) Text {
 // current doc instead of using decoded values, retaining JSON-only attributes.
 func (s *MarkdownSource) decodeLazyChunks(chunks []parser.LazyChunkSnapshot, current Text, base int, preserve bool) (Text, error) {
 	joined := Text{}
+	// Whether a paragraph lies before the first chunk. The characters before it
+	// cannot tell: an empty paragraph, such as an empty heading, has none.
+	paragraphBefore := base > 0 || len(chunks) > 0 && hasParagraphBefore(chunks[0].Chunk)
 	for _, chunk := range chunks {
 		fragment := s.decodeChunk(chunk.Chunk)
 		previous := joined.Len()
+		joinedParagraphs := joined.paras != nil
 		// The parser replaces the chunks even when the rich text compares
 		// equal. Account for the preceding paragraph in either case.
-		leadingSeparator := base > 0 && joined.paras == nil && fragment.text.paras != nil
+		leadingSeparator := paragraphBefore && !joinedParagraphs && fragment.text.paras != nil
 		joined = joinParagraphs(joined, fragment.text)
 		delta := joined.Len() - previous
 		measure := delta
 		if preserve && fragment.text.paras != nil {
 			leading := previous + 1
-			if previous == 0 {
+			if !joinedParagraphs {
 				leading = 0
 			}
-			fragment.text = current.Slice(base+leading, base+joined.Len())
+			// Slice reads an empty range as no paragraph at all. Keep the parsed
+			// empty paragraph, which is one.
+			if sliced := current.Slice(base+leading, base+joined.Len()); sliced.paras != nil || fragment.text.Len() > 0 {
+				fragment.text = sliced
+			}
 			measure = fragment.text.Len()
-			if base > 0 || previous > 0 {
+			if paragraphBefore || joinedParagraphs {
 				measure++
 			}
 		} else if leadingSeparator {
@@ -486,10 +566,21 @@ func (s *MarkdownSource) decodeLazyChunks(chunks []parser.LazyChunkSnapshot, cur
 	return joined, nil
 }
 
+// hasParagraphBefore reports whether an earlier chunk of the document holds a
+// paragraph. Chunks of blank lines hold none.
+func hasParagraphBefore(chunk parser.SourceChunk) bool {
+	for previous, ok := chunk.Previous(); ok; previous, ok = previous.Previous() {
+		if fragment, decoded := previous.Metadata().(markdownSourceChunk); decoded && fragment.text.paras != nil {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *MarkdownSource) decodeChunk(chunk parser.SourceChunk) markdownSourceChunk {
 	if raw := chunk.Source(); !utf8.ValidString(raw) {
 		// Match ParseMarkdown's replacement semantics for arbitrary byte input.
-		return markdownSourceChunk{text: parseMarkdown(raw, s.options.PreserveSoftBreaks)}
+		return markdownSourceChunk{text: readMarkdown(raw, s.options.markdown())}
 	}
 	var fragment markdownSourceChunk
 	fragment.text = parseMarkdownDocument(chunk.Document(), s.options.PreserveSoftBreaks, &fragment.paragraphStarts)
@@ -513,3 +604,29 @@ func joinMeasuredRange(first, last parser.SourceChunk) (Text, error) {
 }
 
 func okChunk(chunk parser.SourceChunk) bool { return chunk != (parser.SourceChunk{}) }
+
+// representable reports whether markdown, a rich range's export, reads back as
+// the same paragraphs. Only the separator newlines at its ends may differ.
+func (s *MarkdownSource) representable(rich Text, markdown string) bool {
+	back := readMarkdown(markdown, s.options.markdown())
+	trim := func(t Text) (string, int) {
+		text := strings.Trim(t.String(), "\n")
+		return text, strings.Count(text, "\n")
+	}
+	got, gotParas := trim(back)
+	want, wantParas := trim(rich)
+	return got == want && gotParas == wantParas
+}
+
+// caretInEmptyParagraph reports whether the rich selection is a caret in an
+// empty paragraph within [start, end].
+func (s *MarkdownSource) caretInEmptyParagraph(start, end int) bool {
+	anchor, caret := s.doc.Selection()
+	text := s.doc.Text()
+	// A document of one empty paragraph is empty Markdown: nothing to wait for.
+	if anchor != caret || caret < start || caret > end || text.ParagraphCount() < 2 {
+		return false
+	}
+	from, to := text.ParagraphRange(caret)
+	return from == to
+}

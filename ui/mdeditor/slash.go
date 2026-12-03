@@ -145,6 +145,13 @@ func applySlash(doc *Document, state *editorState, item SlashItem, anchor, caret
 
 func applySlashEdit(e *richtext.Edit, item SlashItem, anchor, caret int, attrs richtext.Attributes) {
 	switch item.Kind {
+	case SlashMath, SlashFootnote, SlashContents:
+		if anchor != caret {
+			e.ReplaceString(anchor, caret, "", attrs)
+		}
+		attrs.Attachment = nil
+		insertObjectEdit(e, item.Kind, anchor, attrs)
+		return
 	case SlashRule:
 		if anchor != caret {
 			e.ReplaceString(anchor, caret, "", attrs)
@@ -197,7 +204,7 @@ func SlashMenu(c *ui.Context, doc *Document, items ...[]SlashItem) ui.Element {
 	if len(items) > 1 {
 		panic("mdeditor: SlashMenu takes at most one item list")
 	}
-	choices := DefaultSlashItems()
+	choices := englishMessages.Blocks
 	if len(items) == 1 {
 		choices = items[0]
 	}
@@ -206,7 +213,7 @@ func SlashMenu(c *ui.Context, doc *Document, items ...[]SlashItem) ui.Element {
 		return editorState{slashSuppressed: -1, slashAnchor: -1}
 	})
 	updateSlash(doc, state, choices)
-	box.Role(ui.RoleListBox).Label("Insert block").Children(func() {
+	box.Role(ui.RoleListBox).Label(state.m().InsertBlock).Children(func() {
 		if state.slashOpen {
 			buildSlashRows(c, doc, state, nil)
 		}
@@ -247,16 +254,16 @@ func buildSlashMenu(c *ui.Context, doc *Document, state *editorState, text ui.El
 	anchor := ui.Box(c).Absolute().Left(caret.X).Top(caret.Y+caret.H+4).Size(1, 1).PassThrough()
 	ui.Overlay(c, func() {
 		panel := ui.Box(c).AttachTo(anchor, ui.AnchorBottomLeft, ui.AnchorTopLeft).
-			Role(ui.RoleListBox).Label("Insert block").KeepFocus().Background(c.Theme().Surface).
+			Role(ui.RoleListBox).Label(state.m().InsertBlock).KeepFocus().Background(c.Theme().Surface).
 			Border(1, c.Theme().Border).Radius(c.Theme().Radius).Padding(4)
 		panel.Children(func() {
-			ui.Text(c, "Style").Bold().Padding(3, 6)
+			ui.Text(c, state.m().SlashStyle).Bold().Padding(3, 6)
 			buildSlashRows(c, doc, state, func(row ui.Element) { text.ActiveDescendant(row) })
-			filter := "Filter…"
+			filter := state.m().SlashFilterHint
 			if state.slashQuery != "" {
 				filter = "/" + state.slashQuery
 			}
-			ui.Text(c, filter).TextColor(c.Theme().TextMuted).Padding(3, 6).Label("Filter")
+			ui.Text(c, filter).TextColor(c.Theme().TextMuted).Padding(3, 6).Label(state.m().SlashFilter)
 		})
 	})
 }

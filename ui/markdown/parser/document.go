@@ -58,6 +58,15 @@ const (
 	// opens with a thematic break and has another further down is no
 	// front matter.
 	ExtFrontmatter
+	// ExtDollarsOnly is for ExtMath without \[ \] and \( \): math is
+	// between dollar signs alone, and a backslash before a bracket or a
+	// parenthesis escapes it, as in CommonMark. For documents written back
+	// as Markdown, whose literal brackets are escaped so.
+	ExtDollarsOnly
+	// ExtLooseFootnotes is for ExtFootnotes: a reference is one though no
+	// footnote of its label is defined, as in a document being written, or
+	// a part of one read alone.
+	ExtLooseFootnotes
 
 	// GFM is GitHub Flavored Markdown, as its spec has it.
 	GFM = ExtTables | ExtTaskLists | ExtStrikethrough | ExtAutolinks | ExtTagFilter

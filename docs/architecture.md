@@ -146,7 +146,7 @@ framework safely. Read it before changing anything under `internal/`.
 ├── ui/                 native UI: views, layout, widgets, text editing, Tester;
 │                       ui/chart: charts without a look, on ui's public API;
 │                       ui/editor: the code editor and the diff viewer;
-│                       ui/mdeditor: Markdown editing presets and agent review;
+│                       ui/mdeditor: Markdown editing presets;
 │                       ui/shader: shaders in Go's syntax, on every renderer;
 │                       ui/video: video with the system's media framework
 ├── i18n/               languages: matching, CLDR plural rules and parent locales,
@@ -4921,8 +4921,8 @@ either.
     Full or explicit global fallbacks cover restores, history gaps, conflicts
     and definition/reference changes.
 - **Markdown editor** (`ui/mdeditor`). An opt-in shell around richtext:
-  `Document` wraps its document, while `Editor` adds Simple, Notion and
-  Agent presets rather than another text model. A native toolbar, popovers,
+  `Document` wraps its document, while `Editor` adds Simple and Notion
+  presets rather than another text model. A native toolbar, popovers,
   slash list, bubble, visible block handles and heading rail build on `ui`;
   code coloring uses `ui/editor`'s tokenizers only for paragraphs laid out.
   Structural block changes form one edit and preserve stable IDs. `Binding`
@@ -4930,16 +4930,7 @@ either.
   layouts, using `MarkdownSource` to publish queued edits in both directions
   without consuming `View.Changed` or overwriting noncanonical raw spelling.
   Exact external buffer edits update raw selection/layout incrementally;
-  unknown replacements retain full snapshot refresh semantics. Agent
-  backends implement a small channel interface, run off the main thread and
-  receive immutable snapshots with structured paragraph IDs. Workers send
-  proposals and invalidate the weak `ui.Services`; the view drains them.
-  Pending changes never alter text. Review styles original spans and paints
-  inserted overlays; accepting locates IDs again, rejects conflicting
-  targets and applies one edit per change, or one for Accept All. The
-  optional `plugins/mdeditor-claude` adapter talks to Claude Messages using
-  the standard library, so no SDK or network dependency reaches the editor
-  or apps that do not import the plugin.
+  unknown replacements retain full snapshot refresh semantics.
 - **Text selection** (`ui/textselection.go`). `Selectable` on a text
   selects that paragraph; on a container it gives its text descendants
   one selection. The window keeps endpoints as stable element IDs and

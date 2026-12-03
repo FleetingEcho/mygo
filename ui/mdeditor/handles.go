@@ -133,51 +133,46 @@ func buildBlockControls(c *ui.Context, doc *Document, state *editorState, opts O
 	}
 	ui.Row(c.Key(key)).Absolute().Left(0).Top(top).Gap(4).Height(24).AlignItems(ui.Center).Children(func() {
 		plusPressed := buildInsertMenu(c, doc, state, opts, text, selected)
-		grip := blockHandleButton(c, "⋮⋮", "Block menu and drag", "Click for options. Hold for drag.").Drag(blockDrag{Block: selected})
+		grip := blockHandleButton(c, "⋮⋮", state.m().BlockMenu, state.m().BlockMenuTip).Drag(blockDrag{Block: selected})
 		state.handleMotion.pressed = grip.Pressed() || plusPressed
 		if grip.Clicked() {
 			state.blockMenuOpen = true
 			state.menuBlock = selected
 			state.menuBlockSet = true
 		}
+		msg := state.m()
 		ui.PopoverMenuButton(c, "", func(m *ui.Menu) {
-			m.Submenu("Color", func(m *ui.Menu) {
-				colorsMenu(m, func(text bool, color ui.Color) {
+			m.Submenu(msg.BlockColor, func(m *ui.Menu) {
+				colorsMenu(m, msg, func(text bool, color ui.Color) {
 					setBlockColor(doc, selected, text, color)
 				})
 			})
-			m.Submenu("Turn Into", func(m *ui.Menu) {
-				for _, item := range turnIntoItems() {
+			m.Submenu(msg.BlockTurnInto, func(m *ui.Menu) {
+				for _, item := range msg.Blocks[:9] {
 					item := item
 					if m.Item(item.Title).Chosen() {
 						applyItemToBlock(doc, selected, item)
 					}
 				}
 			})
-			if m.Item("Reset formatting").Chosen() {
+			if m.Item(msg.ResetFormatting).Chosen() {
 				resetBlockFormatting(doc, selected)
 			}
 			m.Separator()
-			if m.Item("Duplicate node").Shortcut(ui.Cmd, ui.KeyD).Chosen() {
+			if m.Item(msg.DuplicateNode).Shortcut(ui.Cmd, ui.KeyD).Chosen() {
 				duplicateBlock(doc, selected)
 			}
-			if m.Item("Copy to clipboard").Shortcut(ui.Cmd, ui.KeyC).Chosen() {
+			if m.Item(msg.CopyToClipboard).Shortcut(ui.Cmd, ui.KeyC).Chosen() {
 				paragraphs := paragraphList(doc.Text())
 				if selected.Index >= 0 && selected.End <= len(paragraphs) {
 					c.Services().WriteClipboard(richtext.TextOf(paragraphs[selected.Index:selected.End]...).Markdown())
 				}
 			}
-			if selected.Style.ID != "" && m.Item("Copy anchor link").Chosen() {
+			if selected.Style.ID != "" && m.Item(msg.CopyAnchorLink).Chosen() {
 				c.Services().WriteClipboard("#" + selected.Style.ID)
 			}
 			m.Separator()
-			if m.Item("Ask AI").Disabled(opts.Agent == nil).Shortcut(ui.Cmd, ui.KeyJ).Chosen() {
-				doc.SetSelection(selected.Start, selected.EndAt)
-				state.agentPrompt = "Improve this block"
-				state.agentFocus = true
-			}
-			m.Separator()
-			if m.Item("Delete").Shortcut(0, ui.KeyBackspace).Chosen() {
+			if m.Item(msg.Delete).Shortcut(0, ui.KeyBackspace).Chosen() {
 				deleteBlock(doc, selected)
 			}
 		}, ui.PopoverMenuButtonOptions{Open: &state.blockMenuOpen}).Size(1, 1).Opacity(0).IgnoreInput(true)
@@ -187,10 +182,10 @@ func buildBlockControls(c *ui.Context, doc *Document, state *editorState, opts O
 func buildInsertMenu(c *ui.Context, doc *Document, state *editorState, opts Options, text ui.Element, selected block) bool {
 	items := opts.Slash
 	if items == nil {
-		items = DefaultSlashItems()
+		items = state.m().Blocks
 	}
 	wasOpen := state.insertMenuOpen
-	plus := blockHandleButton(c, "+", "Insert block below", "Insert block below").Disabled(len(items) == 0).
+	plus := blockHandleButton(c, "+", state.m().InsertBlockBelow, state.m().InsertBlockBelow).Disabled(len(items) == 0).
 		PopoverMenuButton(func(m *ui.Menu) {
 			for _, item := range items {
 				if !m.Item(item.Title).Subtitle(item.Description).Disabled(item.Kind == SlashImage && state.imagePicker == nil).Chosen() {
@@ -234,11 +229,6 @@ func blockLineHeight(c *ui.Context, style richtext.ParagraphStyle) float32 {
 	}
 	_, height := ui.ShapeText("Ag", ui.Font{Size: size, LineHeight: 1.5}, 0).Size()
 	return height
-}
-
-func turnIntoItems() []SlashItem {
-	items := DefaultSlashItems()
-	return items[:9]
 }
 
 func applyItemToBlock(doc *Document, target block, item SlashItem) {

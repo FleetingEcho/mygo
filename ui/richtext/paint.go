@@ -357,6 +357,18 @@ func (v *view) paintAttachments(p *ui.Painter, i int, pv *paraView, x, y float32
 		r := ui.Rect{X: x + o.Rect.X, Y: y + o.Rect.Y, W: o.Rect.W, H: o.Rect.H}
 		switch {
 		case at == nil:
+		case at.Kind != ImageObject:
+			st := v.para(i).style
+			box := v.look.objectBox(at, v.look.sizeFor(st))
+			if box.Draw == nil {
+				break
+			}
+			if box.Width > r.W+0.5 {
+				// Wider than the line: what does not fit is clipped.
+				p.Clip(r, 0, func() { box.Draw(p, r.X, r.Y+box.Ascent*r.W/box.Width, v.look.Text) })
+				break
+			}
+			box.Draw(p, r.X, r.Y+box.Ascent, v.look.Text)
 		case at.Draw != nil:
 			at.Draw(p, r)
 		case at.Image != nil:

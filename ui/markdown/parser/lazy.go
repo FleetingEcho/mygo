@@ -25,6 +25,9 @@ type LazyDocument struct {
 	// lastContextSource is visible to package tests. It measures the old
 	// source pulled into the latest edit's final local parse.
 	lastContextSource int
+	// fmEnd is where the closing fence of the front matter ends, 0 when
+	// the document has none (ExtFrontmatter).
+	fmEnd int
 }
 
 // LazyChunkSnapshot preserves a chunk's source and measure state across an
@@ -157,12 +160,13 @@ func (d *LazyDocument) Set(src string) {
 	full.Set(src)
 	d.text, d.src = rope.New(src), src
 	d.compat = full
+	d.fmEnd = frontmatterEnd(full)
 	d.shared = scopeFromDocument(full)
 	d.chunks = lazyChunkTree{}
 	for _, bounds := range lazyPartition(full) {
 		start, end := bounds[0], bounds[1]
 		part := src[start:end]
-		local := New(d.ext)
+		local := New(d.extensionsAt(start))
 		local.shared = d.shared
 		local.Set(part)
 		d.chunks.root = mergeLazyChunks(d.chunks.root, d.chunks.newChunk(part, local))
@@ -246,7 +250,15 @@ func (d *LazyDocument) Edit(from, to int, text string) {
 	if first == nil {
 		start, end = 0, 0
 	}
-	work := New(d.ext)
+	if d.frontmatterMoved(from, to, text) {
+		// Whether the document starts with front matter, and where it
+		// ends, changes how all of it up to there reads: parse it whole.
+		version := d.change.Version
+		d.Set(d.text.Replace(from, to, text).String())
+		d.change.Version = version
+		return
+	}
+	work := New(d.extensionsAt(start))
 	work.shared = d.shared
 	d.parseInto(work, oldRegion)
 	beforeDefs := slices.Clone(work.defs)
@@ -261,7 +273,7 @@ func (d *LazyDocument) Edit(from, to int, text string) {
 			end += len(addition)
 			boundary = work.sourceLen()
 			combined := work.Source() + addition
-			work = New(d.ext)
+			work = New(d.extensionsAt(start))
 			work.shared = d.shared
 			d.parseInto(work, combined)
 			if next == nil {
@@ -298,7 +310,7 @@ func (d *LazyDocument) replaceChunks(from, to int, work *Document) {
 		raw := work.sourceSlice(bounds[0], bounds[1])
 		local := work
 		if len(parts) > 1 || bounds[0] != 0 || bounds[1] != work.sourceLen() {
-			local = New(d.ext)
+			local = New(d.extensionsAt(from + bounds[0]))
 			local.shared = d.shared
 			local.Set(raw)
 		}
@@ -577,4 +589,62 @@ func (d *LazyDocument) rebuildDefinitionScope() {
 			}
 		}
 	}
+}
+
+// extensionsAt returns the extensions a part of the document starting at
+// offset is read with: only the part at its start can have front matter.
+func (d *LazyDocument) extensionsAt(offset int) Extensions {
+	if offset > 0 {
+		return d.ext &^ ExtFrontmatter
+	}
+	return d.ext
+}
+
+// frontmatterEnd returns where the closing fence of d's front matter ends,
+// or 0.
+func frontmatterEnd(d *Document) int {
+	if d.ext&ExtFrontmatter == 0 {
+		return 0
+	}
+	if fm, ok := New(d.ext).frontmatter(d.Source()); ok {
+		return fm.closeEnd
+	}
+	return 0
+}
+
+// frontmatterMoved reports whether replacing [from,to) with text makes front
+// matter come, go or end elsewhere, and keeps fmEnd when it only shifts. It
+// reads past the lines edited only when a fence may have come or gone.
+func (d *LazyDocument) frontmatterMoved(from, to int, text string) bool {
+	if d.ext&ExtFrontmatter == 0 {
+		return false
+	}
+	next := d.text.Replace(from, to, text)
+	head := next.Slice(0, min(next.Len(), maxFenceLine+8))
+	if fence, _, _ := openingFence(head); fence == "" {
+		return d.fmEnd != 0
+	}
+	if d.fmEnd != 0 {
+		if from > d.fmEnd {
+			return false
+		}
+		shifted := d.fmEnd + len(text) - (to - from)
+		limit := min(next.Len(), max(d.fmEnd, shifted)+maxFenceLine+2)
+		fm, ok := New(d.ext).frontmatter(next.Slice(0, limit))
+		if !ok || to > d.fmEnd-3 || fm.closeEnd != shifted {
+			return !ok || fm.closeEnd != d.fmEnd || to <= d.fmEnd
+		}
+		d.fmEnd = shifted
+		return false
+	}
+	// None yet: only a fence on a line edited, or the opening one just
+	// written, can make it.
+	first := next.LineStart(next.LineOf(from))
+	last := next.LineEnd(next.LineOf(from + len(text)))
+	edited := next.Slice(first, last)
+	if first > 0 && !strings.Contains(edited, "---") && !strings.Contains(edited, "+++") {
+		return false
+	}
+	_, ok := New(d.ext).frontmatter(next.String())
+	return ok
 }

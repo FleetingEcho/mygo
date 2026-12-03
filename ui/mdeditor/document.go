@@ -1,5 +1,5 @@
 // Package mdeditor provides Markdown document editors built on ui/richtext.
-// Its Simple, Notion and Agent presets share one document, commands and
+// Its Simple and Notion presets share one document, commands and
 // rendering engine; the package adds only their editing chrome.
 package mdeditor
 
@@ -23,8 +23,10 @@ type Document struct {
 }
 
 // NewDocument parses markdown and returns a document with no undo history.
+// Math between dollar signs, footnotes and [TOC] are read as objects
+// (richtext.Attachment.Kind), which the editor draws.
 func NewDocument(markdown string) *Document {
-	return &Document{Document: richtext.NewDocument(richtext.ParseMarkdown(markdown))}
+	return &Document{Document: richtext.NewDocument(richtext.ParseMarkdownWith(markdown, markdownOptions))}
 }
 
 // NewRichDocument returns a document of an existing immutable richtext value.
@@ -50,7 +52,7 @@ func (d *Document) Markdown() string {
 
 // SetMarkdown replaces the document with parsed markdown and clears undo.
 func (d *Document) SetMarkdown(markdown string) {
-	d.ensure().SetText(richtext.ParseMarkdown(markdown))
+	d.ensure().SetText(richtext.ParseMarkdownWith(markdown, markdownOptions))
 }
 
 // Rich returns the underlying rich document, for formats and commands that

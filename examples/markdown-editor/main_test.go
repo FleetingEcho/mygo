@@ -1,12 +1,14 @@
 package main
 
 import (
-	"context"
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/internal/wait"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/mdeditor"
+	"github.com/egoist/mygo/ui/richtext"
 )
 
 func TestPresets(t *testing.T) {
@@ -93,7 +95,7 @@ func TestNotionExampleParagraphDrag(t *testing.T) {
 func TestSourceToggleOpensPairedPane(t *testing.T) {
 	a := newApp()
 	tt := ui.NewTester(a.view, 1200, 760)
-	if err := tt.Click("Source"); err != nil {
+	if err := tt.Click("Side by side"); err != nil {
 		t.Fatal(err)
 	}
 	if !a.split {
@@ -114,7 +116,7 @@ func TestSourceToggleSyncsEditsMadeWhileHidden(t *testing.T) {
 	tt := ui.NewTester(a.view, 1100, 720)
 	doc.InsertText("edited before opening Source")
 	tt.Frame()
-	if err := tt.Click("Source"); err != nil {
+	if err := tt.Click("Side by side"); err != nil {
 		t.Fatal(err)
 	}
 	if got := binding.Buffer().String(); !strings.Contains(got, "edited before opening Source") {
@@ -122,7 +124,9 @@ func TestSourceToggleSyncsEditsMadeWhileHidden(t *testing.T) {
 	}
 }
 
-func TestSplitViewSynchronizesBothDirections(t *testing.T) {
+// Beside the source, the source is the only editor: what is typed there
+// reaches the preview, and the preview is read-only.
+func TestSplitViewEditsTheSourceAndPreviews(t *testing.T) {
 	a := newApp()
 	doc := mdeditor.NewDocument("# Intro\n\nRaw **start**.")
 	a.docs[mdeditor.Notion] = doc
@@ -139,22 +143,32 @@ func TestSplitViewSynchronizesBothDirections(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyEnd)
 	tt.Type("\n\nTyped in source")
 	if got := doc.Text().String(); !strings.Contains(got, "Typed in source") {
-		t.Fatalf("raw input did not update the visual document: %q", got)
+		t.Fatalf("raw input did not update the preview: %q", got)
 	}
-	start := strings.Index(doc.Text().String(), "start")
-	if start < 0 {
-		t.Fatal("formatting target missing")
-	}
+	// Nothing done in the preview changes either pane.
+	text, raw := doc.Text().String(), binding.Buffer().String()
 	if err := tt.Click("Markdown document"); err != nil {
 		t.Fatal(err)
 	}
+	start := strings.Index(text, "start")
 	doc.SetSelection(start, start+len("start"))
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyI)
-	if got := binding.Buffer().String(); !strings.Contains(got, "***start***") {
-		t.Fatalf("visual formatting did not update raw Markdown: %q", got)
+	tt.Key(ui.Cmd, ui.KeyB)
+	tt.Type("typed in the preview")
+	tt.Key(0, ui.KeyEnter)
+	tt.Key(0, ui.KeyBackspace)
+	tt.SetClipboard("pasted")
+	tt.Key(ui.Cmd, ui.KeyV)
+	tt.Key(ui.Cmd, ui.KeyX)
+	tt.Key(ui.Cmd, ui.KeyZ)
+	if got := doc.Text().String(); got != text {
+		t.Fatalf("the preview was edited: %q, was %q", got, text)
 	}
-	// Returning to raw input must retain the document and caret context.
+	if got := binding.Buffer().String(); got != raw {
+		t.Fatalf("the preview changed the source: %q, was %q", got, raw)
+	}
+	// The source keeps editing, from where it was.
 	if err := tt.Click("Raw Markdown"); err != nil {
 		t.Fatal(err)
 	}
@@ -182,18 +196,18 @@ func TestNotionSourceFollowsRepeatedNumberAndEnter(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	assertLastLineVisible := func(prefix string) {
 		t.Helper()
-		text := doc.Text().String()
+		// A line of the source is a line of its paragraph.
+		text := strings.ReplaceAll(doc.Text().String(), "\u2028", "\n")
 		at := strings.Index(text, prefix)
 		if at < 0 {
 			t.Fatalf("the typed lines are missing from the visual document")
 		}
 		lastRune := len([]rune(text[:at+len(prefix)-1]))
-		for _, box := range doc.VisibleParagraphs() {
-			if box.Start == lastRune {
-				return
-			}
+		visual, _ := tt.Find("Markdown document")
+		rects, ok := doc.RangeRects(lastRune, lastRune+1)
+		if !ok || len(rects) == 0 || rects[0].Y < 0 || rects[0].Y+rects[0].H > visual.H+0.1 {
+			t.Fatalf("last typed number at rune %d is out of view: %v in %v", lastRune, rects, visual.H)
 		}
-		t.Fatalf("last typed number at rune %d is out of view: %v", lastRune, doc.VisibleParagraphs())
 	}
 	const repetitions = 60
 	for i := range repetitions {
@@ -232,7 +246,7 @@ func TestNotionCanScrollToLastParagraph(t *testing.T) {
 				t.Fatalf("%s pane is not visible", tc.label)
 			}
 			move := func(dy float32) { tt.Scroll(pane.X+80, pane.Y+100, 0, dy) }
-			for range 45 {
+			for range 90 {
 				move(100)
 			}
 			viewport, ok := doc.ScrollViewport()
@@ -288,10 +302,19 @@ func TestSplitViewRestoresOfflineImageRenderer(t *testing.T) {
 func TestNotionPlaygroundParsesItsExamples(t *testing.T) {
 	text := newApp().docs[mdeditor.Notion].Text()
 	markdown := text.Markdown()
-	if !strings.Contains(text.String(), "[sample] This note is editable text.") {
-		t.Error("footnote did not import as an editable note")
+	objects := map[richtext.ObjectKind]bool{}
+	for _, run := range text.Runs(0, text.Len()) {
+		if a := run.Attributes.Attachment; a != nil {
+			objects[a.Kind] = true
+		}
+	}
+	for _, kind := range []richtext.ObjectKind{richtext.ContentsObject, richtext.MathObject, richtext.DisplayMathObject, richtext.FootnoteReference, richtext.FootnoteDefinition} {
+		if !objects[kind] {
+			t.Errorf("the playground has no object of kind %d", kind)
+		}
 	}
 	for _, sample := range []string{
+		"[TOC]", "$E = mc^2$", "\\begin{pmatrix}", "[^sample]: This note", "```mermaid\n",
 		"<u>underline</u>", "<sup>2</sup>", "<sub>2</sub>", "<mark>highlight</mark>",
 		"[!NOTE]", "[!TIP]", "[!IMPORTANT]", "[!WARNING]", "[!CAUTION]",
 		"```jsx\n", "```tsx\n", "```go\n", "```\nA fenced block with no language.",
@@ -317,22 +340,115 @@ func TestNotionPlaygroundParsesItsExamples(t *testing.T) {
 	}
 }
 
-func TestDemoAgent(t *testing.T) {
-	out := make(chan mdeditor.Proposal, 4)
-	err := demoAgent{}.Edit(context.Background(), mdeditor.Request{
-		Instruction: "polish",
-		Scope:       []string{"one"},
-		Paragraphs:  []mdeditor.ParagraphRequest{{ID: "one", Markdown: "Fix teh typo"}},
-	}, out)
-	if err != nil {
+// Typing in the source places the visual pane by the caret's line. Moving to
+// the visual pane must leave it there, not move it to the source's own top.
+func TestSwitchingFromSourceToVisualKeepsVisualPosition(t *testing.T) {
+	for _, preset := range []mdeditor.Preset{mdeditor.Notion, mdeditor.Simple} {
+		a := newApp()
+		a.preset, a.split = int(preset), true
+		doc := a.docs[preset]
+		tt := ui.NewTester(a.view, 1000, 620)
+		raw, _ := tt.Find("Raw Markdown")
+		visual, _ := tt.Find("Markdown document")
+		for range 12 {
+			tt.Scroll(raw.X+80, raw.Y+100, 0, 40)
+		}
+		tt.ClickAt(raw.X+60, raw.Y+200)
+		for i := range 40 {
+			tt.TypeKey(0, ui.KeyA, "a")
+			if i%7 == 6 {
+				tt.Key(0, ui.KeyEnter)
+			}
+		}
+		before, _ := doc.ScrollViewport()
+		tt.ClickAt(visual.X+visual.W/2, visual.Y+visual.H/2)
+		after, _ := doc.ScrollViewport()
+		if after.Anchor.Start != before.Anchor.Start {
+			t.Fatalf("preset %d: the visual pane moved from paragraph %d to %d when it took the focus", preset, before.Anchor.Start, after.Anchor.Start)
+		}
+	}
+}
+
+// A Markdown image loads off the UI thread into its attachment. One that cannot
+// load stays a labeled placeholder of the size the document gave it.
+func TestImagesLoadIntoTheDocument(t *testing.T) {
+	const badge = "https://img.shields.io/badge/license-MIT-3fb950"
+	a := newApp()
+	a.preset = int(mdeditor.Notion)
+	doc := a.docs[mdeditor.Notion]
+	a.images.fetch = func(url string) ([]byte, error) {
+		if url != badge {
+			return nil, errors.New("not found")
+		}
+		return []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="80" height="20"><rect width="80" height="20" fill="#3fb950"/></svg>`), nil
+	}
+	tt := ui.NewTester(a.view, 1000, 620)
+	attachment := func(url string) *richtext.Attachment {
+		text := doc.Text()
+		for _, run := range text.Runs(0, text.Len()) {
+			if at := run.Attributes.Attachment; at != nil && at.URL == url {
+				return at
+			}
+		}
+		return nil
+	}
+	wait.Until(t, "the badge's picture", func() bool {
+		tt.Frame()
+		at := attachment(badge)
+		return at != nil && at.Image != nil && at.Draw == nil
+	})
+	if at := attachment("docs/icon.png"); at == nil || at.Image != nil || at.Draw == nil || at.Width != 96 || at.Height != 96 {
+		t.Fatalf("an image that failed to load keeps its labeled placeholder: %+v", at)
+	}
+}
+
+// The editor follows the language the app shows, and back, without a restart.
+func TestEditorFollowsTheAppsLanguage(t *testing.T) {
+	a := newApp()
+	a.preset = int(mdeditor.Simple)
+	tt := ui.NewTester(a.view, 1000, 620)
+	tt.Frame()
+	if _, ok := tt.Find("Undo"); !ok {
+		t.Fatalf("English is not the default: %q", tt.Texts())
+	}
+	tt.SetLocale("zh-Hans")
+	tt.Frame()
+	if _, ok := tt.Find("撤销"); !ok {
+		t.Fatalf("the toolbar is not in Chinese: %q", tt.Texts())
+	}
+	if _, ok := tt.Find("Undo"); ok {
+		t.Fatal("English is left in a Chinese editor")
+	}
+	tt.SetLocale("en")
+	tt.Frame()
+	if _, ok := tt.Find("Undo"); !ok {
+		t.Fatal("the editor did not return to English")
+	}
+}
+
+// The editor's own Source button shows the Markdown in its place, with the
+// example's side-by-side comparison off, and Editor returns.
+func TestEditorSourceButtonShowsTheMarkdown(t *testing.T) {
+	a := newApp()
+	a.preset = int(mdeditor.Notion)
+	tt := ui.NewTester(a.view, 1000, 620)
+	tt.Frame()
+	if err := tt.Click("Source"); err != nil {
 		t.Fatal(err)
 	}
-	close(out)
-	var proposals []mdeditor.Proposal
-	for proposal := range out {
-		proposals = append(proposals, proposal)
+	wait.Until(t, "the source", func() bool {
+		tt.Frame()
+		_, ok := tt.Find("Raw Markdown")
+		return ok
+	})
+	if _, ok := tt.Find("Raw Markdown"); !ok {
+		t.Fatalf("no source after the button: %q", tt.Texts())
 	}
-	if len(proposals) != 2 || proposals[0].NewMarkdown != "Fix the typo" || !proposals[1].Done {
-		t.Fatalf("proposals = %#v", proposals)
+	if err := tt.Click("Editor"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("Markdown document"); !ok {
+		t.Fatalf("the editor did not return: %q", tt.Texts())
 	}
 }

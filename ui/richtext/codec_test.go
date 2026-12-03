@@ -417,3 +417,27 @@ func TestHTMLUnderItem(t *testing.T) {
 		}
 	}
 }
+
+// OnPaste sees every paste, by key and by menu command, before the text
+// changes, and one it takes changes nothing.
+func TestOnPasteTakesThePaste(t *testing.T) {
+	doc := NewDocument(Text{})
+	var asked int
+	take := true
+	tt := ui.NewTester(func(c *ui.Context) {
+		EditorBase(c, doc, EditorOptions{OnPaste: func() bool { asked++; return take }}).Fill()
+	}, 500, 400)
+	tt.Press(250, 200)
+	tt.Release(250, 200)
+	tt.SetClipboard("pasted")
+	tt.Key(ui.Cmd, ui.KeyV)
+	tt.Command("paste")
+	if asked != 2 || doc.Text().String() != "" {
+		t.Fatalf("asked %d times, text %q: a paste taken changed the text", asked, doc.Text().String())
+	}
+	take = false
+	tt.Key(ui.Cmd, ui.KeyV)
+	if got := doc.Text().String(); got != "pasted" {
+		t.Fatalf("a paste left alone made %q", got)
+	}
+}

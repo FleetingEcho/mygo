@@ -396,9 +396,9 @@ func (d *Document) apply(step *undoStep, start, removed, inserted int, t Text) {
 
 // replaceImported applies an external, localized edit without adding a
 // second undo stream to the document. Layout consumers see an ordinary change
-// range and selections move with it; redo, which would bypass the external
-// source, is cleared.
-func (d *Document) replaceImported(start, end int, text Text) {
+// range and selections move with it. The history of undo and redo, whose texts
+// the edit makes stale, is cleared.
+func (d *Document) replaceImported(start, end int, text Text, separatorBefore bool) {
 	d.lock()
 	defer d.mu.Unlock()
 	n := d.text.Len()
@@ -407,7 +407,11 @@ func (d *Document) replaceImported(start, end int, text Text) {
 	// Split at the paragraph boundaries, preserving the untouched sequence
 	// and its formatting instead of merging runs across a rune selection.
 	first, last := d.text.paraAt(start), d.text.paraAt(end)
-	if start == d.text.paraStart(first)+seqAt(d.text.seq(), first).n {
+	// A range that starts at the end of a paragraph starts with the separator
+	// after it, so the paragraph stays. Without a paragraph before the range
+	// there is no such separator: an empty first paragraph is in the range,
+	// not before it, though its end is also the range's start.
+	if separatorBefore && start == d.text.paraStart(first)+seqAt(d.text.seq(), first).n {
 		first++
 	}
 	if end == d.text.paraStart(last)+seqAt(d.text.seq(), last).n {
@@ -420,8 +424,13 @@ func (d *Document) replaceImported(start, end int, text Text) {
 	// outside the imported range. Use the net length change for the journal.
 	removed := end - start
 	d.apply(nil, start, removed, removed+combined.Len()-n, combined)
+	// A step of undo holds whole texts, from before and after its edit. With
+	// text imported since, they no longer say what the document was: undo would
+	// put back a text the imported edit never saw and tell the editors of a
+	// region that does not match it. The history ends here, as for SetText.
+	clear(d.undo)
 	clear(d.redo)
-	d.redo = nil
+	d.undo, d.redo = nil, nil
 	d.coalesce = false
 }
 

@@ -26,22 +26,22 @@ func buildTableDialog(c *ui.Context, doc *Document, state *editorState, editor u
 		return
 	}
 	ui.Modal(c, &dialog.open, func() {
-		ui.Text(c, "Table size").FontSize(18).Bold()
+		ui.Text(c, state.m().TableSize).FontSize(18).Bold()
 		ui.Row(c).Gap(12).Children(func() {
 			ui.Column(c).Gap(4).Children(func() {
-				ui.Text(c, "Rows")
-				ui.NumberInput(c, &dialog.rows, 1, 100, 1).Label("Number of rows").Width(112).AutoFocus()
+				ui.Text(c, state.m().Rows)
+				ui.NumberInput(c, &dialog.rows, 1, 100, 1).Label(state.m().NumberOfRows).Width(112).AutoFocus()
 			})
 			ui.Column(c).Gap(4).Children(func() {
-				ui.Text(c, "Columns")
-				ui.NumberInput(c, &dialog.columns, 1, 32, 1).Label("Number of columns").Width(112)
+				ui.Text(c, state.m().Columns)
+				ui.NumberInput(c, &dialog.columns, 1, 32, 1).Label(state.m().NumberOfColumns).Width(112)
 			})
 		})
 		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-			if ui.Button(c, "Cancel").Clicked() {
+			if ui.Button(c, state.m().Cancel).Clicked() {
 				dialog.open = false
 			}
-			if ui.PrimaryButton(c, "Insert table").Clicked() {
+			if ui.PrimaryButton(c, state.m().InsertTable).Clicked() {
 				doc.Edit(func(e *richtext.Edit) {
 					if !e.Text().Same(dialog.snapshot) {
 						return
@@ -80,7 +80,8 @@ func insertTable(e *richtext.Edit, anchor, caret, rows, columns int) {
 	e.Select(anchor, anchor)
 }
 
-func buildTableActions(c *ui.Context, doc *Document, opts Options) {
+func buildTableActions(c *ui.Context, doc *Document, state *editorState, opts Options) {
+	msg := state.m()
 	_, caret := doc.Selection()
 	if doc.Text().ParagraphStyleAt(caret).Row == richtext.NoRow {
 		return
@@ -104,24 +105,34 @@ func buildTableActions(c *ui.Context, doc *Document, opts Options) {
 			button.Right(-27)
 		}
 		button.
-			Label("Table actions").Tooltip("Table actions").PopoverMenuButton(func(m *ui.Menu) {
-			if m.Item("Add row above").Chosen() {
+			Label(msg.TableActions).Tooltip(msg.TableActions).PopoverMenuButton(func(m *ui.Menu) {
+			if m.Item(msg.AddRowAbove).Chosen() {
 				doc.AddTableRow(true)
 			}
-			if m.Item("Add row below").Chosen() {
+			if m.Item(msg.AddRowBelow).Chosen() {
 				doc.AddTableRow(false)
 			}
-			if m.Item("Add column to the right").Chosen() {
+			if m.Item(msg.AddColumnRight).Chosen() {
 				doc.AddTableColumnAfter()
 			}
 			m.Separator()
-			if m.Item("Delete row").Chosen() {
+			align := doc.Formatting().Paragraph.Align
+			for _, item := range []struct {
+				label string
+				align ui.Align
+			}{{msg.AlignColumnLeft, ui.Start}, {msg.AlignColumnCenter, ui.Center}, {msg.AlignColumnRight, ui.End}} {
+				if m.Item(item.label).Checked(align == item.align).Chosen() {
+					doc.SetAlign(item.align)
+				}
+			}
+			m.Separator()
+			if m.Item(msg.DeleteRow).Chosen() {
 				doc.DeleteTableRow()
 			}
-			if m.Item("Delete column").Chosen() {
+			if m.Item(msg.DeleteColumn).Chosen() {
 				doc.DeleteTableColumn()
 			}
-			if m.Item("Delete table").Danger().Chosen() {
+			if m.Item(msg.DeleteTable).Danger().Chosen() {
 				doc.DeleteTable()
 			}
 		})

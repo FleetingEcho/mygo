@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 )
 
-func TestDocumentMenuExportsAllMarkdown(t *testing.T) {
+func TestToolbarButtonsExportAllMarkdown(t *testing.T) {
 	doc := NewDocument("# Title\n\n**Bold** with a [link](https://example.com/)\n\n- [x] Done")
 	selectionStart := len("Title\n")
 	doc.SetSelection(selectionStart, selectionStart+4)
@@ -20,10 +20,7 @@ func TestDocumentMenuExportsAllMarkdown(t *testing.T) {
 	}, 520, 450)
 	choose := func(label string) {
 		t.Helper()
-		if err := tt.Click("More document actions"); err != nil {
-			t.Fatal(err)
-		}
-		if err := tt.ChooseMenuItem(label); err != nil {
+		if err := tt.Click(label); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -193,29 +190,6 @@ func TestHighlightIsLegibleInDarkTheme(t *testing.T) {
 	}
 	if doc.Text().AttributesAt(0).Color.A != 0 || doc.CanUndo() {
 		t.Fatal("readability changed the document formatting")
-	}
-}
-
-func TestBlockAskAIFocusesPrompt(t *testing.T) {
-	doc := NewDocument("Body")
-	agent := newScriptedAgent()
-	var view View
-	tt := ui.NewTester(func(c *ui.Context) {
-		view = Editor(c, doc, Options{Preset: Notion, Agent: agent})
-	}, 900, 600)
-	if err := tt.Click("Block menu and drag"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.ChooseMenuItem("Ask AI"); err != nil {
-		t.Fatal(err)
-	}
-	if view.state.agentPrompt != "Improve this block" || view.AgentSession() == nil {
-		t.Fatalf("Ask AI state = prompt %q, session %v", view.state.agentPrompt, view.AgentSession())
-	}
-	select {
-	case call := <-agent.calls:
-		t.Fatalf("Ask AI sent before the user confirmed: %#v", call.request)
-	default:
 	}
 }
 

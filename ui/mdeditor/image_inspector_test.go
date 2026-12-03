@@ -157,3 +157,34 @@ func TestImageReplaceAndDelete(t *testing.T) {
 		t.Fatalf("Delete Undo did not restore the replacement: %+v", got)
 	}
 }
+
+// The inspector's Download hands the selected image to the app, which saves it;
+// without a callback the button is off.
+func TestImageDownloadGivesTheImageToTheApp(t *testing.T) {
+	doc := NewDocument("")
+	insertBlockImage(doc, &richtext.Attachment{Name: "old", URL: "assets/old.png", Width: 200, Height: 100, Draw: func(p *ui.Painter, r ui.Rect) {
+		p.Fill(r, ui.RGB(80, 120, 180), 4)
+	}})
+	doc.SetSelection(0, 0)
+	var got []Image
+	enabled := true
+	tt := ui.NewTester(func(c *ui.Context) {
+		options := Options{Preset: Notion}
+		if enabled {
+			options.DownloadImage = func(image Image) { got = append(got, image) }
+		}
+		Editor(c, doc, options)
+	}, 900, 600)
+	if err := tt.Click("Download image"); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Name != "old" || got[0].URL != "assets/old.png" || got[0].Width != 200 {
+		t.Fatalf("the app was given %+v", got)
+	}
+	enabled = false
+	tt.Frame()
+	_ = tt.Click("Download image")
+	if len(got) != 1 {
+		t.Fatalf("a disabled Download button called the app: %+v", got)
+	}
+}

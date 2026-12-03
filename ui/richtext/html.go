@@ -245,6 +245,34 @@ func writeRuns(b *strings.Builder, runs []Run) {
 
 func writeRun(b *strings.Builder, r Run) {
 	a := r.Attributes
+	if a.Attachment == nil && strings.ContainsRune(r.Text, CellLineBreak) {
+		br := "<br>"
+		if a.SoftBreak {
+			br = "\n"
+		}
+		for k, part := range strings.Split(r.Text, string(CellLineBreak)) {
+			if k > 0 {
+				b.WriteString(br)
+			}
+			if part != "" {
+				piece := r
+				piece.Text = part
+				writeRun(b, piece)
+			}
+		}
+		return
+	}
+	if at := a.Attachment; at != nil && at.Kind != ImageObject {
+		switch at.Kind {
+		case FootnoteReference:
+			fmt.Fprintf(b, `<sup>[%s]</sup>`, html.EscapeString(at.Source))
+		case FootnoteDefinition:
+			fmt.Fprintf(b, `[%s] `, html.EscapeString(at.Source))
+		default:
+			b.WriteString(html.EscapeString(at.Name))
+		}
+		return
+	}
 	if at := a.Attachment; at != nil {
 		src := at.URL
 		w, h := at.size()

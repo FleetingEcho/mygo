@@ -43,7 +43,7 @@ func NewBinding(doc *Document) (*Binding, error) {
 	if doc == nil {
 		return nil, errors.New("mdeditor: Binding requires a non-nil Document")
 	}
-	source, err := richtext.NewMarkdownSourceWithOptions(doc.Rich(), nil, richtext.MarkdownSourceOptions{PreserveSoftBreaks: true})
+	source, err := richtext.NewMarkdownSourceWithOptions(doc.Rich(), nil, richtext.MarkdownSourceOptions{PreserveSoftBreaks: true, Extensions: true})
 	if err != nil {
 		return nil, err
 	}
@@ -56,9 +56,14 @@ func (b *Binding) Buffer() *ui.TextBuffer { return b.source.Raw() }
 
 // RawEditor builds an unstyled, accessible, monospace raw Markdown editor.
 // Give it layout and styling with Element's options; RawEditor has no split or
-// layout opinions of its own. A newly mounted editor starts at the top.
-func (b *Binding) RawEditor(c *ui.Context) RawView {
-	input := ui.TextAreaBufferBase(c, b.Buffer()).Label("Raw Markdown").Font("monospace")
+// layout opinions of its own. A newly mounted editor starts at the top. The
+// optional Messages name it in the app's language.
+func (b *Binding) RawEditor(c *ui.Context, messages ...*Messages) RawView {
+	var texts *Messages
+	if len(messages) > 0 {
+		texts = messages[0]
+	}
+	input := ui.TextAreaBufferBase(c, b.Buffer()).Label(texts.messages().RawMarkdown).Font("monospace")
 	scroll := ui.Local(input, "mdeditor.rawBinding", func() bindingScroll { return bindingScroll{} })
 	if scroll.binding != b {
 		*scroll = bindingScroll{binding: b}
@@ -97,6 +102,13 @@ func (b *Binding) Synchronize(raw RawView, rich View) (richtext.MarkdownSync, er
 		raw.services.Invalidate()
 	}
 	return changes, nil
+}
+
+// syncRaw applies the input of the raw editor to the document, for a view that
+// shows the source alone, where no visual editor is there to pair it with.
+func (b *Binding) syncRaw() error {
+	_, err := b.source.Sync()
+	return err
 }
 
 func (b *Binding) followViewport(raw RawView, rawEdited, visualEdited bool) {
@@ -142,6 +154,13 @@ func (b *Binding) followViewport(raw RawView, rawEdited, visualEdited bool) {
 			})
 			return
 		}
+	}
+	if rawLeads && state.followCaret {
+		// The visual pane stands where the source caret put it. Once the source
+		// loses focus its viewport's top is no longer what placed the pane: do
+		// not move it there, which is the top of a source that did not scroll.
+		// Scrolling either pane ends this.
+		return
 	}
 	var target ui.TextScrollAnchor
 	var ok bool

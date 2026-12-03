@@ -5,6 +5,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/internal/rope"
+	"github.com/egoist/mygo/ui"
 )
 
 // AddTableRow inserts an empty row above or below the caret's row.
@@ -189,4 +190,48 @@ func cellStart(line string, column int) int {
 		line = rest
 	}
 	return start
+}
+
+// columnAt returns the column of the cell holding rune i of a table.
+func (t Text) columnAt(i int) int {
+	return strings.Count(t.Slice(t.paraStart(t.paraAt(i)), i).String(), "\t")
+}
+
+// alignColumns aligns the columns of the cells selected, when the selection is
+// within one table, whose columns align rather than its paragraphs. It reports
+// whether it was.
+func (d *Document) alignColumns(a ui.Align) bool {
+	from, to := d.span()
+	first, last := d.text.paragraphSpan(from, to)
+	if seqAt(d.text.seq(), first).style.Row == NoRow {
+		return false
+	}
+	top, bottom := tableRows(d.text, first)
+	if last > bottom {
+		return false
+	}
+	k, end := d.text.columnAt(from), d.text.columnAt(to)
+	cols := []byte(tableColumns(d.text, top, bottom))
+	if first != last {
+		// Rows between hold every column.
+		k, end = 0, len(cols)-1
+	}
+	letter := byte('l')
+	switch a {
+	case ui.Center:
+		letter = 'c'
+	case ui.End:
+		letter = 'r'
+	}
+	for ; k <= end && k < len(cols); k++ {
+		cols[k] = letter
+	}
+	anchor, caret, typing := d.anchor, d.caret, d.typing
+	start := d.text.paraStart(top)
+	_, stop := d.text.ParagraphRange(d.text.paraStart(bottom))
+	d.edit(false, func(e *Edit) {
+		e.FormatParagraphs(start, stop, func(s *ParagraphStyle) { s.Columns = string(cols) })
+	})
+	d.anchor, d.caret, d.typing = anchor, caret, typing
+	return true
 }

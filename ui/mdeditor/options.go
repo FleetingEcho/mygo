@@ -2,6 +2,7 @@ package mdeditor
 
 import (
 	"context"
+	"slices"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
@@ -15,9 +16,6 @@ const (
 	Simple Preset = iota
 	// Notion adds block handles, a slash menu and an outline rail.
 	Notion
-	// AgentPreset adds an agent prompt bar and change review. It is named
-	// AgentPreset because Agent is the backend interface's name.
-	AgentPreset
 )
 
 // Theme wraps the native controls' theme and richtext's theme. Nil fields
@@ -28,13 +26,16 @@ type Theme struct {
 }
 
 // ToolbarOptions configures the shared toolbar. In Options, nil selects the
-// preset's toolbar and a non-nil zero value selects no toolbar. Zoom adds the
-// agent preset's zoom-out, zoom-level and zoom-in controls.
+// preset's toolbar and a non-nil zero value selects no toolbar. Zoom adds
+// zoom-out, zoom-level and zoom-in controls.
 type ToolbarOptions struct {
 	Zoom bool
-	// Minimal selects only undo/redo and an optional theme toggle, the
-	// Notion preset's top bar.
+	// Minimal selects only undo and redo, besides the buttons of the whole
+	// document: the Notion preset's top bar.
 	Minimal bool
+	// Messages are the texts of the standalone Toolbar; Editor uses
+	// Options.Messages. Nil is English.
+	Messages *Messages
 }
 
 // SlashKind identifies a slash-menu block command.
@@ -52,6 +53,9 @@ const (
 	SlashRule
 	SlashImage
 	SlashCallout
+	SlashMath     // a formula
+	SlashFootnote // a footnote: its mark, and its text at the end
+	SlashContents // a table of contents
 )
 
 // SlashItem is one block offered by the slash menu. Keywords is an optional
@@ -77,6 +81,24 @@ type Image struct {
 // context.Canceled or an empty Image inserts nothing.
 type ImagePicker func(ctx context.Context) (Image, error)
 
+// ImageFile is an image the user brought into the editor: a file dropped on
+// it, which has a Path, or a picture pasted from the clipboard, which has Data
+// (PNG) and a generated Name such as "image-20261203-153012.png".
+type ImageFile struct {
+	Name string
+	Path string
+	Data []byte
+}
+
+// ImageStore stores the images dropped on or pasted into the editor, after the
+// user chose the folder in the editor's dialog, and returns each as an Image to
+// insert, in the order of files. It runs off the main thread. folder is what
+// the user typed, relative to the document's folder unless absolute: the store
+// resolves it, creates it, and says why it cannot (an error is reported to
+// OnError and inserts nothing). The editor only reads the files' names; copying,
+// naming and decoding are the app's, as with ImagePicker.
+type ImageStore func(ctx context.Context, files []ImageFile, folder string) ([]Image, error)
+
 // Options configure Editor. Zero values choose a Simple editor with its
 // standard toolbar and a 720-DIP maximum reading column.
 type Options struct {
@@ -88,19 +110,61 @@ type Options struct {
 	Slash   []SlashItem
 	Handles bool
 	Outline bool
-	Agent   Agent
 	Theme   *Theme
 	Width   float32
-	// Dark optionally scopes the editor to light or dark and adds its theme
-	// toggle. Nil follows the window theme.
+	// Dark optionally scopes the editor to light or dark. Nil follows the
+	// window theme.
 	Dark               *bool
 	ReadOnly           bool
 	Label, Placeholder string
 	ImagePicker        ImagePicker
+	// StatusBar shows the number of words and characters of the document at its
+	// foot, and of the selection when there is one. A document of more than
+	// 200,000 characters is counted off the UI thread, and shows the counts of
+	// the version before until it is done.
+	StatusBar bool
+	// NoFind turns off finding and replacing: ⌘F opening a bar under the toolbar
+	// that highlights what it finds, with ⌘G and ⇧⌘G going from one match to
+	// the next, and ⌘⌥F (Ctrl+H) adding replacing, one match or all of them as
+	// one step of undo. The source of SourceMode has the code editor's own.
+	NoFind bool
+	// NoEmoji turns off the completion of emoji: ":smi" listing the emoji
+	// named so under the caret, and ":smile:" typed whole becoming one.
+	NoEmoji bool
+	// NoAutoPair stops the editor from adding the closing mark of a bracket or
+	// quote as the opening one is typed.
+	NoAutoPair bool
+	// NoMarkdownPaste pastes plain text as it is, rather than reading it as
+	// Markdown when it looks like some.
+	NoMarkdownPaste bool
+	// SourceMode adds a Source button at the right of the toolbar that shows the
+	// document's raw Markdown in the editor's place, edited as text, and an
+	// Editor button that returns to it. Edits in the source reach the document
+	// as they are typed. Not in a read-only editor, nor without a toolbar.
+	SourceMode bool
+	// Messages are the texts the editor shows, for the language the app shows
+	// (Context.Locale). Nil is English, and a field left empty is too. Build
+	// them in the view, so that the editor follows a change of language.
+	Messages *Messages
+	// ImageStore enables dropping image files on the editor and pasting
+	// pictures from the clipboard: a dialog asks where to put them, and
+	// ImageStore puts them there. Nil leaves drops to the window and a paste of
+	// a picture does nothing.
+	ImageStore ImageStore
+	// ImageFolder is the folder the dialog proposes, "assets" when empty.
+	ImageFolder string
+	// ImageBase is the folder of the saved document, which the dialog shows
+	// the folder relative to. Empty when the document is not saved.
+	ImageBase string
+	// DownloadImage receives the selected image when its inspector's Download
+	// button is pressed, on the UI thread: the app saves a copy where the user
+	// chooses, as with DownloadMarkdown. Name, URL and Source are the image's.
+	// A nil callback disables the button.
+	DownloadImage func(image Image)
 	// DownloadMarkdown receives the whole document as Markdown on the UI
 	// thread. A nil callback disables the toolbar's Download Markdown action.
 	DownloadMarkdown func(markdown string)
-	// OnError reports asynchronous image and agent failures. Nil ignores them;
+	// OnError reports asynchronous image failures. Nil ignores them;
 	// synchronous command errors remain the caller's responsibility.
 	OnError func(error)
 }
@@ -121,19 +185,17 @@ func (o Options) toolbar() (*ToolbarOptions, bool) {
 	switch o.Preset {
 	case Notion:
 		return &ToolbarOptions{Minimal: true}, true
-	case AgentPreset:
-		return &ToolbarOptions{Zoom: true}, true
 	default:
 		return &ToolbarOptions{}, true
 	}
 }
 
-func (o Options) slash() ([]SlashItem, bool) {
+func (o Options) slash(msg *Messages) ([]SlashItem, bool) {
 	if o.Slash != nil {
 		return o.Slash, len(o.Slash) > 0
 	}
 	if o.Preset == Notion {
-		return DefaultSlashItems(), true
+		return slices.Clone(msg.Blocks), true
 	}
 	return nil, false
 }
@@ -154,5 +216,8 @@ func DefaultSlashItems() []SlashItem {
 		{Title: "Divider", Description: "Horizontal rule", Keywords: "rule hr separator", Kind: SlashRule},
 		{Title: "Image", Description: "Choose an image", Keywords: "picture photo upload", Kind: SlashImage},
 		{Title: "Callout", Description: "Highlighted note", Keywords: "note alert info", Kind: SlashCallout, Callout: "NOTE"},
+		{Title: "Math", Description: "A formula in TeX", Keywords: "equation latex tex formula", Kind: SlashMath},
+		{Title: "Footnote", Description: "A note at the end of the document", Keywords: "reference note", Kind: SlashFootnote},
+		{Title: "Table of contents", Description: "Links to the headings", Keywords: "toc outline index", Kind: SlashContents},
 	}
 }

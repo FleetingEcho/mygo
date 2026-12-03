@@ -27,6 +27,10 @@ type EditorOptions struct {
 	// ReadOnly shows the text without letting the user change it: it is
 	// selected and copied, and its links and tasks are clicked.
 	ReadOnly bool
+	// AutoPair adds the closing mark of a bracket or quote typed, "(" making
+	// "()" with the caret between, and goes past one typed over its twin; a
+	// Backspace between an empty pair takes both.
+	AutoPair bool
 	// NoMarkdown turns off the Markdown shortcuts: "# " at the start of a
 	// paragraph making a heading, **bold** making bold, and the others.
 	NoMarkdown bool
@@ -59,6 +63,16 @@ type EditorOptions struct {
 	// "paste", which OnKey never sees. true takes the command, and the
 	// editor does nothing with it.
 	OnCommand func(name string) bool
+	// OnPaste is asked before a paste of any kind (Cmd+V, the Edit menu, the
+	// context menu) changes the text, on the main thread. It reports whether it
+	// took the paste, as an app that stores a picture from the clipboard does;
+	// a paste taken changes nothing. It is not asked in a read-only editor.
+	OnPaste func() bool
+	// ParseText turns plain text pasted alone, with no format that says more,
+	// into formatted text, as an editor of Markdown reads the Markdown
+	// copied from a terminal. False pastes the text as it is. It is not asked
+	// when pasting to match the style, nor within code.
+	ParseText func(s string) (Text, bool)
 	// Spans is given the spans paragraph p (from 0) of style is drawn as
 	// and returns them as they are to be drawn: split, colored or spaced
 	// otherwise, their text the same, as an app colors a block of code by
@@ -69,6 +83,13 @@ type EditorOptions struct {
 	// HideCodeLanguageLabel omits the code block's language caption and its
 	// reserved space when the app supplies its own language control.
 	HideCodeLanguageLabel bool
+	// Object draws an attachment that is not an image or a file
+	// (Attachment.Kind): math, a footnote's mark or a table of contents,
+	// which a document read with MarkdownOptions.Extensions holds. Objects it
+	// does not take show as Markdown writes them. With it, the editor also
+	// makes them as they are typed ($x^2$, [^1], [TOC]) unless NoMarkdown.
+	// Change SpansVersion when what it draws changes.
+	Object func(at *Attachment, c ObjectContext) (ObjectBox, bool)
 	// Space is given paragraph p (from 0) and returns the room in DIPs to
 	// leave above it, more than the theme's, as a list opens a place
 	// where an item dragged would go. Less than zero takes room away from
@@ -292,6 +313,7 @@ type look struct {
 	// attachments shrink to.
 	width    float32
 	tagStyle func(tag string, s *ui.Span)
+	object   func(at *Attachment, c ObjectContext) (ObjectBox, bool)
 }
 
 func build(c *ui.Context, doc *Document, options []EditorOptions, styled bool) ui.Element {
@@ -388,6 +410,7 @@ func (v *view) setLook(t *ui.Theme, styled bool) {
 		indent:     f.Size * th.Indent,
 		border:     t.Border,
 		tagStyle:   v.opts.TagStyle,
+		object:     v.opts.Object,
 	}
 	if styled {
 		v.padX, v.padY = th.Padding[0], th.Padding[1]
@@ -642,12 +665,24 @@ type lookKey struct {
 	theme      Theme
 	background ui.Color
 	tags       bool
+	objects    bool
 	spans      bool
 	ver        int
 }
 
 func (v *view) lookKey() lookKey {
-	return lookKey{base: v.base, theme: v.look.Theme, background: v.look.background, tags: v.look.tagStyle != nil, spans: v.opts.Spans != nil, ver: v.opts.SpansVersion}
+	return lookKey{base: v.base, theme: v.look.Theme, background: v.look.background, tags: v.look.tagStyle != nil, objects: v.look.object != nil, spans: v.opts.Spans != nil, ver: v.opts.SpansVersion}
+}
+
+// sizeFor returns the size of the text of a paragraph of style st.
+func (look *look) sizeFor(st ParagraphStyle) float32 {
+	switch {
+	case st.Heading > 0:
+		return look.size * look.heading(st.Heading).Size
+	case st.CodeBlock:
+		return look.size * look.CodeSize
+	}
+	return look.size
 }
 
 // heading returns the style of headings of level, from 1.
@@ -816,7 +851,16 @@ func (look *look) span(text string, a Attributes, st ParagraphStyle) ui.Span {
 	if a.Tag != "" && look.tagStyle != nil {
 		look.tagStyle(a.Tag, &s)
 	}
-	if at := a.Attachment; at != nil {
+	if at := a.Attachment; at != nil && at.Kind != ImageObject {
+		box := look.objectBox(at, look.sizeFor(st))
+		// ObjectHeight is above the baseline, ObjectDescent below it.
+		w, above, below := box.Width, box.Ascent, box.Descent
+		if look.width > 0 && w > look.width {
+			k := look.width / w
+			w, above, below = look.width, above*k, below*k
+		}
+		s.ObjectWidth, s.ObjectHeight, s.ObjectDescent = max(w, 1), max(above, 1), below
+	} else if at != nil {
 		// A box of the attachment's size, scaled down to the width.
 		w, h := at.size()
 		if look.width > 0 && w > look.width {
@@ -924,6 +968,9 @@ func (v *view) paraLayout(p int) *paraView {
 		l = v.layRow(spans, para.style, v.paraFont(para.style), widths)
 	} else {
 		shape := ui.TextShape{Width: v.look.width, Align: para.style.Align, Indent: indent, Justify: para.style.Justify}
+		if k, alone := displayAlone(para); alone && k == DisplayMathObject {
+			shape.Align, shape.Indent, shape.Justify = ui.Center, 0, false
+		}
 		l = plainText{ui.ShapeRichTextWith(spans, v.paraFont(para.style), shape)}
 	}
 	units := pv.units[:0]
