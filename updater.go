@@ -169,11 +169,17 @@ type Update struct {
 	current string
 }
 
+// CanCheck reports whether this build has a configured update feed and
+// signing key. It does not inspect the installation directory.
+func (u *UpdaterModule) CanCheck() bool {
+	return packageUpdateFeed != "" && packageUpdateKey != "" && !IsDev()
+}
+
 // Enabled reports whether the app can update itself: it was built with
 // updates and can write where it is installed. Apps installed by a package
 // manager, such as a .deb in /opt, are updated by it instead.
 func (u *UpdaterModule) Enabled() bool {
-	if packageUpdateFeed == "" || packageUpdateKey == "" || IsDev() {
+	if !u.CanCheck() {
 		return false
 	}
 	target, err := installTarget()
@@ -190,9 +196,9 @@ func (u *UpdaterModule) Enabled() bool {
 
 // Check asks the update feed, or the source of SetSource, for a version
 // newer than the running one and returns it, or nil when the app is up to
-// date.
+// date. The app can check even when its installation directory is read-only.
 func (u *UpdaterModule) Check(ctx context.Context) (*Update, error) {
-	if !u.Enabled() {
+	if !u.CanCheck() {
 		return nil, ErrUpdatesDisabled
 	}
 	var src UpdateSource = feedSource(packageUpdateFeed)

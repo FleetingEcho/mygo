@@ -235,7 +235,7 @@ your own, such as a banner in the app's page:
 var UpdateProgress = mygo.NewEvent[float64]("update-progress")
 
 func checkForUpdates(ctx context.Context) {
-	if !mygo.Updater.Enabled() {
+	if !mygo.Updater.CanCheck() {
 		return
 	}
 	up, err := mygo.Updater.Check(ctx)
@@ -260,7 +260,8 @@ func checkForUpdates(ctx context.Context) {
 ```
 
 - `Check` returns the newer version, with its `Version`, `Notes` and
-  `Date`, or nil when the app is up to date.
+  `Date`, or nil when the app is up to date. It works with a read-only
+  installation directory.
 - `Install` downloads the archive, or the delta of the running version,
   checks its signature, and replaces the app. The progress callback gets
   the bytes of the delta, and when the delta fails, starts over with those
@@ -275,9 +276,12 @@ func checkForUpdates(ctx context.Context) {
   before MyGo wrote the list has none, so its first update removes
   nothing. On Windows, when the installer's entry in Settings > Apps is
   the app's folder, it shows the new version.
-- `Enabled` reports whether the app can update itself: it was built with
-  updates, and it can write where it is installed. Development builds
-  cannot, and `Check` returns `mygo.ErrUpdatesDisabled` in them.
+- `CanCheck` reports whether the build has updates configured. `Check`
+  returns `mygo.ErrUpdatesDisabled` in development builds and builds
+  without an update feed or signing key.
+- `Enabled` also checks whether the app can write where it is installed.
+  `Install` tries to create its staging directory before downloading the
+  update and returns the filesystem error if it cannot.
 - `Check` and `Install` go through the proxy of the system's settings,
   or of `HTTPS_PROXY` when it is set (see [proxies](native.md#proxies)).
   They follow a redirect only to HTTPS, and not past ten.

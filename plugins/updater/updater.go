@@ -17,9 +17,9 @@
 //	}},
 //
 // It is built on mygo.Updater, so the app must be built with updates (see
-// the updates guide). Builds that cannot update themselves, such as
-// development builds and apps installed by a package manager, never check
-// in the background, and say why when the user checks.
+// the updates guide). A configured release build can check for updates even
+// when it cannot write to its installation directory. Background checks
+// only offer to install an update when the app can update itself.
 //
 // The window speaks the user's language when the plugin has it, and
 // Options.Strings changes its texts or adds languages (see Strings).
@@ -36,6 +36,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -217,7 +218,8 @@ func used() *updater {
 
 // Replaced by tests.
 var (
-	enabled        = mygo.Updater.Enabled
+	canCheck       = mygo.Updater.CanCheck
+	canInstall     = mygo.Updater.Enabled
 	check          = checkRelease
 	relaunch       = mygo.App.Relaunch
 	appVersion     = mygo.App.Version
@@ -284,7 +286,7 @@ type updater struct {
 	// OnInstalled, in the order they were added.
 	changes  []*func()
 	installs []*func()
-	// running is set once the app is ready and can update itself: only
+	// running is set once the app is ready and can check for updates: only
 	// then are checks scheduled.
 	running bool
 	timer   *time.Timer
@@ -326,7 +328,7 @@ func (u *updater) text() *text {
 
 // start schedules the automatic checks, once the app is ready.
 func (u *updater) start() {
-	if !enabled() {
+	if !canCheck() {
 		return
 	}
 	u.load()
@@ -524,11 +526,13 @@ func (u *updater) end(s *session) {
 func (u *updater) run(s *session) {
 	defer u.end(s)
 	t := s.t
-	if !enabled() {
+	if !canCheck() {
 		u.update(func(*state) { u.available = "" })
-		s.set(t.unavailableView())
-		s.show()
-		s.wait()
+		if s.User() {
+			s.set(t.unavailableView())
+			s.show()
+			s.wait()
+		}
 		return
 	}
 	u.mu.Lock()
@@ -572,7 +576,7 @@ func (u *updater) run(s *session) {
 	automatic := u.state.AutomaticDownloads
 	u.mu.Unlock()
 	if !s.User() {
-		if skipped {
+		if skipped || !canInstall() {
 			return
 		}
 		if automatic {
@@ -664,6 +668,8 @@ func (u *updater) install(s *session, r *release) {
 			s.set(t.errorView(t.InstallError, err))
 			s.show()
 			s.wait()
+		} else {
+			log.Printf("mygo: installing a background update: %v", err)
 		}
 		return
 	}

@@ -33,6 +33,9 @@ type Update struct {
 	Date time.Time
 }
 
+// CanCheck reports false in browsers.
+func (u *UpdaterModule) CanCheck() bool { return false }
+
 // Enabled reports whether the app can update itself: not in browsers.
 func (u *UpdaterModule) Enabled() bool { return false }
 

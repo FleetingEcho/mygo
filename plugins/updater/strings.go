@@ -34,8 +34,8 @@ type Strings struct {
 	UpToDateMessage string
 
 	Unavailable string // "Updates Unavailable"
-	// UnavailableMessage explains that the app cannot write where it is
-	// installed: the app's name.
+	// UnavailableMessage explains that checking is disabled in this build:
+	// the app's name.
 	UnavailableMessage string
 	// DevelopmentBuild explains that development builds do not update.
 	DevelopmentBuild string

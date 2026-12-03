@@ -40,9 +40,11 @@ func main() {
   future" checked, background checks install updates without asking, and
   they run at the next launch.
 
-Builds that cannot update themselves, such as development builds and apps
-installed by a package manager, never check in the background, and the
-window says why when the user checks.
+Development builds and builds without an update feed skip background
+checks. Other builds can fetch release information even if they cannot
+write to their installation directory. Background checks only offer to
+install an update when the app can update itself. If a manual install
+fails, the update window shows the error.
 
 ## Checking from the menu
 
