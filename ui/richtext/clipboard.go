@@ -49,6 +49,7 @@ type clipAttributes struct {
 	Italic        bool    `json:"italic,omitempty"`
 	Underline     bool    `json:"underline,omitempty"`
 	Strikethrough bool    `json:"strikethrough,omitempty"`
+	Script        Script  `json:"script,omitempty"`
 	Color         string  `json:"color,omitempty"`
 	Background    string  `json:"background,omitempty"`
 	Code          bool    `json:"code,omitempty"`
@@ -117,7 +118,7 @@ func clipOf(t Text) clipText {
 			a := r.Attributes
 			cr := clipRun{Text: r.Text, Attributes: clipAttributes{
 				Font: a.Font, Size: a.Size, Weight: a.Weight, Italic: a.Italic, Underline: a.Underline,
-				Strikethrough: a.Strikethrough, Code: a.Code, Link: a.Link, Tag: a.Tag,
+				Strikethrough: a.Strikethrough, Script: a.Script, Code: a.Code, Link: a.Link, Tag: a.Tag,
 			}}
 			if a.Color.A > 0 {
 				cr.Attributes.Color = cssColor(a.Color)
@@ -158,10 +159,14 @@ func (c clipText) text() Text {
 	var paras []Paragraph
 	for _, cp := range c.Paragraphs {
 		p := Paragraph{Style: cp.Style}
+		cells := 1
 		for _, cr := range cp.Runs {
+			if p.Style.Row != NoRow {
+				cells += strings.Count(cr.Text, "\t")
+			}
 			a := Attributes{
 				Font: cr.Attributes.Font, Size: cr.Attributes.Size, Weight: cr.Attributes.Weight, Italic: cr.Attributes.Italic,
-				Underline: cr.Attributes.Underline, Strikethrough: cr.Attributes.Strikethrough, Code: cr.Attributes.Code,
+				Underline: cr.Attributes.Underline, Strikethrough: cr.Attributes.Strikethrough, Script: cr.Attributes.Script, Code: cr.Attributes.Code,
 				Link: safeLink(cr.Attributes.Link), Tag: cr.Attributes.Tag,
 			}
 			a.Color, _ = parseCSSColor(cr.Attributes.Color)
@@ -170,6 +175,13 @@ func (c clipText) text() Text {
 				a.Attachment = &Attachment{Name: at.Name, URL: at.URL, Width: side(at.Width), Height: side(at.Height)}
 			}
 			p.Runs = append(p.Runs, Run{Text: cr.Text, Attributes: a})
+		}
+		if p.Style.Row != NoRow {
+			// Older Markdown editors stored a visible column without a cell.
+			p.Style.Columns = strings.ReplaceAll(p.Style.Columns, "|", "-")
+			if missing := len(p.Style.Columns) - cells; missing > 0 {
+				p.Runs = append(p.Runs, Run{Text: strings.Repeat("\t", missing)})
+			}
 		}
 		paras = append(paras, p)
 	}

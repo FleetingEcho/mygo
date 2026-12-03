@@ -3,7 +3,6 @@ package ui
 import (
 	"bytes"
 	"image"
-	"math"
 	"runtime"
 	"slices"
 	"strings"
@@ -11,6 +10,13 @@ import (
 
 	"github.com/egoist/mygo/internal/platform"
 )
+
+// PopoverMenuOpen reports whether the window is showing a drawn menu.
+// Read it while building a view, for example to keep hover controls in place.
+func (c *Context) PopoverMenuOpen() bool {
+	rt := c.runtime()
+	return rt != nil && rt.menu.drawn != nil
+}
 
 // PopoverMenu gives the element a context menu, as ContextMenu does, which
 // MyGo draws in the window with the theme's look, as a popover, rather
@@ -1430,28 +1436,6 @@ func (m *menuParts) drawnItem(d *drawnMenu, it *platform.MenuItem, mi *MenuItem,
 // bg takes, when that is less.
 func legibleOn(fg, bg, text Color) bool {
 	return contrastRatio(fg, bg) >= min(4.5, contrastRatio(text, bg))
-}
-
-// contrastRatio returns WCAG's contrast ratio of two opaque colors, from
-// 1 to 21.
-func contrastRatio(a, b Color) float64 {
-	l1, l2 := relativeLuminance(a), relativeLuminance(b)
-	if l1 < l2 {
-		l1, l2 = l2, l1
-	}
-	return (l1 + 0.05) / (l2 + 0.05)
-}
-
-// relativeLuminance returns WCAG's relative luminance of c, from 0 to 1.
-func relativeLuminance(c Color) float64 {
-	ch := func(v uint8) float64 {
-		s := float64(v) / 255
-		if s <= 0.04045 {
-			return s / 12.92
-		}
-		return math.Pow((s+0.055)/1.055, 2.4)
-	}
-	return 0.2126*ch(c.R) + 0.7152*ch(c.G) + 0.0722*ch(c.B)
 }
 
 // shortcutText writes an accelerator (accelerator) as a menu shows it by

@@ -1,6 +1,43 @@
 package richtext
 
-import "github.com/egoist/mygo/ui"
+import (
+	"slices"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// contrastSpans adjusts the painted foreground of runs with a background.
+// Color from the document or a span hook wins when it has enough contrast.
+func (look *look) contrastSpans(spans []ui.Span, style ParagraphStyle) []ui.Span {
+	base := look.background
+	if style.Callout != "" {
+		base = look.CalloutBackground.Over(base)
+	}
+	if style.CodeBlock {
+		base = look.CodeBlockBackground.Over(base)
+	}
+	if style.Row == HeaderRow {
+		base = look.TableHeaderBackground.Over(base)
+	}
+	cloned := false
+	for i, s := range spans {
+		if s.Background.A == 0 {
+			continue
+		}
+		foreground := s.Color
+		if foreground.A == 0 {
+			foreground = look.Text
+		}
+		if legible := s.Background.Over(base).LegibleText(foreground); legible != foreground {
+			if !cloned {
+				spans = slices.Clone(spans)
+				cloned = true
+			}
+			spans[i].Color = legible
+		}
+	}
+	return spans
+}
 
 // Theme is how the editor's text looks: its colors, the font of code, the
 // styles of headings, and the room of paragraphs, lists, quotations and
@@ -32,6 +69,12 @@ type Theme struct {
 	CodeBlockBackground ui.Color
 	CodeBlockRadius     float32
 	CodeBlockPadding    [2]float32
+	// CalloutBackground fills alert quotations, with corners of
+	// CalloutRadius ems (0.35) and CalloutPadding ems inside (0.7 across,
+	// 0.5 down). CalloutText colors their text, Text by default.
+	CalloutBackground, CalloutText ui.Color
+	CalloutRadius                  float32
+	CalloutPadding                 [2]float32
 
 	// TableHeaderWeight is the weight of a table's header: 700.
 	TableHeaderWeight int
@@ -70,6 +113,9 @@ type Theme struct {
 	// (3), and QuoteText their text, the Muted color by default.
 	QuoteBar, QuoteText ui.Color
 	QuoteBarWidth       float32
+	// RuleColor draws horizontal rules, RuleWidth DIPs thick (1).
+	RuleColor ui.Color
+	RuleWidth float32
 
 	// Padding is the room around the text of an Editor, in DIPs across
 	// and down: the window theme's Space(3) and Space(2.5). An EditorBase
@@ -120,6 +166,10 @@ func defaultTheme(t *ui.Theme) Theme {
 		CodeBlockBackground: t.Text.Alpha(0.07),
 		CodeBlockRadius:     0.3,
 		CodeBlockPadding:    [2]float32{0.7, 0.5},
+		CalloutBackground:   t.Accent.Alpha(0.09),
+		CalloutText:         t.Text,
+		CalloutRadius:       0.35,
+		CalloutPadding:      [2]float32{0.7, 0.5},
 		TableHeaderWeight:   700,
 		TableBorder:         t.Border,
 		TableCellPadding:    [2]float32{0.6, 0.4},
@@ -131,6 +181,8 @@ func defaultTheme(t *ui.Theme) Theme {
 		QuoteBar:            t.Border,
 		QuoteText:           t.TextMuted,
 		QuoteBarWidth:       3,
+		RuleColor:           t.Border,
+		RuleWidth:           1,
 		Padding:             [2]float32{t.Space(3), t.Space(2.5)},
 	}
 	th.TableHeaderBackground = th.CodeBlockBackground
@@ -173,6 +225,11 @@ func resolve(th *Theme, def *Theme) Theme {
 	f(&out.CodeBlockRadius, def.CodeBlockRadius)
 	f(&out.CodeBlockPadding[0], def.CodeBlockPadding[0])
 	f(&out.CodeBlockPadding[1], def.CodeBlockPadding[1])
+	c(&out.CalloutBackground, def.CalloutBackground)
+	c(&out.CalloutText, out.Text)
+	f(&out.CalloutRadius, def.CalloutRadius)
+	f(&out.CalloutPadding[0], def.CalloutPadding[0])
+	f(&out.CalloutPadding[1], def.CalloutPadding[1])
 	if out.TableHeaderWeight == 0 {
 		out.TableHeaderWeight = def.TableHeaderWeight
 	}
@@ -198,6 +255,8 @@ func resolve(th *Theme, def *Theme) Theme {
 	c(&out.QuoteBar, def.QuoteBar)
 	c(&out.QuoteText, out.Muted)
 	f(&out.QuoteBarWidth, def.QuoteBarWidth)
+	c(&out.RuleColor, def.RuleColor)
+	f(&out.RuleWidth, def.RuleWidth)
 	f(&out.Padding[0], def.Padding[0])
 	f(&out.Padding[1], def.Padding[1])
 	return out

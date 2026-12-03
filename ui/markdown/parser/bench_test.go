@@ -1,7 +1,9 @@
 package parser
 
 import (
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -68,6 +70,40 @@ func benchStream(b *testing.B, n int) {
 
 func BenchmarkStream4(b *testing.B)  { benchStream(b, 4) }
 func BenchmarkStream64(b *testing.B) { benchStream(b, 64) }
+
+func BenchmarkLazyEdit20KParagraphs(b *testing.B) {
+	var input strings.Builder
+	for i := range 20000 {
+		fmt.Fprintf(&input, "Paragraph %d with ordinary prose.\n\n", i)
+	}
+	source := input.String()
+	for _, legacy := range []bool{true, false} {
+		name := "lazy"
+		if legacy {
+			name = "legacy"
+		}
+		b.Run(name, func(b *testing.B) {
+			middle := len(source) / 2
+			if legacy {
+				d := Parse(source)
+				b.ReportAllocs()
+				b.ResetTimer()
+				for b.Loop() {
+					d.Edit(middle, middle, "x")
+					d.Edit(middle, middle+1, "")
+				}
+				return
+			}
+			d := ParseLazy(source)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for b.Loop() {
+				d.Edit(middle, middle, "x")
+				d.Edit(middle, middle+1, "")
+			}
+		})
+	}
+}
 
 // BenchmarkEdit types a character in the middle of the answer and takes
 // it back, as an editor's preview.

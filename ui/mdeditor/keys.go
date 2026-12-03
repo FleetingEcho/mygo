@@ -1,0 +1,103 @@
+package mdeditor
+
+import (
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/richtext"
+)
+
+// editorKeymap overrides only shortcuts where Tiptap differs from richtext's
+// word-processor map. All other editing, navigation, undo and IME keys belong
+// to the underlying editor.
+func editorKeymap(doc *Document, state *editorState, readOnly bool) func(ui.Key, ui.Modifiers) bool {
+	slash := slashKey(doc, state)
+	return func(key ui.Key, mods ui.Modifiers) bool {
+		if slash(key, mods) {
+			return true
+		}
+		if key == ui.KeyEscape && state.linkOpen {
+			state.linkOpen = false
+			return true
+		}
+		if key == ui.KeyA && (mods == ui.Cmd || mods == ui.Ctrl) && selectCodeBlock(doc) {
+			return true
+		}
+		if readOnly {
+			return false
+		}
+		if ui.Cmd != ui.Ctrl {
+			switch mods {
+			case ui.Ctrl:
+				switch key {
+				case ui.KeyB:
+					doc.ToggleBold()
+				case ui.KeyI:
+					doc.ToggleItalic()
+				case ui.KeyU:
+					doc.ToggleUnderline()
+				case ui.KeyZ:
+					doc.Undo()
+				case ui.KeyY:
+					doc.Redo()
+				default:
+					return false
+				}
+				return true
+			case ui.Ctrl | ui.Shift:
+				if key == ui.KeyZ {
+					doc.Redo()
+					return true
+				}
+			}
+		}
+		switch mods {
+		case ui.Cmd:
+			switch key {
+			case ui.KeyE:
+				doc.ToggleCode()
+			case ui.KeyK:
+				openLink(doc, state)
+			case ui.KeyPeriod:
+				doc.ToggleSuperscript()
+			case ui.KeyComma:
+				doc.ToggleSubscript()
+			default:
+				return false
+			}
+			return true
+		case ui.Cmd | ui.Shift:
+			switch key {
+			case ui.KeyS:
+				doc.ToggleStrikethrough()
+			case ui.KeyH:
+				doc.ToggleHighlight()
+			case ui.Key7:
+				doc.ToggleList(richtext.Numbers)
+			case ui.Key8:
+				doc.ToggleList(richtext.Bullets)
+			case ui.Key9:
+				doc.ToggleList(richtext.Tasks)
+			case ui.KeyB:
+				doc.ToggleQuote()
+			case ui.KeyL:
+				doc.SetAlign(ui.Start)
+			case ui.KeyE:
+				doc.SetAlign(ui.Center)
+			case ui.KeyR:
+				doc.SetAlign(ui.End)
+			case ui.KeyJ:
+				doc.SetJustify(true)
+			case ui.KeyI:
+				return startImagePicker(state)
+			default:
+				return false
+			}
+			return true
+		case ui.Cmd | ui.Alt:
+			if key == ui.KeyC {
+				doc.ToggleCodeBlock()
+				return true
+			}
+		}
+		return false
+	}
+}

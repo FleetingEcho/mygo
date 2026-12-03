@@ -5,6 +5,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // Markdown returns t as CommonMark with GitHub's extensions: headings,
@@ -47,6 +49,10 @@ func (t Text) Markdown() string {
 			}
 		}
 		switch {
+		case i > 0 && under == "" && sameCallout(paras[i-1].Style, st):
+			// A quoted blank line keeps the following paragraph in this
+			// alert; an unquoted one would start a new ordinary quotation.
+			b.WriteString("\n" + strings.TrimRight(quote, " ") + "\n")
 		case i > 0 && under != "" && (st.CodeBlock || len(quote) > len(listQuote)) && prevList && prevEmpty:
 			// An item that starts with code or a quotation: a blank line
 			// would end the empty item before it.
@@ -64,7 +70,13 @@ func (t Text) Markdown() string {
 		if under != "" {
 			quote = listQuote + under + quote[len(listQuote):]
 		}
+		if st.Callout != "" && (i == 0 || !sameCallout(paras[i-1].Style, st)) {
+			b.WriteString(quote + "[!" + st.Callout + "]\n")
+		}
 		switch {
+		case st.Rule:
+			b.WriteString(quote + "---")
+			continue
 		case st.Row != NoRow:
 			end := tableEnd(paras, i)
 			// quote holds the item's column when it is under one.
@@ -74,13 +86,13 @@ func (t Text) Markdown() string {
 			continue
 		case st.CodeBlock:
 			fence := "```"
-			for k := i; k < len(paras) && paras[k].Style.CodeBlock; k++ {
+			for k := i; k < len(paras) && paras[k].Style.CodeBlock && paras[k].Style.CodeLanguage == st.CodeLanguage; k++ {
 				for strings.Contains(plainOf(paras[k]), fence) {
 					fence += "`"
 				}
 			}
-			b.WriteString(quote + fence + "\n")
-			for ; i < len(paras) && paras[i].Style.CodeBlock; i++ {
+			b.WriteString(quote + fence + st.CodeLanguage + "\n")
+			for ; i < len(paras) && paras[i].Style.CodeBlock && paras[i].Style.CodeLanguage == st.CodeLanguage; i++ {
 				b.WriteString(quote + plainOf(paras[i]) + "\n")
 			}
 			i--
@@ -149,11 +161,19 @@ func plainOf(p Paragraph) string {
 }
 
 // mark is a Markdown mark around runs: a link (by its URL), bold, italic,
-// strikethrough or underline, from the outside in. Code is a span of each
-// run, fenced as its backticks need.
+// strikethrough, underline, highlight, superscript or subscript, from the
+// outside in. Code is a span of each run, fenced as its backticks need.
 type mark struct {
-	kind byte // 'a', 'b', 'i', 's', 'u'
+	kind byte // 'a', 'b', 'i', 's', 'u', 'h', 'x', 'y'
 	url  string
+}
+
+func highlightOf(a Attributes) mark {
+	m := mark{kind: 'h'}
+	if a.Background != highlightColor {
+		m.url = cssColor(a.Background)
+	}
+	return m
 }
 
 func marksOf(a Attributes) []mark {
@@ -172,6 +192,15 @@ func marksOf(a Attributes) []mark {
 	}
 	if a.Underline {
 		m = append(m, mark{kind: 'u'})
+	}
+	if a.Background.A > 0 {
+		m = append(m, highlightOf(a))
+	}
+	switch a.Script {
+	case ScriptSuper:
+		m = append(m, mark{kind: 'x'})
+	case ScriptSub:
+		m = append(m, mark{kind: 'y'})
 	}
 	return m
 }
@@ -199,6 +228,15 @@ func (m mark) open(html bool) string {
 		return "~~"
 	case 'u':
 		return "<u>"
+	case 'h':
+		if m.url != "" {
+			return `<mark style="background-color:` + m.url + `">`
+		}
+		return "<mark>"
+	case 'x':
+		return "<sup>"
+	case 'y':
+		return "<sub>"
 	}
 	return ""
 }
@@ -209,6 +247,12 @@ func (m mark) close(html bool) string {
 		return "](" + markdownURL(m.url) + ")"
 	case 'u':
 		return "</u>"
+	case 'h':
+		return "</mark>"
+	case 'x':
+		return "</sup>"
+	case 'y':
+		return "</sub>"
 	}
 	if html {
 		return "</" + m.open(true)[1:]
@@ -395,6 +439,8 @@ func readsAs(s string, runs []Run) bool {
 // runMarks are the marks of a character that Markdown keeps.
 type runMarks struct {
 	bold, italic, strike, under, code bool
+	script                            Script
+	background                        ui.Color
 	link, atName, atURL               string
 }
 
@@ -447,7 +493,7 @@ func (s *markScanner) next() (rune, runMarks, bool) {
 		}
 		if s.bi == 0 {
 			a := r.Attributes
-			s.cur = runMarks{bold: a.Bold(), italic: a.Italic, strike: a.Strikethrough, under: a.Underline, code: a.Code, link: a.Link}
+			s.cur = runMarks{bold: a.Bold(), italic: a.Italic, strike: a.Strikethrough, under: a.Underline, code: a.Code, script: a.Script, background: a.Background, link: a.Link}
 			if a.Attachment != nil {
 				s.cur.atName, s.cur.atURL = a.Attachment.Name, a.Attachment.URL
 			}

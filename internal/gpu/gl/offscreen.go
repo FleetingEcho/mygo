@@ -24,6 +24,8 @@ const (
 	eglOpenGLAPI             = 0x30A2
 	eglOpenGLESAPI           = 0x30A0
 	eglOpenGLES3Bit          = 0x0040 // EGL_OPENGL_ES3_BIT_KHR
+	eglDraw                  = 0x3059 // EGL_DRAW
+	eglRead                  = 0x305A // EGL_READ
 	eglContextMajorVersion   = 0x3098
 	eglContextMinorVersion   = 0x30FB
 	eglContextProfileMask    = 0x30FD
@@ -56,6 +58,8 @@ var (
 	eglChooseConfig       func(display uintptr, attribs *int32, configs *uintptr, size int32, n *int32) uint32
 	eglCreateContext      func(display, config, share uintptr, attribs *int32) uintptr
 	eglMakeCurrent        func(display, draw, read, context uintptr) uint32
+	eglGetCurrentContext  func() uintptr
+	eglGetCurrentSurface  func(which int32) uintptr
 	eglDestroyContext     func(display, context uintptr) uint32
 	eglTerminate          func(display uintptr) uint32
 )
@@ -84,6 +88,7 @@ func loadEGL() error {
 			"eglGetPlatformDisplay": &eglGetPlatformDisplay, "eglInitialize": &eglInitialize, "eglBindAPI": &eglBindAPI,
 			"eglChooseConfig": &eglChooseConfig, "eglCreateContext": &eglCreateContext, "eglMakeCurrent": &eglMakeCurrent,
 			"eglDestroyContext": &eglDestroyContext, "eglTerminate": &eglTerminate,
+			"eglGetCurrentContext": &eglGetCurrentContext, "eglGetCurrentSurface": &eglGetCurrentSurface,
 		} {
 			sym, err := purego.Dlsym(lib, name)
 			if err != nil || sym == 0 {
@@ -149,6 +154,8 @@ func NewOffscreen(es bool, w, h int) (_ *Offscreen, err error) {
 	}
 	off.display = display
 	undo = append(undo, releaseDisplay)
+	previousContext := eglGetCurrentContext()
+	previousDraw, previousRead := eglGetCurrentSurface(eglDraw), eglGetCurrentSurface(eglRead)
 	api, bit, contextAttribs := uint32(eglOpenGLAPI), int32(eglOpenGLBit), []int32{eglContextMajorVersion, 3, eglContextMinorVersion, 3, eglContextProfileMask, eglContextCoreProfileBit, eglNone}
 	if es {
 		api, bit, contextAttribs = eglOpenGLESAPI, eglOpenGLES3Bit, []int32{eglContextMajorVersion, 3, eglContextMinorVersion, 0, eglNone}
@@ -166,10 +173,11 @@ func NewOffscreen(es bool, w, h int) (_ *Offscreen, err error) {
 		return nil, errors.New("gl: no context of the version")
 	}
 	off.context = context
-	// Releasing a context current on this thread leaves the others' as
-	// they are: current is per thread.
+	// Rendering can nest, as Still called from a render callback does.
+	// Restore the context that was current here before this one, rather
+	// than leaving the outer render with a nil current context.
 	undo = append(undo, func() {
-		eglMakeCurrent(display, 0, 0, 0)
+		eglMakeCurrent(display, previousDraw, previousRead, previousContext)
 		eglDestroyContext(display, context)
 	})
 	if eglMakeCurrent(display, 0, 0, context) == 0 {

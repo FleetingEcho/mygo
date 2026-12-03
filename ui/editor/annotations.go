@@ -299,13 +299,16 @@ func (ed *editor) paintLineAnnotation(p *ui.Painter, r ui.Rect, line int, y, hei
 		return
 	}
 	// Wide enough to clear the range border's inset and width.
-	const horizontalPadding = float32(14)
+	const horizontalPadding = float32(8)
 	const detailGap = float32(10)
 	const dateGap = float32(12)
 	x := r.X + horizontalPadding
 	width := ed.annotationW - horizontalPadding*2
 	slots := annotation.actionSlots()
 	width -= lineAnnotationActionWidth * float32(len(slots))
+	if active {
+		p.Fill(ui.Rect{X: r.X, Y: y, W: ed.annotationW, H: height}, ed.theme.ActiveLine, 0)
+	}
 	date := ""
 	if annotation.Date != "" {
 		dateWidth := ed.view.lineAnnotationDateWidth()
@@ -319,9 +322,6 @@ func (ed *editor) paintLineAnnotation(p *ui.Painter, r ui.Rect, line int, y, hei
 		ed.paintLineAnnotationAvatar(p, rect, avatar)
 		x += size + 6
 		width -= size + 6
-	}
-	if active {
-		p.Fill(ui.Rect{X: r.X, Y: y, W: ed.annotationW, H: height}, ed.theme.ActiveLine, 0)
 	}
 	color := ed.theme.LineNumber
 	if active {

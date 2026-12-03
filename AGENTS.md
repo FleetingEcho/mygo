@@ -85,6 +85,7 @@ go run ./cmd/mygo dev -platform ios examples/mobile      # phones' gestures, wid
 go run ./examples/gallery                  # the native UI toolkit's tour
 go run ./examples/code-editor              # the code editor and the diff viewer (ui/editor)
 go run ./examples/markdown-chat            # Markdown replies streaming in (ui/markdown)
+go run ./examples/markdown-editor          # Simple, Notion and agent Markdown editing (ui/mdeditor)
 go run ./examples/notes                    # the rich text editor (ui/richtext), in a notes app
 go run ./examples/terminal                 # a terminal (downloads libghostty-vt once)
 go run ./examples/loading                  # loading.dev's 29 indicators (plugins/loading)

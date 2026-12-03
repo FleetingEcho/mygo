@@ -30,6 +30,15 @@ type Text struct {
 	paras *seq[richPara]
 }
 
+// Script is how a run sits relative to the baseline.
+type Script uint8
+
+const (
+	ScriptNone Script = iota
+	ScriptSuper
+	ScriptSub
+)
+
 // Attributes are the attributes of a run of an Text. What
 // they leave zero takes the style of the editor showing the text (its
 // font, size and color), and Italic, Underline, Strikethrough and Code only
@@ -44,6 +53,9 @@ type Attributes struct {
 	Italic        bool
 	Underline     bool
 	Strikethrough bool
+	// Script scales the run to three quarters of its font and raises or
+	// lowers its baseline for superscript or subscript.
+	Script Script `json:"script,omitempty"`
 	// Color colors the text, Background highlights it.
 	Color, Background ui.Color
 	// Code shows inline code, in the editor's monospaced font. Typing at
@@ -145,10 +157,29 @@ func (s ParagraphStyle) normalized() ParagraphStyle {
 	if s.Row > BodyRow {
 		s.Row = NoRow
 	}
+	s.Callout = strings.ToUpper(strings.TrimSpace(s.Callout))
+	s.CodeLanguage = cleanCodeLanguage(s.CodeLanguage)
+	if s.Callout != "" {
+		s.Quote = true
+	} else if !s.Quote {
+		s.Callout = ""
+	}
+	if !s.CodeBlock {
+		s.CodeLanguage = ""
+	}
+	if s.Rule {
+		// A rule is an empty block, not a heading, item, code line or row.
+		s.Heading, s.List, s.Checked, s.CodeBlock = 0, NoList, false, false
+		s.Row, s.Columns = NoRow, ""
+		s.Align, s.Justify = ui.Start, false
+		s.Callout, s.CodeLanguage = "", ""
+	}
 	if s.Row != NoRow {
 		// A row is a row, nothing else: a heading's or an item's style
 		// goes, as a cell can't be one.
 		s.Heading, s.List, s.Checked, s.CodeBlock = 0, NoList, false, false
+		s.Rule, s.Justify = false, false
+		s.Callout, s.CodeLanguage = "", ""
 	} else {
 		s.Columns = ""
 	}
@@ -171,6 +202,10 @@ type ParagraphStyle struct {
 	Indent int `json:"indent,omitempty"`
 	// Align aligns its lines: Start (the default), Center or End.
 	Align ui.Align `json:"align,omitempty"`
+	// Justify justifies every wrapped line; Align sets the last line's.
+	Justify bool `json:"justify,omitempty"`
+	// Rule makes an empty paragraph a horizontal rule (--- in Markdown).
+	Rule bool `json:"rule,omitempty"`
 	// Quote and CodeBlock show the paragraph as a quotation, or as code in
 	// the monospaced font, its spaces kept.
 	Quote bool `json:"quote,omitempty"`
@@ -179,6 +214,11 @@ type ParagraphStyle struct {
 	// independent of Indent, which remains the nesting level of a list item.
 	QuoteDepth int  `json:"quoteDepth,omitempty"`
 	CodeBlock  bool `json:"codeBlock,omitempty"`
+	// Callout is the kind of a GitHub quotation alert, such as NOTE, TIP
+	// or WARNING. Markdown writes it as a > [!KIND] marker.
+	Callout string `json:"callout,omitempty"`
+	// CodeLanguage is the first word of a fenced code block's info string.
+	CodeLanguage string `json:"codeLanguage,omitempty"`
 	// Row makes the paragraph a row of a table, its cells apart by tabs
 	// (U+0009), a cell's lines by line separators (U+2028): a HeaderRow
 	// starts a table, and the BodyRows right after it are its rows, as
@@ -199,6 +239,24 @@ type ParagraphStyle struct {
 	// back with the text, JSON saves it, and the clipboard, Markdown,
 	// HTML and RTF leave it out.
 	ID string `json:"id,omitempty"`
+}
+
+// cleanCodeLanguage keeps a language to one safe, fence- and class-compatible
+// word. Other words of an info string are presentation metadata outside the
+// editor's model.
+func cleanCodeLanguage(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexAny(s, " \t`\"'<>"); i >= 0 {
+		s = s[:i]
+	}
+	s = strings.NewReplacer("\\", "", "[", "", "]", "").Replace(s)
+	return s
+}
+
+// sameCallout reports whether two paragraphs belong to one painted/serialized
+// callout block.
+func sameCallout(a, b ParagraphStyle) bool {
+	return a.Callout != "" && a.Callout == b.Callout && a.quoteDepth() == b.quoteDepth() && a.Indent == b.Indent
 }
 
 // quoteDepth is the effective quotation nesting of a paragraph.
@@ -249,6 +307,9 @@ func newPara(style ParagraphStyle, runs []attrRun) richPara {
 		p.n += r.n
 	}
 	p.n--
+	if p.n > 0 {
+		p.style.Rule = false
+	}
 	return p
 }
 
@@ -405,6 +466,34 @@ func (t Text) paraStart(p int) int {
 		return 0
 	}
 	return rope.Prefix(t.text, rope.LineStart(t.text, p)).Runes
+}
+
+// splitParagraphs splits before paragraph p, omitting the separating newline.
+// A half with no paragraphs has nil paras, unlike a half with one empty paragraph.
+func (t Text) splitParagraphs(p int) (Text, Text) {
+	if p == 0 {
+		return Text{}, t
+	}
+	if p == t.ParagraphCount() {
+		return t, Text{}
+	}
+	left, right := seqSplit(t.seq(), p)
+	head, tail := rope.Split(t.text, rope.LineStart(t.text, p)-1)
+	_, tail = rope.Split(tail, 1)
+	return Text{text: head, paras: left}, Text{text: tail, paras: right}
+}
+
+func joinParagraphs(left, right Text) Text {
+	if left.paras == nil {
+		return right
+	}
+	if right.paras == nil {
+		return left
+	}
+	return Text{
+		text:  rope.Join(rope.Join(left.text, rope.Build("\n")), right.text),
+		paras: seqJoin(left.paras, right.paras),
+	}
 }
 
 // ParagraphRange returns where the paragraph holding rune i starts and
@@ -634,6 +723,11 @@ func (t Text) Replace(start, end int, with Text) Text {
 		runs = cutRuns(runs, tail, 0, tailN+1)
 		out = append(out, richPara{id: id, style: style, n: f.n + tailN, runs: runs})
 	}
+	for i := range out {
+		if out[i].n > 0 {
+			out[i].style.Rule = false
+		}
+	}
 	left, rest := rope.Split(t.text, rope.ByteOfRune(t.text, start))
 	_, right := rope.Split(rest, rope.ByteOfRune(rest, end-start))
 	return Text{
@@ -735,6 +829,9 @@ func (t Text) formatParas(pa, pz int, fn func(p *ParagraphStyle)) Text {
 		q := *p
 		fn(&q.style)
 		q.style = q.style.normalized()
+		if q.n > 0 {
+			q.style.Rule = false
+		}
 		changed = changed || q.style != p.style
 		out = append(out, q)
 		return i < pz

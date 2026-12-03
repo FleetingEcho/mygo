@@ -375,7 +375,7 @@ func (e *node) ReplaceText(start, end int, s string) *node {
 	ed.replace(start, end, s)
 	ed.maxLength = maxLength
 	if ed.document != nil {
-		snapshot, ok := ed.document.compareRestore(ed.published, ed.buf.root)
+		snapshot, ok := ed.document.compareRestore(ed.published, ed.buf.root, ed.takeBufferEdits())
 		if !ok {
 			// The app changed the buffer meanwhile, from another goroutine:
 			// its text wins, as it does over the user's edits.

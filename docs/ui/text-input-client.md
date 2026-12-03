@@ -54,8 +54,13 @@ if input.Changed() {
 They share the string controls' selection, styling, clipboard, IME and undo
 behavior. Native mutations update the buffer immediately, and `Changed`
 reports them when the widget builds. A programmatic buffer edit refreshes the
-control and clears its stale selection/undo state; use `Window.Update` to
-schedule such changes and invalidate the view.
+control; use `Window.Update` to schedule such changes and invalidate the view.
+With an established `ChangesSince` baseline, exact external edits update
+layout and map the primary selection without revealing it, while stale undo,
+composition and queued input must still be cancelled. Untracked controls use
+the older whole snapshot refresh behavior. Snapshot restores, history gaps,
+and concurrent replacement versions fall back to that full refresh rather
+than pretending an exact edit can be reconstructed.
 
 `TextBuffer` is a balanced tree of bounded, owned UTF-8 chunks. It indexes
 bytes, runes, UTF-16 units and newline counts. Small edits copy affected chunks
@@ -68,6 +73,36 @@ safe from any goroutine, and snapshots can be read concurrently with edits.
 `Element.TextSelection`. `ReplaceUTF16`, `TextForRange`, `UTF16Offset` and
 `RuneOffset` bridge native ranges and keep surrogate pairs whole. Snapshots
 also supply `Line`, `LineRange` and `LineAt` for custom editor layout.
+
+Incremental consumers can follow exact edits without diffing or flattening
+the document. Establish a baseline **before** the edits to follow; this opts
+the buffer into its bounded journal (buffers without a consumer keep no
+journal):
+
+```go
+version := document.Version()
+document.ChangesSince(version) // begin recording at this baseline
+
+// After one or more programmatic or control edits:
+changes, ok := document.ChangesSince(version)
+version = changes.To
+switch {
+case !ok:
+    // The bounded history no longer reaches the old version: reload.
+case changes.Reset:
+    // A snapshot restore or another unknown replacement: reload.
+default:
+    for _, edit := range changes.Edits {
+        // Ranges are relative to the text immediately before each edit.
+        // Start/End are runes; ByteStart/ByteEnd are UTF-8 bytes.
+        _, _ = edit, edit.Replacement
+    }
+}
+```
+
+Returned edits include ordinary typing, paste, undo/redo and IME publication.
+They own their slice and remain consistent through `To` when later edits
+arrive on another goroutine.
 
 `String` explicitly materializes the document. For file export, `WriteTo`
 streams chunks to an `io.Writer`. Ordinary multiline editing and bounded IME

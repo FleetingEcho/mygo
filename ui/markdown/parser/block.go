@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/egoist/mygo/internal/rope"
 )
 
 // The block parser follows cmark's (blocks.c), line by line with a stack
@@ -68,8 +70,9 @@ const maxDepth = 100
 
 type blockParser struct {
 	d   *Document
-	src string
+	src rope.Text
 	ext Extensions
+	end int
 
 	// The line: ln is its text without its line ending, from lineStart.
 	ln        string
@@ -156,7 +159,6 @@ func (d *Document) parseShown(resync func(line int) bool) bool {
 // block starts, with no block open, where one started after the change,
 // from which the blocks parsed before are kept.
 func (d *Document) edit(from, to int, text string) {
-	old := d.src
 	delta := len(text) - (to - from)
 	prev := 0
 	for j, k := 1, 0; j < len(d.blocks); j = d.blocks[j].Next {
@@ -173,10 +175,15 @@ func (d *Document) edit(from, to int, text string) {
 	if prev > 0 {
 		at, off = d.restartOf(prev)
 	}
-	d.src = old[:from] + text + old[to:]
+	fmLine := 0
 	if from < d.fmScanned {
-		// The lines before the edit's are still those searched.
-		d.fmScanned = lineStartOf(old, from)
+		// The lines before the edit's are still those searched. Find this in
+		// the old source before applying the replacement.
+		fmLine = d.sourceLineStart(from)
+	}
+	d.replaceSource(d.text.Replace(from, to, text))
+	if from < d.fmScanned {
+		d.fmScanned = fmLine
 	}
 	if at > 1 && d.frontmatterArrived() {
 		at, off = 1, 0
@@ -409,25 +416,25 @@ func lineStartOf(src string, off int) int {
 // rune half received, and a last line that is only a few markers, as -
 // or ==, wait for what follows them.
 func (d *Document) displayCut() int {
-	n := len(d.src)
+	n := d.sourceLen()
 	if !d.streaming {
 		return n
 	}
 	// A rune half received.
 	for i := 1; i <= 3 && i <= n; i++ {
-		c := d.src[n-i]
+		c := d.sourceByte(n - i)
 		if c < utf8.RuneSelf {
 			break
 		}
 		if utf8.RuneStart(c) {
-			if !utf8.FullRuneInString(d.src[n-i:]) {
+			if !utf8.FullRuneInString(d.sourceSlice(n-i, n)) {
 				n -= i
 			}
 			break
 		}
 	}
-	ls := lineStartOf(d.src, n)
-	line := strings.Trim(d.src[ls:n], " \t")
+	ls := d.sourceLineStart(n)
+	line := strings.Trim(d.sourceSlice(ls, n), " \t")
 	if line != "" && len(line) <= 3 && strings.Trim(line, "-=*+#>|_~`:.)0123456789") == "" {
 		return ls
 	}
@@ -447,11 +454,11 @@ func (d *Document) heldTableRow(cut int) int {
 	segs := d.segsOf(b)
 	for i := len(segs) - 1; i >= 0; i-- {
 		s := segs[i]
-		line := d.src[s.start:s.end]
+		line := d.sourceSlice(int(s.start), int(s.end))
 		if !strings.HasPrefix(strings.TrimLeft(line, " \t"), "|") {
 			break
 		}
-		c = lineStartOf(d.src, int(s.start))
+		c = d.sourceLineStart(int(s.start))
 	}
 	return c
 }
@@ -459,14 +466,17 @@ func (d *Document) heldTableRow(cut int) int {
 // parse parses the source from off, a line's start, to end, with no
 // block open but the root, adding blocks after those there are.
 func (d *Document) parse(off, end int, resync func(line int) bool) bool {
-	p := &blockParser{d: d, src: d.src[:end], ext: d.ext, current: 0, resync: resync}
+	p := &blockParser{d: d, src: d.text, end: end, ext: d.ext, current: 0, resync: resync}
 	d.inp.reset()
 	d.tail = -1
 	d.restart, d.restartAt = off, len(d.blocks)
 	src := p.src
 	if off == 0 && d.ext&ExtFrontmatter != 0 {
-		if fm, ok := d.frontmatter(src); ok {
-			d.addFrontmatter(src, fm)
+		// Front matter explicitly searches ahead for its closing fence.
+		// Other extensions never materialize the source while parsing.
+		frontmatterSource := sourceSlice(src, 0, end)
+		if fm, ok := d.frontmatter(frontmatterSource); ok {
+			d.addFrontmatter(frontmatterSource, fm)
 			off = fm.next
 			if fm.complete {
 				d.restart, d.restartAt = off, len(d.blocks)
@@ -478,40 +488,13 @@ func (d *Document) parse(off, end int, resync func(line int) bool) bool {
 		}
 	}
 	pos := off
-	// The next \n and \r, found once each, so that lines ending in one
-	// of them alone take linear time.
-	nl, cr := -1, -1
-	for pos < len(src) {
-		// The line ends at the first \n, \r or \r\n.
-		if nl < pos {
-			if nl = strings.IndexByte(src[pos:], '\n'); nl < 0 {
-				nl = len(src)
-			} else {
-				nl += pos
-			}
-			d.steps += nl - pos
-		}
-		if cr < pos {
-			if cr = strings.IndexByte(src[pos:], '\r'); cr < 0 {
-				cr = len(src)
-			} else {
-				cr += pos
-			}
-			d.steps += cr - pos
-		}
-		lineEnd, next := nl, nl+1
-		if cr < nl {
-			lineEnd = cr
-			next = lineEnd + 1
-			if next < len(src) && src[next] == '\n' {
-				next++
-			}
-		}
-		if next > len(src) {
-			next = len(src)
-		}
+	for pos < end {
+		// Find and read this line directly from immutable chunks. No source
+		// prefix or suffix is flattened for an incremental parse.
+		lineEnd, next := lineEndAtText(src, pos, end)
+		d.steps += lineEnd - pos
 		// A line ending in \r at the very end may yet be \r\n.
-		complete := next > lineEnd && !(next == len(d.src) && d.src[next-1] == '\r')
+		complete := next > lineEnd && !(next == d.sourceLen() && d.sourceByte(next-1) == '\r')
 		if p.resync != nil && p.quiet() && p.resync(pos) {
 			for p.current > 0 {
 				p.current = p.finalize(p.current)
@@ -580,7 +563,7 @@ func (p *blockParser) quiet() bool {
 }
 
 func (p *blockParser) processLine(start, end int) {
-	p.ln = p.src[start:end]
+	p.ln = sourceSlice(p.src, start, end)
 	p.lineStart = start
 	p.offset, p.column = 0, 0
 	p.firstNonspace, p.firstNonspaceColumn = 0, 0
@@ -630,7 +613,7 @@ func (p *blockParser) addChild(parent int, kind Kind, start int) int {
 	b.parse.prev = pb.parse.lastChild
 	pb.parse.lastChild = int32(i)
 	if parent == 0 {
-		b.parse.quiet = p.lineQuiet && lineStartOf(d.src, start) == p.lineStart
+		b.parse.quiet = p.lineQuiet && d.sourceLineStart(start) == p.lineStart
 	}
 	return i
 }
@@ -701,7 +684,7 @@ func (p *blockParser) finalize(i int) int {
 	case CodeBlock:
 		if !b.Fenced {
 			// Blank lines at the end are not the code's.
-			for b.segB > b.segA && strings.Trim(d.src[d.segs[b.segB-1].start:d.segs[b.segB-1].end], " \t") == "" {
+			for b.segB > b.segA && strings.Trim(d.sourceSlice(int(d.segs[b.segB-1].start), int(d.segs[b.segB-1].end)), " \t") == "" {
 				b.segB--
 			}
 			if b.segB > b.segA {
@@ -729,7 +712,7 @@ func (p *blockParser) finalize(i int) int {
 		if b.parse.lastChild < 0 {
 			// A childless item spans its own line, so its end is that line's
 			// end rather than one byte into a multi-byte marker.
-			b.End = max(b.End, lineEndFrom(p.src, b.Start))
+			b.End = max(b.End, lineEndFromText(p.src, b.Start, p.end))
 		}
 	case Quote:
 		if b.parse.alert != NoAlert {
@@ -756,7 +739,7 @@ func (p *blockParser) alertMarker(i int) {
 		return
 	}
 	s := d.segs[b.segA]
-	a := alertOf(d.src[s.start:s.end])
+	a := alertOf(d.sourceSlice(int(s.start), int(s.end)))
 	if a == NoAlert {
 		return
 	}
@@ -847,7 +830,7 @@ func (p *blockParser) resolveDefinitions(i int) bool {
 	if b.segB == b.segA {
 		return false
 	}
-	if first := d.segs[b.segA]; d.src[first.start] != '[' || first.pad != 0 {
+	if first := d.segs[b.segA]; d.sourceByte(int(first.start)) != '[' || first.pad != 0 {
 		return true
 	}
 	text, _ := d.contentOf(i)
@@ -893,7 +876,7 @@ func (p *blockParser) resolveDefinitions(i int) bool {
 
 func hasText(d *Document, segs []seg) bool {
 	for _, s := range segs {
-		if strings.Trim(d.src[s.start:s.end], " \t") != "" {
+		if strings.Trim(d.sourceSlice(int(s.start), int(s.end)), " \t") != "" {
 			return true
 		}
 	}
@@ -1205,7 +1188,7 @@ func (p *blockParser) resolveDefinitionsOpen(i int) bool {
 	if b.segB == b.segA {
 		return false
 	}
-	if p.d.src[p.d.segs[b.segA].start] != '[' {
+	if p.d.sourceByte(int(p.d.segs[b.segA].start)) != '[' {
 		return true
 	}
 	return p.resolveDefinitions(i)
@@ -1394,7 +1377,7 @@ func (p *blockParser) tableStart(container *int) bool {
 		return false
 	}
 	h := d.segs[b.segB-1]
-	header := d.src[h.start:h.end]
+	header := d.sourceSlice(int(h.start), int(h.end))
 	if h.pad != 0 {
 		return false
 	}
@@ -1597,7 +1580,7 @@ func (d *Document) contentOf(i int) (string, int) {
 	}
 	segs := d.segsOf(b)
 	if segs[0].cell {
-		s := d.src[segs[0].start:segs[0].end]
+		s := d.sourceSlice(int(segs[0].start), int(segs[0].end))
 		if strings.Contains(s, `\|`) {
 			b.text, b.textS = strings.ReplaceAll(s, `\|`, "|"), -1
 		} else {
@@ -1612,7 +1595,7 @@ func (d *Document) contentOf(i int) (string, int) {
 			contiguous = false
 			break
 		}
-		if k < len(segs)-1 && (int(s.end) >= len(d.src) || d.src[s.end] != '\n' || segs[k+1].start != s.end+1) {
+		if k < len(segs)-1 && (int(s.end) >= d.sourceLen() || d.sourceByte(int(s.end)) != '\n' || segs[k+1].start != s.end+1) {
 			contiguous = false
 			break
 		}
@@ -1620,7 +1603,7 @@ func (d *Document) contentOf(i int) (string, int) {
 	last := segs[len(segs)-1]
 	if contiguous {
 		// Without the final newline, which nothing needs.
-		b.text, b.textS = d.src[segs[0].start:last.end], segs[0].start
+		b.text, b.textS = d.sourceSlice(int(segs[0].start), int(last.end)), segs[0].start
 		return b.text, int(b.textS)
 	}
 	var sb strings.Builder
@@ -1628,7 +1611,7 @@ func (d *Document) contentOf(i int) (string, int) {
 		for range s.pad {
 			sb.WriteByte(' ')
 		}
-		sb.WriteString(d.src[s.start:s.end])
+		sb.WriteString(d.sourceSlice(int(s.start), int(s.end)))
 		if k < len(segs)-1 {
 			sb.WriteByte('\n')
 		}
@@ -1660,7 +1643,7 @@ func (d *Document) sourceMap(i int) sourceMap {
 	marks := d.marks[:0]
 	segs := d.segsOf(b)
 	if len(segs) > 0 && segs[0].cell {
-		src := d.src[segs[0].start:segs[0].end]
+		src := d.sourceSlice(int(segs[0].start), int(segs[0].end))
 		d.steps += len(src)
 		o := 0
 		for j := 0; j < len(src); j++ {

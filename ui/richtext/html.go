@@ -51,25 +51,39 @@ func writeBlocks(b *strings.Builder, paras []Paragraph) {
 			closeLists(min(st.Indent, len(open)))
 		}
 		align := ""
-		switch st.Align {
-		case ui.Center:
-			align = ` style="text-align:center"`
-		case ui.End:
-			align = ` style="text-align:right"`
+		if st.Justify {
+			align = ` style="text-align:justify"`
+			switch st.Align {
+			case ui.Center:
+				align = ` style="text-align:justify;text-align-last:center"`
+			case ui.End:
+				align = ` style="text-align:justify;text-align-last:right"`
+			}
+		} else {
+			switch st.Align {
+			case ui.Center:
+				align = ` style="text-align:center"`
+			case ui.End:
+				align = ` style="text-align:right"`
+			}
 		}
 		switch {
 		case st.Quote:
 			j := i
 			var quoted []Paragraph
 			under := len(open)
-			for ; j < len(paras) && paras[j].Style.Quote && paras[j].Style.Indent >= under; j++ {
+			for ; j < len(paras) && paras[j].Style.Quote && paras[j].Style.Callout == st.Callout && paras[j].Style.Indent >= under; j++ {
 				q := paras[j]
 				q.Style.Indent -= under
 				q.Style.QuoteDepth = q.Style.quoteDepth() - 1
 				q.Style.Quote = q.Style.QuoteDepth > 0
 				quoted = append(quoted, q)
 			}
-			b.WriteString("<blockquote>")
+			if st.Callout != "" {
+				b.WriteString(`<blockquote data-callout="` + html.EscapeString(st.Callout) + `">`)
+			} else {
+				b.WriteString("<blockquote>")
+			}
 			writeBlocks(b, quoted)
 			b.WriteString("</blockquote>")
 			i = j - 1
@@ -109,16 +123,22 @@ func writeBlocks(b *strings.Builder, paras []Paragraph) {
 				b.WriteString("<br>")
 			}
 			writeRuns(b, p.Runs)
+		case st.Rule:
+			b.WriteString("<hr>")
 		case st.CodeBlock:
-			b.WriteString("<pre><code>")
+			b.WriteString("<pre><code")
+			if st.CodeLanguage != "" {
+				b.WriteString(` class="language-` + html.EscapeString(st.CodeLanguage) + `"`)
+			}
+			b.WriteString(">")
 			empty := false
-			for ; i < len(paras) && paras[i].Style.CodeBlock; i++ {
+			for ; i < len(paras) && paras[i].Style.CodeBlock && paras[i].Style.CodeLanguage == st.CodeLanguage; i++ {
 				empty = true
 				for _, r := range paras[i].Runs {
 					b.WriteString(html.EscapeString(r.Text))
 					empty = empty && r.Text == ""
 				}
-				if i+1 < len(paras) && paras[i+1].Style.CodeBlock {
+				if i+1 < len(paras) && paras[i+1].Style.CodeBlock && paras[i+1].Style.CodeLanguage == st.CodeLanguage {
 					b.WriteByte('\n')
 				}
 			}
@@ -263,6 +283,15 @@ func writeRun(b *strings.Builder, r Run) {
 	if a.Code {
 		tags = append(tags, "code")
 	}
+	switch a.Script {
+	case ScriptSuper:
+		tags = append(tags, "sup")
+	case ScriptSub:
+		tags = append(tags, "sub")
+	}
+	if a.Background.A > 0 {
+		tags = append(tags, "mark")
+	}
 	if len(style) > 0 {
 		b.WriteString(`<span style="` + html.EscapeString(strings.Join(style, ";")) + `">`)
 	}
@@ -398,7 +427,7 @@ func ParseHTML(s string) Text {
 	paras := b.paras
 	for len(paras) > 1 {
 		last := paras[len(paras)-1]
-		if len(last.Runs) > 0 || last.Style.CodeBlock || last.Style.List != NoList {
+		if len(last.Runs) > 0 || last.Style.CodeBlock || last.Style.Rule || last.Style.List != NoList {
 			break
 		}
 		paras = paras[:len(paras)-1]
@@ -514,6 +543,12 @@ func (b *htmlBuilder) node(n *xhtml.Node, a Attributes) {
 		b.flush()
 		b.br = true
 		return
+	case atom.Hr:
+		b.flush()
+		b.begin()
+		b.cur.Style.Rule = true
+		b.flush()
+		return
 	case atom.Img:
 		src, alt := attr(n, "src"), attr(n, "alt")
 		at := &Attachment{Name: alt, URL: src}
@@ -551,6 +586,14 @@ func (b *htmlBuilder) node(n *xhtml.Node, a Attributes) {
 		a.Underline = true
 	case atom.S, atom.Strike, atom.Del:
 		a.Strikethrough = true
+	case atom.Sup:
+		a.Script = ScriptSuper
+	case atom.Sub:
+		a.Script = ScriptSub
+	case atom.Mark:
+		if a.Background.A == 0 {
+			a.Background = highlightColor
+		}
 	case atom.Code, atom.Kbd, atom.Samp, atom.Tt:
 		if b.pre == 0 {
 			a.Code = true
@@ -598,10 +641,21 @@ func (b *htmlBuilder) node(n *xhtml.Node, a Attributes) {
 			b.style.QuoteDepth = b.style.quoteDepth() + 1
 		}
 		b.style.Quote = true
+		b.style.Callout = strings.ToUpper(strings.TrimSpace(attr(n, "data-callout")))
 		block = true
 	case atom.Pre:
 		b.flush()
-		b.style = ParagraphStyle{CodeBlock: true, Indent: saved.Indent, Quote: saved.Quote, QuoteDepth: saved.QuoteDepth}
+		language := ""
+		for child := n.FirstChild; child != nil; child = child.NextSibling {
+			if child.Type == xhtml.ElementNode && child.DataAtom == atom.Code {
+				for _, class := range strings.Fields(attr(child, "class")) {
+					if after, ok := strings.CutPrefix(class, "language-"); ok {
+						language = after
+					}
+				}
+			}
+		}
+		b.style = ParagraphStyle{CodeBlock: true, CodeLanguage: language, Indent: saved.Indent, Quote: saved.Quote, QuoteDepth: saved.QuoteDepth, Callout: saved.Callout}
 		b.pre++
 		defer func() { b.pre-- }()
 		block = true
@@ -639,7 +693,8 @@ func (b *htmlBuilder) node(n *xhtml.Node, a Attributes) {
 
 // applyCSS applies the declarations of a style attribute to a run's
 // attributes and, for a block, its paragraph's style: weights, italics,
-// lines and alignment; fonts, sizes and colors are left out.
+// lines, highlight backgrounds and alignment; fonts, sizes and foreground
+// colors are left out.
 func applyCSS(style string, a Attributes, ps *ParagraphStyle, block bool) Attributes {
 	for _, decl := range strings.Split(style, ";") {
 		name, value, ok := strings.Cut(decl, ":")
@@ -673,14 +728,31 @@ func applyCSS(style string, a Attributes, ps *ParagraphStyle, block bool) Attrib
 			if value == "none" {
 				a.Underline, a.Strikethrough = false, false
 			}
+		case "background", "background-color":
+			if color, ok := parseCSSColor(value); ok {
+				a.Background = color
+			}
 		case "text-align":
+			if block {
+				switch value {
+				case "center":
+					ps.Align, ps.Justify = ui.Center, false
+				case "right", "end":
+					ps.Align, ps.Justify = ui.End, false
+				case "left", "start":
+					ps.Align, ps.Justify = ui.Start, false
+				case "justify":
+					ps.Align, ps.Justify = ui.Start, true
+				}
+			}
+		case "text-align-last":
 			if block {
 				switch value {
 				case "center":
 					ps.Align = ui.Center
 				case "right", "end":
 					ps.Align = ui.End
-				case "left", "start", "justify":
+				default:
 					ps.Align = ui.Start
 				}
 			}

@@ -221,7 +221,7 @@ func (v *view) commitCompose() {
 // special reports whether a paragraph of style st is more than a body
 // paragraph, which Backspace at its start makes it before joining.
 func special(st ParagraphStyle) bool {
-	return st.List != NoList || st.Heading > 0 || st.Quote || st.CodeBlock || st.Indent > 0
+	return st.List != NoList || st.Heading > 0 || st.Quote || st.CodeBlock || st.Rule || st.Indent > 0
 }
 
 // unstyle takes away what Backspace at the start of a paragraph of style
@@ -229,6 +229,8 @@ func special(st ParagraphStyle) bool {
 // heading, a quotation, a block of code.
 func unstyle(s *ParagraphStyle) {
 	switch {
+	case s.Rule:
+		s.Rule = false
 	case s.List != NoList && s.Indent > 0:
 		s.Indent--
 	case s.List != NoList:
@@ -260,6 +262,8 @@ func (v *view) enter() {
 	if a == z && ps == pe {
 		exit := func(s *ParagraphStyle) bool {
 			switch {
+			case s.Rule:
+				s.Rule = false
 			case s.List != NoList && s.Indent > 0:
 				s.Indent--
 			case s.List != NoList:
@@ -281,9 +285,12 @@ func (v *view) enter() {
 	}
 	if !v.opts.NoMarkdown && a == z && v.caret == pe && !st.CodeBlock {
 		if line := v.lineOf(p); strings.HasPrefix(line, "```") && !strings.Contains(line[3:], "`") {
+			language := cleanCodeLanguage(line[3:])
 			v.edit(func(e *Edit) {
 				e.ReplaceString(ps, pe, "", Attributes{})
-				e.FormatParagraphs(ps, ps, func(s *ParagraphStyle) { *s = ParagraphStyle{CodeBlock: true, Indent: s.Indent, ID: s.ID} })
+				e.FormatParagraphs(ps, ps, func(s *ParagraphStyle) {
+					*s = ParagraphStyle{CodeBlock: true, CodeLanguage: language, Indent: s.Indent, ID: s.ID}
+				})
 				e.Select(ps, ps)
 			})
 			return
@@ -322,24 +329,42 @@ func (v *view) enter() {
 
 // typed runs the Markdown shortcuts after s was typed at the caret.
 func (v *view) typed(s string) {
-	if v.opts.NoMarkdown || v.opts.ReadOnly || utf8.RuneCountInString(s) != 1 {
+	if v.opts.NoMarkdown || v.opts.ReadOnly {
+		return
+	}
+	space := strings.HasSuffix(s, " ")
+	if utf8.RuneCountInString(s) != 1 && (!space || strings.ContainsAny(s, "\r\n")) {
 		return
 	}
 	p := v.shown.paraAt(v.caret)
 	ps := v.shown.paraStart(p)
-	if v.para(p).style.CodeBlock {
+	style := v.para(p).style
+	if style.CodeBlock {
 		return
 	}
 	before := []rune(v.shown.Slice(ps, v.caret).String())
 	if len(before) == 0 {
 		return
 	}
-	if s == " " {
-		v.blockShortcut(ps, string(before[:len(before)-1]))
+	if space {
+		if style.Row == NoRow && before[len(before)-1] == ' ' {
+			v.blockShortcut(ps, string(before[:len(before)-1]))
+		}
+		return
+	}
+	if style.Row == NoRow && s == "-" && string(before) == "---" && v.caret == ps+v.para(p).n {
+		v.edit(func(e *Edit) {
+			e.ReplaceString(ps, ps+3, "", Attributes{})
+			e.FormatParagraphs(ps, ps, func(st *ParagraphStyle) {
+				indent, quote, depth, id := st.Indent, st.Quote, st.QuoteDepth, st.ID
+				*st = ParagraphStyle{Rule: true, Indent: indent, Quote: quote, QuoteDepth: depth, ID: id}
+			})
+			e.Select(ps, ps)
+		})
 		return
 	}
 	switch s {
-	case "*", "_", "`", "~":
+	case "*", "_", "`", "~", "=":
 		v.inlineShortcut(ps, before)
 	}
 }
@@ -375,15 +400,15 @@ func (v *view) blockShortcut(ps int, prefix string) {
 }
 
 // inlineShortcut formats what a pair of marks typed around words holds:
-// **bold**, *italic*, _italic_, `code` and ~~strikethrough~~.
+// **bold**, *italic*, _italic_, `code`, ~~strikethrough~~ and ==highlight==.
 func (v *view) inlineShortcut(ps int, before []rune) {
 	n := len(before)
 	last := before[n-1]
 	mark := string(last)
-	if (last == '*' || last == '~' || last == '_') && n >= 2 && before[n-2] == last {
+	if (last == '*' || last == '~' || last == '_' || last == '=') && n >= 2 && before[n-2] == last {
 		mark += mark
 	}
-	if last == '~' && len(mark) == 1 {
+	if (last == '~' || last == '=') && len(mark) == 1 {
 		return
 	}
 	m := len([]rune(mark))
@@ -419,6 +444,8 @@ func (v *view) inlineShortcut(ps int, before []rune) {
 			a.Code = true
 		case "~~":
 			a.Strikethrough = true
+		case "==":
+			a.Background = v.doc.defaultHighlightColor()
 		}
 	}
 	start, end := ps+open, ps+closeAt

@@ -66,6 +66,9 @@ type EditorOptions struct {
 	// it does changes, for the paragraphs to be laid out again.
 	Spans        func(p int, style ParagraphStyle, spans []ui.Span) []ui.Span
 	SpansVersion int
+	// HideCodeLanguageLabel omits the code block's language caption and its
+	// reserved space when the app supplies its own language control.
+	HideCodeLanguageLabel bool
 	// Space is given paragraph p (from 0) and returns the room in DIPs to
 	// leave above it, more than the theme's, as a list opens a place
 	// where an item dragged would go. Less than zero takes room away from
@@ -219,14 +222,20 @@ type view struct {
 	numbersOf Text
 	// placed is room for the boxes of the paragraphs painted, which moved
 	// compares with those the app read.
-	placed []ParagraphBox
+	placed          []ParagraphBox
+	placedSelection []ui.Rect
+	selectionPaint  []ui.Rect
 	// read is set as the app reads this editor's paragraphs in view
-	// (VisibleParagraphs), which readBoxes holds, and readCaret as it reads
-	// its caret (CaretRect), which readCaretRect holds: for its next paint
-	// to tell whether it moved them. Under the document's lock.
-	read, readCaret bool
-	readBoxes       []ParagraphBox
-	readCaretRect   ui.Rect
+	// (VisibleParagraphs), which readBoxes holds, readCaret as it reads its
+	// caret, and readSelection as it reads its selection rectangles: for its
+	// next paint to tell whether they moved. Under the document's lock.
+	read, readCaret, readSelection bool
+	readBoxes                      []ParagraphBox
+	readCaretRect                  ui.Rect
+	readSelectionRects             []ui.Rect
+	readAttachment                 bool
+	readAttachmentAt               int
+	readAttachmentRect             ui.Rect
 	// natural keeps the rows' cells' widths on one line, by paragraph, and
 	// tables the tables' columns: a change of the text drops those of the
 	// tables it touched (replaced).
@@ -271,9 +280,10 @@ type paraView struct {
 // colors, set as it builds.
 type look struct {
 	Theme
-	size   float32
-	indent float32  // DIPs a level of indentation takes
-	border ui.Color // around an attachment not loaded yet
+	background ui.Color
+	size       float32
+	indent     float32  // DIPs a level of indentation takes
+	border     ui.Color // around an attachment not loaded yet
 	// width is the room of the paragraph being laid out, which
 	// attachments shrink to.
 	width    float32
@@ -368,11 +378,12 @@ func (v *view) setLook(t *ui.Theme, styled bool) {
 	def := defaultTheme(t)
 	th := resolve(v.opts.Theme, &def)
 	v.look = look{
-		Theme:    th,
-		size:     f.Size,
-		indent:   f.Size * th.Indent,
-		border:   t.Border,
-		tagStyle: v.opts.TagStyle,
+		Theme:      th,
+		background: t.Background,
+		size:       f.Size,
+		indent:     f.Size * th.Indent,
+		border:     t.Border,
+		tagStyle:   v.opts.TagStyle,
 	}
 	if styled {
 		v.padX, v.padY = th.Padding[0], th.Padding[1]
@@ -623,15 +634,16 @@ func (v *view) paraFont(st ParagraphStyle) ui.Font {
 
 // lookKey is what of the look the layouts of paragraphs are made of.
 type lookKey struct {
-	base  ui.Font
-	theme Theme
-	tags  bool
-	spans bool
-	ver   int
+	base       ui.Font
+	theme      Theme
+	background ui.Color
+	tags       bool
+	spans      bool
+	ver        int
 }
 
 func (v *view) lookKey() lookKey {
-	return lookKey{base: v.base, theme: v.look.Theme, tags: v.look.tagStyle != nil, spans: v.opts.Spans != nil, ver: v.opts.SpansVersion}
+	return lookKey{base: v.base, theme: v.look.Theme, background: v.look.background, tags: v.look.tagStyle != nil, spans: v.opts.Spans != nil, ver: v.opts.SpansVersion}
 }
 
 // heading returns the style of headings of level, from 1.
@@ -654,6 +666,10 @@ func (v *view) insets(st ParagraphStyle) (left, right float32) {
 		left += look.size * look.CodeBlockPadding[0]
 		right += look.size * look.CodeBlockPadding[0]
 	}
+	if st.Callout != "" {
+		left += look.size * look.CalloutPadding[0]
+		right += look.size * look.CalloutPadding[0]
+	}
 	return left, right
 }
 
@@ -661,7 +677,7 @@ func (v *view) insets(st ParagraphStyle) (left, right float32) {
 // which Theme.FirstLineIndent and ParagraphSpacing set apart: not a
 // heading, an item of a list or code.
 func body(st ParagraphStyle) bool {
-	return st.Heading == 0 && st.List == NoList && !st.CodeBlock && st.Row == NoRow
+	return st.Heading == 0 && st.List == NoList && !st.CodeBlock && !st.Rule && st.Callout == "" && st.Row == NoRow
 }
 
 // firstLine returns how far the first line of paragraph p goes in: a body
@@ -688,6 +704,13 @@ func (v *view) firstLine(p int, st ParagraphStyle) float32 {
 func (v *view) space(p int, st ParagraphStyle) (above, below float32) {
 	look := &v.look
 	switch {
+	case st.Callout != "":
+		if p == 0 || !sameCallout(v.para(p-1).style, st) {
+			above = look.size * look.CalloutPadding[1]
+		}
+		if p+1 >= len(v.paras) || !sameCallout(st, v.para(p+1).style) {
+			below = look.size * look.CalloutPadding[1]
+		}
 	case body(st):
 		if look.ParagraphSpacing > 0 && p > 0 && body(v.para(p-1).style) {
 			above = look.size * look.ParagraphSpacing
@@ -709,6 +732,9 @@ func (v *view) space(p int, st ParagraphStyle) (above, below float32) {
 	case st.CodeBlock:
 		if p == 0 || !v.para(p-1).style.CodeBlock {
 			above = look.size * look.CodeBlockPadding[1]
+			if st.CodeLanguage != "" && !v.opts.HideCodeLanguageLabel {
+				above += look.size // room for the language label
+			}
 		}
 		if p+1 >= len(v.paras) || !v.para(p+1).style.CodeBlock {
 			below = look.size * look.CodeBlockPadding[1]
@@ -736,6 +762,24 @@ func (look *look) span(text string, a Attributes, st ParagraphStyle) ui.Span {
 		// A pill hugging the code, as Markdown views show it.
 		s.Radius = max(3, s.Size/4)
 	}
+	if a.Script != ScriptNone {
+		base := s.Size
+		if base <= 0 {
+			base = look.size
+			switch {
+			case st.Heading > 0:
+				base *= look.heading(st.Heading).Size
+			case st.CodeBlock:
+				base *= look.CodeSize
+			}
+		}
+		s.Size = base * 0.75
+		if a.Script == ScriptSuper {
+			s.BaselineShift = base * 0.35
+		} else {
+			s.BaselineShift = -base * 0.35
+		}
+	}
 	if a.Link != "" {
 		if s.Color.A == 0 {
 			s.Color = look.Link
@@ -750,6 +794,9 @@ func (look *look) span(text string, a Attributes, st ParagraphStyle) ui.Span {
 	}
 	if st.Quote && s.Color.A == 0 {
 		s.Color = look.QuoteText
+	}
+	if st.Callout != "" && s.Color.A == 0 {
+		s.Color = look.CalloutText
 	}
 	if (a.Code || st.CodeBlock) && s.Color.A == 0 && look.Code != look.Text {
 		s.Color = look.Code
@@ -865,13 +912,14 @@ func (v *view) paraLayout(p int) *paraView {
 	if v.opts.Spans != nil {
 		spans = v.opts.Spans(p, para.style, spans)
 	}
+	spans = v.look.contrastSpans(spans, para.style)
 	// The indent is on the side the paragraph starts at, the right of one
 	// reading right to left.
 	var l paraText
 	if para.style.Row != NoRow {
 		l = v.layRow(spans, para.style, v.paraFont(para.style), widths)
 	} else {
-		shape := ui.TextShape{Width: v.look.width, Align: para.style.Align, Indent: indent}
+		shape := ui.TextShape{Width: v.look.width, Align: para.style.Align, Indent: indent, Justify: para.style.Justify}
 		l = plainText{ui.ShapeRichTextWith(spans, v.paraFont(para.style), shape)}
 	}
 	units := pv.units[:0]
@@ -1227,6 +1275,130 @@ func (d *Document) CaretRect() (r ui.Rect, ok bool) {
 	return r, ok
 }
 
+// SelectionRects returns the visible rectangles of the selection in the
+// editor showing the document, in DIPs from the top left of its element,
+// scrolled. They are the rectangles painting uses, including wrapped lines,
+// gaps in bidirectional text, table cells and selected newlines. ok is false
+// for a caret, until an editor showed the document, or while no part of the
+// selection is in view. Place a bubble menu above their topmost rectangle.
+// A frame that moves the rectangles read builds another, as CaretRect does.
+//
+// Call it on the main thread, as the view builds. With two editors of one
+// document, read it right after building the intended editor.
+func (d *Document) SelectionRects() (rects []ui.Rect, ok bool) {
+	anchor, caret := d.Selection()
+	return d.RangeRects(anchor, caret)
+}
+
+// AttachmentRect returns the painted box of the attachment at rune at,
+// relative to the editor. Like CaretRect, it tracks changes to its geometry
+// when read on the main thread immediately after building the editor.
+func (d *Document) AttachmentRect(at int) (ui.Rect, bool) {
+	v := d.laidOut()
+	if v == nil {
+		d.lock()
+		d.readNone = true
+		d.mu.Unlock()
+		return ui.Rect{}, false
+	}
+	r := v.attachmentRect(at)
+	d.lock()
+	v.readAttachment, v.readAttachmentAt, v.readAttachmentRect = true, at, r
+	d.mu.Unlock()
+	return r, r.W > 0 && r.H > 0
+}
+
+func (v *view) attachmentRect(at int) ui.Rect {
+	p := v.shown.paraAt(at)
+	if at < 0 || at >= v.shown.Len() || p < v.first || p > v.last {
+		return ui.Rect{}
+	}
+	pv := v.paraLayout(p)
+	for _, object := range pv.layout.Objects() {
+		if v.global(p, pv.runeOfUnit(object.Index)) == at {
+			x, y := v.origin(p)
+			r := object.Rect
+			r.X += v.padX + x
+			r.Y += v.padY + float32(y-v.scroll)
+			if r.Y+r.H > 0 && r.Y < v.rect.H {
+				return r
+			}
+		}
+	}
+	return ui.Rect{}
+}
+
+// RangeRects returns the visible rectangles of the rune range from start to
+// end, in the same coordinates and with the same lifecycle as SelectionRects.
+// It does not change the document's selection, so custom node inspectors can
+// position themselves around an attachment or another inline object.
+// Call it on the main thread, immediately after building the intended editor.
+func (d *Document) RangeRects(start, end int) (rects []ui.Rect, ok bool) {
+	d.lock()
+	v := d.shownIn.Value()
+	d.mu.Unlock()
+	if v != nil && v.doc == d && v.width > 0 {
+		v.sync()
+		v.layout(v.width, v.viewH)
+		start, end = max(0, min(start, v.shown.Len())), max(0, min(end, v.shown.Len()))
+		if start > end {
+			start, end = end, start
+		}
+		rects, ok = v.selectionRectsRange(nil, start, end)
+	}
+	d.lock()
+	if v != nil && v.doc == d {
+		v.readSelection = true
+		v.readSelectionRects = append(v.readSelectionRects[:0], rects...)
+	} else {
+		d.readNone = true
+	}
+	d.mu.Unlock()
+	return rects, ok
+}
+
+// selectionRects appends the selection's visible rectangles to out.
+func (v *view) selectionRects(out []ui.Rect) ([]ui.Rect, bool) {
+	a, z := v.selection()
+	return v.selectionRectsRange(out, a, z)
+}
+
+func (v *view) selectionRectsRange(out []ui.Rect, a, z int) ([]ui.Rect, bool) {
+	if a == z || v.first > v.last || v.first >= len(v.paras) {
+		return out[:0], false
+	}
+	ps := v.shown.paraStart(v.first)
+	for i := v.first; i <= v.last && i < len(v.paras); i, ps = i+1, ps+v.para(i).n+1 {
+		out = v.selectionRectsIn(i, ps, a, z, v.padX, v.padY, out)
+	}
+	out = slices.DeleteFunc(out, func(r ui.Rect) bool {
+		return r.Y+r.H <= 0 || r.Y >= v.rect.H
+	})
+	return out, len(out) > 0
+}
+
+// selectionRectsIn appends the selection rectangles of paragraph i, whose
+// first rune is ps, with the element's origin at ox, oy.
+func (v *view) selectionRectsIn(i, ps, a, z int, ox, oy float32, out []ui.Rect) []ui.Rect {
+	pe := ps + v.para(i).n
+	if a == z || a > pe || z < ps {
+		return out
+	}
+	pv := v.paraLayout(i)
+	from, to := v.local(i, max(a, ps)), v.local(i, min(z, pe))
+	px, py := v.origin(i)
+	x, y := ox+px, oy+float32(py-v.scroll)
+	for _, r := range pv.layout.SelectionRects(ui.TextInputRange{Start: pv.units[from], End: pv.units[to]}) {
+		r.X, r.Y = x+r.X, y+r.Y
+		out = append(out, r)
+	}
+	if z > pe && i < len(v.paras)-1 {
+		c := pv.layout.CaretAt(ui.TextCaretPosition{Index: pv.units[len(pv.units)-1], Affinity: ui.TextUpstream})
+		out = append(out, ui.Rect{X: x + c.X, Y: y + c.Y, W: v.look.size * 0.35, H: c.H})
+	}
+	return out
+}
+
 // ScrollBy scrolls the editor showing the document by dy DIPs, down when
 // dy is positive, as far as its text goes, and reports whether it moved:
 // an app that drags something of its own over the text (a block, by a
@@ -1349,7 +1521,10 @@ func (v *view) moved() {
 	d.lock()
 	read, was := v.read, v.readBoxes
 	readCaret, caretWas := v.readCaret, v.readCaretRect
-	v.read, v.readCaret = false, false
+	readSelection, selectionWas := v.readSelection, v.readSelectionRects
+	readAttachment, attachmentAt, attachmentWas := v.readAttachment, v.readAttachmentAt, v.readAttachmentRect
+	v.read, v.readCaret, v.readSelection = false, false, false
+	v.readAttachment = false
 	if d.readNone { // read before any editor showed it: what this one placed is news
 		d.readNone, read, was = false, true, nil
 	}
@@ -1363,6 +1538,18 @@ func (v *view) moved() {
 	}
 	if readCaret {
 		if r, _ := v.caretRect(); r != caretWas {
+			v.services.Invalidate()
+			return
+		}
+	}
+	if readAttachment && v.attachmentRect(attachmentAt) != attachmentWas {
+		v.services.Invalidate()
+		return
+	}
+	if readSelection {
+		read, _ := v.selectionRects(v.placedSelection[:0])
+		v.placedSelection = read
+		if !slices.Equal(read, selectionWas) {
 			v.services.Invalidate()
 		}
 	}

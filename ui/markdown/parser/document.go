@@ -4,7 +4,8 @@ import (
 	"iter"
 	"slices"
 	"strings"
-	"unsafe"
+
+	"github.com/egoist/mygo/internal/rope"
 )
 
 // Extensions are the syntax a Document reads beyond CommonMark.
@@ -285,15 +286,17 @@ func (b *Block) Healed() bool { return b.healed }
 // Document is Markdown parsed, which takes text appended to it, or edits,
 // and parses only what they change.
 type Document struct {
-	src string
-	// buf holds the source as text is appended: its bytes before the
-	// source's length never change, so that the source is a string over
-	// them, and appending copies only the text appended.
-	buf    []byte
+	// text is persistent chunked source. src is its explicit, materialized
+	// compatibility view, empty until Source or String is requested.
+	text   rope.Text
+	src    string
 	ext    Extensions
 	blocks []Block
 	segs   []seg
 	refs   map[string]linkRef
+	// shared resolves definitions owned by other lazily parsed chunks.
+	// Local maps retain this chunk's edit and dependency bookkeeping.
+	shared *definitionScope
 	// defs are the link reference definitions in order, duplicates
 	// included, which take over as edits remove those before them.
 	defs  []definition
@@ -352,6 +355,34 @@ type definition struct {
 	linkRef
 }
 
+type definitionScope struct {
+	refs  map[string]linkRef
+	notes map[string]struct{}
+}
+
+func (d *Document) reference(key string) (linkRef, bool) {
+	// The shared map has source-order precedence across chunks. A local
+	// definition is still available while its scope is being rebuilt.
+	if d.shared != nil {
+		if ref, ok := d.shared.refs[key]; ok {
+			return ref, true
+		}
+	}
+	ref, ok := d.refs[key]
+	return ref, ok
+}
+
+func (d *Document) hasFootnote(key string) bool {
+	if _, ok := d.notes[key]; ok {
+		return true
+	}
+	if d.shared != nil {
+		_, ok := d.shared.notes[key]
+		return ok
+	}
+	return false
+}
+
 // define adds a definition, which defines its label unless one before
 // it did.
 func (d *Document) define(df definition) {
@@ -394,8 +425,25 @@ func (d *Document) reset() {
 	d.fmScanned = 0
 }
 
-// Source returns the text of the document.
-func (d *Document) Source() string { return d.src }
+// Source returns the text of the document. It materializes the chunked
+// source on demand; ordinary edits do not build a whole-document string.
+func (d *Document) Source() string {
+	if d.src == "" && d.text.Len() != 0 {
+		d.src = d.text.String()
+	}
+	return d.src
+}
+
+// SourceLen returns the number of UTF-8 source bytes without materializing
+// the source string.
+func (d *Document) SourceLen() int { return d.sourceLen() }
+
+func (d *Document) sourceLen() int                { return d.text.Len() }
+func (d *Document) sourceByte(at int) byte        { return d.text.ByteAt(at) }
+func (d *Document) sourceSlice(a, z int) string   { return sourceSlice(d.text, a, z) }
+func (d *Document) sourceLineStart(at int) int    { return lineStartOfText(d.text, at) }
+func (d *Document) replaceSource(text rope.Text)  { d.text, d.src = text, "" }
+func (d *Document) setSourceString(source string) { d.text, d.src = rope.New(source), source }
 
 // Footnote returns the FootnoteDefinition block of a label, as a
 // FootnoteRef's Text holds it.
@@ -454,15 +502,16 @@ func (d *Document) SetStreaming(on bool) {
 // since the last: text appended to it, or else the blocks around the
 // change (see Edit).
 func (d *Document) Set(src string) {
-	old := d.src
+	old := d.Source()
 	switch {
 	case src == old:
 		return
 	case len(src) > len(old) && src[:len(old)] == old:
-		// The new source is the string given, copied nowhere.
+		// Append into persistent chunks, keeping the supplied string as the
+		// already-materialized compatibility view.
 		d.reserve(src[len(old):])
+		d.Append(src[len(old):])
 		d.src = src
-		d.parseTail()
 		return
 	}
 	// The common prefix and suffix bound the change.
@@ -485,14 +534,8 @@ func (d *Document) Append(text string) {
 		return
 	}
 	d.reserve(text)
-	if len(d.buf) != len(d.src) || len(d.src) > 0 && unsafe.StringData(d.src) != unsafe.SliceData(d.buf) {
-		d.buf = append(make([]byte, 0, max(2*len(d.src)+len(text), 512)), d.src...)
-	}
-	if cap(d.buf)-len(d.buf) < len(text) {
-		d.buf = append(make([]byte, 0, 2*cap(d.buf)+len(text)), d.buf...)
-	}
-	d.buf = append(d.buf, text...)
-	d.src = unsafe.String(unsafe.SliceData(d.buf), len(d.buf))
+	n := d.text.Len()
+	d.replaceSource(d.text.Replace(n, n, text))
 	d.parseTail()
 }
 
@@ -514,12 +557,12 @@ func (d *Document) Edit(from, to int, text string) {
 	if from == to && text == "" {
 		return
 	}
-	if from == len(d.src) && to == from {
+	if from == d.text.Len() && to == from {
 		d.Append(text)
 		return
 	}
 	d.edit(from, to, text)
 }
 
-// String returns the source of the document.
-func (d *Document) String() string { return d.src }
+// String returns the source of the document, materializing it as Source does.
+func (d *Document) String() string { return d.Source() }

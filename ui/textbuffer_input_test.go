@@ -114,6 +114,37 @@ func TestBufferInputBidiReplacementAndExternalChange(t *testing.T) {
 	}
 }
 
+func TestBufferInputExternalLocalEditMapsSelectionWithoutReveal(t *testing.T) {
+	b := NewTextBuffer("one\ntwo")
+	b.ChangesSince(b.Version())
+	tt := bufferTester(b, true)
+	defer tt.rt.close()
+	ed := tt.rt.states[tt.rt.focused].editor
+	ed.anchor, ed.caret = 1, ed.buf.n
+	tt.Frame()
+	ed.area.reveal = false
+
+	b.Replace(4, 4, "X")
+	tt.Frame()
+	if ed.anchor != 1 || ed.caret != 8 {
+		t.Fatalf("localized edit mapped selection to %d,%d, want 1,8", ed.anchor, ed.caret)
+	}
+	if ed.area.reveal {
+		t.Fatal("localized external edit revealed the caret and moved the viewport")
+	}
+	if len(ed.undo) != 0 || len(ed.redo) != 0 {
+		t.Fatal("stale history survived an external edit")
+	}
+	if ed.published.root != b.Snapshot().root {
+		t.Fatal("editor did not adopt the edited snapshot")
+	}
+	tt.Key(Cmd, KeyEnd)
+	tt.Type("Y")
+	if got, want := b.String(), "one\nXtwoY"; got != want {
+		t.Fatalf("typed after external edit: %q, want %q", got, want)
+	}
+}
+
 func TestBufferInputBindingSwapAndStringCompatibility(t *testing.T) {
 	b := NewTextBuffer("buffer")
 	s := "string"

@@ -125,7 +125,7 @@ func (d *Document) frontmatterArrived() bool {
 	if d.ext&ExtFrontmatter == 0 || len(d.blocks) > 1 && d.blocks[1].Kind == Frontmatter {
 		return false
 	}
-	_, ok := d.frontmatter(d.src[:d.displayCut()])
+	_, ok := d.frontmatter(d.sourceSlice(0, d.displayCut()))
 	return ok
 }
 

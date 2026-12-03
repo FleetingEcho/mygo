@@ -48,6 +48,7 @@ type editor struct {
 	document           *TextBuffer
 	published          TextSnapshot
 	bufferDirty        bool
+	bufferEdits        []TextEdit
 	nativeBufferBefore TextSnapshot
 	queue              []editEvent
 	multiline          bool
@@ -128,10 +129,24 @@ func (ed *editor) edit(a, z int, s string) {
 	// An edit ends the drag of a press: a pointer still down would take the
 	// caret back to it, and the next key would land there or replace what it selects.
 	ed.dragging = false
+	if ed.document != nil && ed.document.tracksChanges() {
+		ed.bufferEdits = append(ed.bufferEdits, TextEdit{
+			Start: a, End: z, ByteStart: ed.buf.byteOf(a), ByteEnd: ed.buf.byteOf(z), Replacement: s,
+		})
+	}
 	first, old, after := ed.buf.replace(a, z, s)
 	if ed.area != nil {
 		ed.area.edited(&ed.buf, first, old, after)
 	}
+}
+
+func (ed *editor) takeBufferEdits() []TextEdit {
+	if len(ed.bufferEdits) == 0 {
+		return nil
+	}
+	edits := ed.bufferEdits
+	ed.bufferEdits = ed.bufferEdits[:0]
+	return edits
 }
 
 // editorOptions are the options of a text input that its fluent methods

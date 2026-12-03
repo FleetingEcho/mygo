@@ -5,12 +5,13 @@
 Package `ui/richtext` edits attributed text, as NSTextView does on macOS
 and SwiftUI's `TextEditor` bound to an `AttributedString`. It supports:
 
-- **Formats:** bold, italic, underline, strikethrough, inline code, fonts,
-  sizes and colors.
+- **Formats:** bold, italic, underline, strikethrough, inline code,
+  superscript, subscript, highlights, fonts, sizes and colors.
 - **Links:** opened by a click, and set from the app or with ⌘K.
 - **Paragraphs:** headings, bulleted, numbered and task lists,
-  quotations, blocks of code and alignment.
-- **Attachments:** images inside lines.
+  quotations and GitHub alert callouts, blocks of code with language labels,
+  horizontal rules, alignment and justification.
+- **Attachments:** images inside lines, or alone in an image block paragraph.
 - **Editing:** the shortcuts and the Format menu of word processors, and
   undo that brings formats back with the text.
 - **Exchange:** copy and paste in rich formats, input methods that compose
@@ -48,6 +49,14 @@ from any goroutine while others are made.
 the level of a list item. `Quote: true` with zero depth still means one
 quotation. The depth follows paragraph splits and joins and survives undo,
 JSON, HTML and Markdown, including lists inside nested quotations.
+`Callout` names a GitHub alert kind (`NOTE`, `TIP`, `IMPORTANT`, `WARNING` or
+`CAUTION`), painted as a rounded card and exchanged as `> [!NOTE]`, or
+`<blockquote data-callout="NOTE">` in HTML. `CodeLanguage` keeps a fenced
+code block's first info word, shown as its label and used by syntax
+colorizers. `Justify` justifies wrapped lines, while `Align` sets the last
+line. `Rule` is an empty horizontal-rule paragraph, never literal `---` text.
+`Script` on a run scales it to 0.75 em and shifts its baseline for
+superscript or subscript.
 
 ```go
 note := richtext.TextOf(
@@ -77,7 +86,10 @@ To change one:
 Attributes left zero take the editor's style: its font, size and color.
 `Code`, `Link` and `Tag` (the app's own mark over a run, such as a mention
 or a comment) hold only what they hold: text typed at their edges does not
-join them.
+join them. `Background` paints a highlight; `ToggleHighlight` uses a
+canonical yellow, and custom background colors survive as styled `<mark>`.
+`Formatting.Highlight`, `Superscript` and `Subscript` report on, off or mixed
+for toolbar controls.
 
 A paragraph's style and the attributes of its newline belong to the
 paragraph, as in word processors: an empty paragraph remembers what typing
@@ -167,9 +179,12 @@ first paragraph. These methods change the document:
 | Method | What it does |
 |---|---|
 | `ToggleBold`, `ToggleItalic`, `ToggleUnderline`, `ToggleStrikethrough`, `ToggleCode` | turns a format on, or off when all of the selection has it |
+| `ToggleHighlight`, `ToggleSuperscript`, `ToggleSubscript` | highlights, raises or lowers the selection |
+| `SetCallout(kind)`, `SetCodeLanguage(language)` | makes an alert quotation or a labeled code block |
+| `InsertRule` | inserts a horizontal rule and following paragraph as one undo step |
 | `Format(fn)` | changes any attribute, as a font, a size or a color |
 | `SetLink(url)` | links the selection, the link at the caret, or inserts the URL; `""` takes the link away |
-| `SetHeading(level)`, `ToggleList(kind)`, `ToggleQuote`, `ToggleCodeBlock`, `Indent(levels)`, `SetAlign(a)` | change the paragraphs selected |
+| `SetHeading(level)`, `ToggleList(kind)`, `ToggleQuote`, `ToggleCodeBlock`, `Indent(levels)`, `SetAlign(a)`, `SetJustify(on)` | change the paragraphs selected |
 | `FormatParagraphs(fn)` | changes any paragraph style |
 | `ToggleChecked(i)` | checks the task holding rune `i` |
 | `InsertText`, `Insert`, `InsertAttachment` | replace the selection |
@@ -259,10 +274,11 @@ Paragraphs behave as in Notes and Google Docs:
 The Markdown shortcuts format what is typed: at the start of a paragraph,
 `# ` to `###### ` make headings, `- `, `* ` and `+ ` bulleted lists, `1. `
 numbered ones, `[ ] ` and `[x] ` tasks, `> ` a quotation, and ```` ``` ````
-then Enter a block of code. Around words, `**bold**`, `*italic*`,
-`_italic_`, `` `code` `` and `~~strikethrough~~` format what they hold as the
-closing mark is typed; an underscore inside a word, as in `snake_case`,
-stays one. Undo takes a shortcut back to what was typed.
+then Enter a block of code. `---` becomes a horizontal rule. Around words,
+`**bold**`, `*italic*`, `_italic_`, `` `code` ``, `~~strikethrough~~` and
+`==highlight==` format what they hold as the closing mark is typed; an
+underscore inside a word, as in `snake_case`, stays one. Undo takes a
+shortcut back to what was typed. Backspace at an empty rule leaves it.
 
 The [Format menu's roles](../menus.md#roles) (`RoleFormatMenu`, or
 `RoleBold`, `RoleAlignCenter`, …) format the editor with the keyboard
@@ -272,8 +288,10 @@ focus. Paste and Match Style pastes plain text in the typing attributes.
 
 `EditorOptions.Theme` sets how the text looks: the colors of text, muted
 text, links, the caret and the selection; the font, size and colors of
-code, within text and in blocks, and the corners and room of blocks of
-code; each level of heading's size, weight, color, line height and room
+code, within text and in blocks, and the corners, language labels and room
+of code cards; the background, text color, corners and room of alert
+callouts; the color and thickness of horizontal rules; each level of
+heading's size, weight, color, line height and room
 above and below; the first-line indent of body paragraphs and the room
 between them; the indentation of lists, the colors of their markers and
 check boxes; the bar and text of quotations; a table's grid, header,
@@ -393,6 +411,29 @@ frame: one that moves it from where it was read, as the user types, the
 editor scrolls or its width changes, builds another, so the popup follows
 the caret. `ok` is false until an editor showed the document, and while the
 caret is scrolled out of view, where the popup hides.
+
+## The selection on screen
+
+`Document.SelectionRects` returns the visible rectangles of a non-empty
+selection, in the same coordinates as `CaretRect`. It is the geometry of a
+bubble menu above a selection: wrapped lines, bidirectional gaps, table cells
+and selected newlines each have their rectangles, forward and backward
+selections are the same, and composition offsets are included. A caret, a
+document no editor has shown yet, or a selection scrolled out of view returns
+no rectangles and false.
+
+`Document.RangeRects(start, end)` gives the same geometry for any range
+without changing the selection, for an image/node inspector or other custom
+overlay. As with the paragraph boxes and caret, moving that geometry asks for
+another build so the popup follows. Read it immediately after building the
+intended editor on the main thread:
+
+```go
+rects, ok := app.doc.SelectionRects()
+if ok {
+	app.bubbleAbove(rects[0])
+}
+```
 
 ## Scrolling
 
@@ -533,11 +574,12 @@ views and apps copy), then plain text. A [Markdown view](markdown.md)'s
 selection pastes with its formatting.
 
 - HTML, as browsers, mail, Word and Google Docs copy it, keeps its
-  headings, lists, task lists, quotations, blocks of code, alignment,
-  bold, italic, underline, strikethrough, code and links.
+  headings, lists, task lists, quotations and callouts, blocks of code and
+  their language, alignment and justification, bold, italic, underline,
+  strikethrough, scripts, highlight backgrounds, code and links.
 - RTF, as TextEdit, Pages and WordPad copy it without HTML, keeps its
-  paragraphs, alignment, lists, bold, italic, underline, strikethrough and
-  links. Fonts, sizes and colors are left out, as
+  paragraphs, alignment and justification, lists, bold, italic, underline,
+  strikethrough, superscript, subscript and links. Fonts, sizes and colors are left out, as
 Notes leaves them, so that what is pasted takes the editor's. Paste and
 Match Style (⇧⌥⌘V) pastes plain text in the typing attributes.
 
@@ -575,19 +617,23 @@ in `ui/richtext`).
 
 `Text.Markdown` writes CommonMark with GitHub's extensions:
 
-- headings, lists, task lists, quotations and fenced blocks of code;
+- headings, lists, task lists, quotations, GitHub alert callouts, horizontal
+  rules and fenced blocks of code with their language;
 - `**bold**`, `*italic*`, `~~strikethrough~~`, `` `code` ``, links and
   images;
-- underlines as `<u>`, and as `<strong>`, `<em>` and `<del>` the marks
-  that Markdown's delimiters cannot open or close where they are, as bold
-  "foo." right before "bar".
+- underlines as `<u>`, highlights as `<mark>`, scripts as `<sup>` and
+  `<sub>`, with custom highlight colors in the mark's style; and as
+  `<strong>`, `<em>` and `<del>` the marks that Markdown's delimiters
+  cannot open or close where they are, as bold "foo." right before "bar".
 - tables, as GFM's: the header, the delimiter row with the first row's
   alignments, then the rows, each with as many cells as the widest, the
   pipes in cells escaped and their line breaks as `<br>`, outside code
   spans and marks. Rows with no header go under an empty one, as Markdown
   has no table without.
 
-Alignment, fonts and colors have no Markdown and are left out.
+Paragraph alignment and justification, fonts and foreground colors have no
+Markdown and are left out; alert kinds, fence languages and highlight
+backgrounds are preserved as described above.
 
 `ParseMarkdown` reads it back, and what a model or another app wrote:
 CommonMark with GitHub's extensions and footnotes, with the parser of
@@ -598,3 +644,32 @@ text reads as it's written, not bold, as it was when the rows were
 paragraphs, for it shows bold by the theme. Math stays as written, as the
 editor does not show it. What `Markdown` writes reads back the same, but
 for the empty header of rows that had none.
+
+## Incremental Markdown source
+
+`MarkdownSource` binds a rich `Document` to a raw `ui.TextBuffer` without
+reparsing or re-exporting the whole document on each edit:
+
+```go
+source, err := richtext.NewMarkdownSource(doc, rawBuffer)
+if err != nil {
+    // The initial raw and rich structures differ.
+}
+// After applying raw and rich control input on the UI thread:
+changes, err := source.Sync()
+_, _ = changes, err
+```
+
+A nil raw buffer starts from `doc.Markdown()`; supply an existing raw buffer
+to retain its exact spelling and any original reference definitions. Initial
+alignment is a whole-document operation. Later raw input replaces only
+affected rich chunks; rich edits re-encode only affected source chunks and
+leave noncanonical raw text alone when canonical Markdown is unchanged.
+Rich-origin updates retain JSON-only attributes and attachment runtime data.
+
+`MarkdownSync` reports which models changed. Snapshot restores, history gaps,
+and simultaneous independent edits trigger described full fallbacks (raw wins
+conflicts). Definition/reference changes can require a global resync. Use one
+long-lived source per document/buffer pair on the UI thread, update models
+through existing UI-thread mechanisms, and persist rich-text JSON for lossless
+storage rather than treating Markdown as an exact serialization.

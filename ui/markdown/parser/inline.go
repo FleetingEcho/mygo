@@ -1038,7 +1038,7 @@ func (ip *inlineParser) parseCloseBracket() {
 			key := normalizeLabel(label[1 : len(label)-1])
 			if key != "" {
 				ip.noteLabel(key)
-				if r, ok := ip.d.refs[key]; ok {
+				if r, ok := ip.d.reference(key); ok {
 					dest, title, matched = r.dest, r.title, true
 				}
 			}
@@ -1075,7 +1075,7 @@ func (ip *inlineParser) parseCloseBracket() {
 		ip.d.steps += start - 1 - op.index
 		key := normalizeLabel(s[op.index+1 : start-1])
 		ip.noteLabel("^" + key)
-		if _, ok := ip.d.notes[key]; ok {
+		if ip.d.hasFootnote(key) {
 			ip.pos = start
 			f := ip.newNode(FootnoteRef, s[op.index+1:start-1], ip.nodes[op.node].start, start)
 			ip.processEmphasis(op.index, false)

@@ -307,7 +307,10 @@ func TestRPM(t *testing.T) {
 	if !slices.Equal(depends, wantDepends) {
 		t.Errorf("Requires %q, want %q", depends, wantDepends)
 	}
-	if out := rpmQuery(t, rpm, written, "-K"); !strings.Contains(strings.ToLower(out), "digests ok") {
+	// The writer does not sign RPMs. Verify header/payload digests alone;
+	// newer RPM readers otherwise report missing OpenPGP signatures as
+	// "digests SIGNATURES NOT OK" even when both digests are OK.
+	if out := rpmQuery(t, rpm, written, "-K", "--nosignature"); !strings.Contains(strings.ToLower(out), "digests ok") {
 		t.Errorf("RPM digests: %s", out)
 	}
 

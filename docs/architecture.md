@@ -146,6 +146,7 @@ framework safely. Read it before changing anything under `internal/`.
 ├── ui/                 native UI: views, layout, widgets, text editing, Tester;
 │                       ui/chart: charts without a look, on ui's public API;
 │                       ui/editor: the code editor and the diff viewer;
+│                       ui/mdeditor: Markdown editing presets and agent review;
 │                       ui/shader: shaders in Go's syntax, on every renderer;
 │                       ui/video: video with the system's media framework
 ├── i18n/               languages: matching, CLDR plural rules and parent locales,
@@ -4783,7 +4784,10 @@ either.
   tokenizers highlight its code. The parser, `ui/markdown/parser`,
   imports nothing of ui, so that `ui/richtext` reads Markdown without the
   view; the view reaches it through its exported methods only
-  (`Source`, `Footnote`, `Block.Revision` and `Healed`). It follows cmark-gfm's two
+  (`Source`, `Footnote`, `Block.Revision` and `Healed`). Source lives in
+  persistent `internal/rope` chunks: edits replace byte ranges without
+  concatenating the document, while `Source`/`String` materialize a
+  compatibility string only on request. The parser follows cmark-gfm's two
   phases over flat blocks and inlines with byte offsets: a block parser
   with a stack of open blocks, line by line, closing those a line does not
   match before adding a block, so that blocks go in document order; and
@@ -4804,7 +4808,14 @@ either.
   inlines of blocks parsed again are reused when their text is the same. An
   edit parses from the top-level block before it until a top-level block
   starts with nothing open (`quiet`) where one did, and splices the old ones
-  after, shifted.
+  after, shifted. `LazyDocument` instead partitions quiet top-level source
+  regions into a deterministic implicit treap: edits include the preceding
+  region and enough following regions to resynchronize at a shifted quiet
+  start, then restore those quiet boundaries. Retained chunks have no
+  absolute positions renumbered; a `SourceChunk.Start` ascends its parents.
+  `Chunks` exposes the lazy local ASTs, while `Block` and `Source` explicitly
+  materialize whole compatibility views. Reference-definition changes alone
+  invalidate dependent inlines across chunks.
   Streaming completes the tail's inlines from the openers the parser left
   (`heal.go`) and holds back lines that may still change. The view keeps
   the document in its root's local state and the spans of each paragraph
@@ -4868,6 +4879,12 @@ either.
     NSTextView does (the character before the caret, the one after at a
     paragraph's start, links, code and tags only inside), measured by a
     Swift probe of NSTextView.
+    Character `Script` adds superscript and subscript; `Background` carries
+    canonical and custom highlights. Paragraph `Justify` justifies wrapped
+    lines, `Rule` represents a horizontal rule, `Callout` a GitHub alert,
+    and `CodeLanguage` a fenced block's language. All are comparable fields
+    on the persistent values, so layout caches, undo and JSON use the same
+    mechanisms as the other attributes; HTML and Markdown round-trip them.
   - *The editor* (`view.go`, `edit.go`, `input.go`, `ime.go`, `paint.go`).
     It lays out a paragraph at a time with `ShapeRichTextWith`, keeping
     each layout for the runs, style and composition it was made of, and
@@ -4883,6 +4900,11 @@ either.
     in view as they are read, as painting does, and the paint that finds
     the paragraphs or the caret elsewhere than read asks for a frame
     (`Services.Invalidate`), as `ListState.Visible` builds another.
+    `Document.SelectionRects` uses the same visible-paragraph geometry as
+    selection painting, including table cells, bidi gaps, newlines and
+    composition, for bubble menus; `RangeRects` exposes it for an arbitrary
+    range without moving the caret, as image inspectors need. Both invalidate
+    their readers on moves.
   - *Formats out of the process.* The clipboard carries the editor's JSON,
     HTML (`golang.org/x/net/html` reads what is pasted) and plain text;
     browsers carry each text format through the clipboard events. The
@@ -4890,6 +4912,34 @@ either.
     `AXAttributedStringForRange` on macOS, ATK's run attributes on Linux,
     and UI Automation's Text pattern on Windows (`uia_text.go`), whose
     ranges are COM objects of their own.
+  - *Incremental Markdown source* (`markdown_source.go`). An opt-in
+    `MarkdownSource` pairs a `ui.TextBuffer`'s exact edits with a `LazyDocument`.
+    Quiet chunks carry generic measures and rich fragments; their tree parents
+    map both raw bytes and rich runes without reindexing tails. Raw imports
+    splice whole paragraphs, while rich edits re-encode only affected chunks
+    and leave noncanonical raw bytes alone when canonical Markdown is equal.
+    Full or explicit global fallbacks cover restores, history gaps, conflicts
+    and definition/reference changes.
+- **Markdown editor** (`ui/mdeditor`). An opt-in shell around richtext:
+  `Document` wraps its document, while `Editor` adds Simple, Notion and
+  Agent presets rather than another text model. A native toolbar, popovers,
+  slash list, bubble, visible block handles and heading rail build on `ui`;
+  code coloring uses `ui/editor`'s tokenizers only for paragraphs laid out.
+  Structural block changes form one edit and preserve stable IDs. `Binding`
+  composes a `TextAreaBufferBase` with the visual `Editor` in app-chosen
+  layouts, using `MarkdownSource` to publish queued edits in both directions
+  without consuming `View.Changed` or overwriting noncanonical raw spelling.
+  Exact external buffer edits update raw selection/layout incrementally;
+  unknown replacements retain full snapshot refresh semantics. Agent
+  backends implement a small channel interface, run off the main thread and
+  receive immutable snapshots with structured paragraph IDs. Workers send
+  proposals and invalidate the weak `ui.Services`; the view drains them.
+  Pending changes never alter text. Review styles original spans and paints
+  inserted overlays; accepting locates IDs again, rejects conflicting
+  targets and applies one edit per change, or one for Accept All. The
+  optional `plugins/mdeditor-claude` adapter talks to Claude Messages using
+  the standard library, so no SDK or network dependency reaches the editor
+  or apps that do not import the plugin.
 - **Text selection** (`ui/textselection.go`). `Selectable` on a text
   selects that paragraph; on a container it gives its text descendants
   one selection. The window keeps endpoints as stable element IDs and

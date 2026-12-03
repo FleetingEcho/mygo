@@ -78,15 +78,10 @@ func (v *view) paintText(p *ui.Painter, r ui.Rect, w float32) {
 		}
 		pe := ps + v.para(i).n
 		if a != z && a <= pe && z >= ps && (focused || v.opts.ReadOnly) {
-			from, to := v.local(i, max(a, ps)), v.local(i, min(z, pe))
-			color := look.Selection
-			for _, s := range pv.layout.SelectionRects(ui.TextInputRange{Start: pv.units[from], End: pv.units[to]}) {
-				p.Fill(ui.Rect{X: x + s.X, Y: y + s.Y, W: s.W, H: s.H}, color, 0)
-			}
-			if z > pe && i < len(v.paras)-1 {
-				// The newline selected, as a space after the line.
-				c := pv.layout.CaretAt(ui.TextCaretPosition{Index: pv.units[len(pv.units)-1], Affinity: ui.TextUpstream})
-				p.Fill(ui.Rect{X: x + c.X, Y: y + c.Y, W: look.size * 0.35, H: c.H}, color, 0)
+			rects := v.selectionRectsIn(i, ps, a, z, ox, oy, v.selectionPaint[:0])
+			v.selectionPaint = rects
+			for _, r := range rects {
+				p.Fill(r, look.Selection, 0)
 			}
 		}
 		pv.layout.Draw(p, x, y, look.Text)
@@ -111,10 +106,34 @@ func (v *view) paintText(p *ui.Painter, r ui.Rect, w float32) {
 }
 
 // paintBlock paints what a paragraph of style st shows behind its text:
-// the background of a block of code, the bar of a quotation.
+// a rule, the background of a block of code, or the bar of a quotation.
 func (v *view) paintBlock(p *ui.Painter, i int, st ParagraphStyle, x, top, height, width float32) {
 	look := &v.look
 	indent := float32(st.Indent) * look.indent
+	if st.Rule {
+		w := max(look.RuleWidth, 1/p.Scale())
+		p.Fill(ui.Rect{X: x + indent, Y: top + (height-w)/2, W: width - indent, H: w}, look.RuleColor, w/2)
+	}
+	if st.Callout != "" {
+		// One rounded card for the alert's paragraphs at one quote/indent
+		// level, with application Space outside its first edge.
+		radius := look.size * look.CalloutRadius
+		first := i == 0 || !sameCallout(v.para(i-1).style, st)
+		last := i+1 >= len(v.paras) || !sameCallout(st, v.para(i+1).style)
+		if first && v.opts.Space != nil {
+			room := max(0, v.opts.Space(i))
+			top, height = top+room, height-room
+		}
+		box := ui.Rect{X: x + indent, Y: top, W: width - indent, H: height}
+		fill := box
+		if !first {
+			fill.Y, fill.H = fill.Y-2*radius, fill.H+2*radius
+		}
+		if !last {
+			fill.H += 2 * radius
+		}
+		p.Clip(box, 0, func() { p.Fill(fill, look.CalloutBackground, radius) })
+	}
 	if st.CodeBlock {
 		// One block for the paragraphs of code next to each other, rounded
 		// at its ends.
@@ -136,6 +155,13 @@ func (v *view) paintBlock(p *ui.Painter, i int, st ParagraphStyle, x, top, heigh
 			fill.H += 2 * radius
 		}
 		p.Clip(box, 0, func() { p.Fill(fill, look.CodeBlockBackground, radius) })
+		if first && st.CodeLanguage != "" && !v.opts.HideCodeLanguageLabel {
+			font := ui.Font{Family: look.CodeFont, Size: look.size * 0.75}
+			label := ui.ShapeText(st.CodeLanguage, font, 0)
+			w, _ := label.Size()
+			x := box.X + box.W - w - look.size*look.CodeBlockPadding[0]
+			p.TextLayout(label, max(x, box.X+4), box.Y+look.size*0.25, look.Muted)
+		}
 	}
 	if st.Quote {
 		if i == 0 || !v.para(i-1).style.Quote {

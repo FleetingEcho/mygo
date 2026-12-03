@@ -36,7 +36,7 @@ func (w *widgetTextInput) publish() {
 			if !ed.bufferDirty {
 				ed.nativeBufferBefore = ed.published
 			}
-			snapshot, ok := ed.document.compareRestore(ed.published, ed.buf.root)
+			snapshot, ok := ed.document.compareRestore(ed.published, ed.buf.root, ed.takeBufferEdits())
 			if !ok {
 				ed.loadBuffer(snapshot)
 			} else {

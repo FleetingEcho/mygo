@@ -5,6 +5,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/internal/rope"
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
@@ -23,10 +24,16 @@ func ParseMarkdown(s string) Text {
 	if !utf8.ValidString(s) {
 		s = strings.ToValidUTF8(s, "\uFFFD")
 	}
-	d := parser.New(parser.GFM | parser.ExtFootnotes)
+	d := parser.New(parser.GFM | parser.ExtFootnotes | parser.ExtAlerts)
 	d.Set(s)
+	return parseMarkdownDocument(d)
+}
+
+// parseMarkdownDocument projects an already parsed chunk, retaining the
+// parser's shared cross-chunk reference scope.
+func parseMarkdownDocument(d *parser.Document) Text {
 	m := mdReader{d: d}
-	m.b.buf.Grow(len(s))
+	m.b.buf.Grow(d.SourceLen())
 	m.blocks(0, ParagraphStyle{}, -1)
 	return m.b.text()
 }
@@ -37,8 +44,9 @@ type mdReader struct {
 	d *parser.Document
 	b textBuilder
 	// html counts the inline HTML tags open, by the attribute they turn
-	// on: <u>, <s>, <b> and <i> and their synonyms.
-	html [4]int
+	// on: <u>, <s>, <b>, <i>, <sup> and <sub> and their synonyms.
+	html  [6]int
+	marks []ui.Color // the background colors of open <mark> tags
 }
 
 // textBuilder builds the paragraphs of a Text in one byte buffer and
@@ -118,6 +126,7 @@ func (b *textBuilder) addLine(s string, a Attributes) {
 	if s == "" {
 		return
 	}
+	b.style.Rule = false
 	b.buf.WriteString(s)
 	b.last = a
 	if a.Attachment == nil {
@@ -192,8 +201,11 @@ func (m *mdReader) block(i int, st ParagraphStyle, depth int) {
 		// A heading is no item, as SetHeading and ParseHTML make it.
 		st.Heading, st.List, st.Checked = b.Level, NoList, false
 		m.inlinePara(st, m.d.Inlines(i))
+	case parser.ThematicBreak:
+		st.Rule, st.Heading, st.List, st.Checked, st.CodeBlock = true, 0, NoList, false, false
+		m.b.start(st)
 	case parser.CodeBlock:
-		st.CodeBlock, st.Heading = true, 0
+		st.CodeBlock, st.CodeLanguage, st.Heading = true, b.Language(), 0
 		n := m.d.LineCount(i)
 		for k := range n {
 			line, _ := m.d.Line(i, k)
@@ -221,7 +233,19 @@ func (m *mdReader) block(i int, st ParagraphStyle, depth int) {
 			st.QuoteDepth = st.quoteDepth() + 1
 		}
 		st.Quote = true
-		m.blocks(i, st, depth)
+		if b.Alert != parser.NoAlert {
+			st.Callout = strings.ToUpper(b.Alert.String())
+		}
+		first := true
+		for k := range m.d.Children(i) {
+			child := m.d.Block(k)
+			if first && b.Alert != parser.NoAlert && child.Kind == parser.Paragraph && m.d.LineCount(k) == 0 {
+				first = false
+				continue // the consumed [!KIND] marker's empty paragraph
+			}
+			first = false
+			m.block(k, st, depth)
+		}
 	case parser.List:
 		kind := Bullets
 		if b.Ordered {
@@ -257,7 +281,7 @@ func (m *mdReader) block(i int, st ParagraphStyle, depth int) {
 					m.b.add(string(CellSeparator), Attributes{})
 				}
 				k++
-				m.html = [4]int{}
+				m.html, m.marks = [6]int{}, nil
 				in := m.d.Inlines(c)
 				m.inlines(in, 0, len(in), Attributes{}, cell)
 			}
@@ -335,7 +359,7 @@ func (m *mdReader) bareTask(i int) (checked, ok bool) {
 // own.
 func (m *mdReader) inlinePara(st ParagraphStyle, in []parser.Inline) {
 	m.b.start(st)
-	m.html = [4]int{}
+	m.html, m.marks = [6]int{}, nil
 	m.inlines(in, 0, len(in), Attributes{}, func(s string, a Attributes) {
 		for {
 			line, rest, br := strings.Cut(s, "\n")
@@ -366,6 +390,15 @@ func (m *mdReader) inlines(in []parser.Inline, from, to int, a Attributes, emit 
 		}
 		if m.html[3] > 0 {
 			a.Italic = true
+		}
+		if m.html[4] > 0 {
+			a.Script = ScriptSuper
+		}
+		if m.html[5] > 0 {
+			a.Script = ScriptSub
+		}
+		if len(m.marks) > 0 {
+			a.Background = m.marks[len(m.marks)-1]
 		}
 		emit(s, a)
 	}
@@ -407,8 +440,8 @@ func (m *mdReader) inlines(in []parser.Inline, from, to int, a Attributes, emit 
 }
 
 // tag applies an inline HTML tag: the opening and closing tags of
-// underlines, strikethrough, bold and italic, and line breaks. Other
-// tags are left out, as a browser shows none.
+// underlines, strikethrough, bold, italic, scripts and highlights, and
+// line breaks. Other tags are left out, as a browser shows none.
 func (m *mdReader) tag(s string, a Attributes, emit func(string, Attributes)) {
 	s = strings.ToLower(strings.TrimSpace(s))
 	if !strings.HasPrefix(s, "<") || !strings.HasSuffix(s, ">") {
@@ -418,7 +451,30 @@ func (m *mdReader) tag(s string, a Attributes, emit func(string, Attributes)) {
 	closing := strings.HasPrefix(s, "/")
 	s = strings.TrimPrefix(s, "/")
 	s = strings.TrimSuffix(s, "/")
-	name, _, _ := strings.Cut(strings.TrimSpace(s), " ")
+	name, rest, _ := strings.Cut(strings.TrimSpace(s), " ")
+	if name == "mark" {
+		if closing {
+			if len(m.marks) > 0 {
+				m.marks = m.marks[:len(m.marks)-1]
+			}
+		} else {
+			color := highlightColor
+			for _, key := range []string{"background-color:", "background:"} {
+				if at := strings.Index(rest, key); at >= 0 {
+					value := strings.TrimLeft(rest[at+len(key):], " \t\"")
+					if end := strings.IndexAny(value, ";\"' "); end >= 0 {
+						value = value[:end]
+					}
+					if parsed, ok := parseCSSColor(value); ok {
+						color = parsed
+					}
+					break
+				}
+			}
+			m.marks = append(m.marks, color)
+		}
+		return
+	}
 	which := -1
 	switch name {
 	case "br":
@@ -432,6 +488,10 @@ func (m *mdReader) tag(s string, a Attributes, emit func(string, Attributes)) {
 		which = 2
 	case "i", "em":
 		which = 3
+	case "sup":
+		which = 4
+	case "sub":
+		which = 5
 	}
 	if which < 0 {
 		return

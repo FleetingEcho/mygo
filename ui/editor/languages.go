@@ -141,7 +141,14 @@ func LanguageNamed(name string) *Language {
 		return nil
 	}
 	name = languageAlias(name)
-	for _, l := range Languages() {
+	languages := Languages()
+	switch name {
+	case "jsx":
+		return jsxLanguage
+	case "tsx":
+		return tsxLanguage
+	}
+	for _, l := range languages {
 		if strings.ToLower(l.Name) == name {
 			return l
 		}
@@ -217,6 +224,8 @@ func Languages() []*Language {
 var (
 	languagesOnce sync.Once
 	languageList  []*Language
+	jsxLanguage   *Language
+	tsxLanguage   *Language
 )
 
 func cAutoClose(quotes ...string) []BracketPair {
@@ -270,6 +279,7 @@ func makeLanguages() {
 		Tokenizer: &lexer{lineComments: []string{"//"}, blockComments: [][2]string{{"/*", "*/"}}, strings: jsStrings,
 			words: words(tsWords...), identChars: "$", calls: true, capitalTypes: true, regexps: true, decorator: '@', operators: cOperators},
 	}
+	jsxLanguage, tsxLanguage = withJSX(javascript), withJSX(typescript)
 	json := &Language{
 		Name: "JSON", Extensions: []string{".json", ".jsonc", ".json5", ".webmanifest"}, Filenames: []string{".babelrc", ".eslintrc", "tsconfig.json"},
 		LineComment: "//", BlockComment: [2]string{"/*", "*/"}, Brackets: cBrackets, AutoClose: cAutoClose("\""), TabSize: 2,

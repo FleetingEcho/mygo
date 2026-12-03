@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/egoist/mygo/internal/scene"
@@ -133,6 +134,36 @@ func (c Color) Over(base Color) Color {
 	o := c.Mix(base, 1-a)
 	o.A = base.A
 	return o
+}
+
+// LegibleText returns fg if it has at least a 4.5:1 contrast ratio on the
+// opaque background c, or an opaque black or white foreground if needed.
+func (c Color) LegibleText(fg Color) Color {
+	if contrastRatio(fg.Over(c), c) >= 4.5 {
+		return fg
+	}
+	black := RGB(0, 0, 0)
+	if contrastRatio(black, c) >= 4.5 {
+		return black
+	}
+	return RGB(255, 255, 255)
+}
+
+// contrastRatio returns WCAG's contrast ratio of two opaque colors.
+func contrastRatio(a, b Color) float64 {
+	l1, l2 := relativeLuminance(a), relativeLuminance(b)
+	return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+}
+
+func relativeLuminance(c Color) float64 {
+	ch := func(v uint8) float64 {
+		s := float64(v) / 255
+		if s <= 0.04045 {
+			return s / 12.92
+		}
+		return math.Pow((s+0.055)/1.055, 2.4)
+	}
+	return 0.2126*ch(c.R) + 0.7152*ch(c.G) + 0.0722*ch(c.B)
 }
 
 func (c Color) scene() scene.Color { return scene.Color{R: c.R, G: c.G, B: c.B, A: c.A} }

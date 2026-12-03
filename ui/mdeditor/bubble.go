@@ -1,0 +1,77 @@
+package mdeditor
+
+import (
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/richtext"
+)
+
+// BubbleMenu builds the floating format controls for the current selection as
+// a standalone row. Editor places this row with SelectionRects.
+func BubbleMenu(c *ui.Context, doc *Document) ui.Element {
+	if doc == nil {
+		panic("mdeditor: BubbleMenu requires a non-nil Document")
+	}
+	box := ui.Box(c)
+	state := ui.Local(box, "mdeditor-bubble", func() editorState { return editorState{} })
+	box.Children(func() { bubbleButtons(c, doc, state) })
+	return box
+}
+
+func bubbleButtons(c *ui.Context, doc *Document, state *editorState) {
+	t := c.Theme()
+	formatting := doc.Formatting()
+	button := func(label, name string, on bool, run func()) ui.Element {
+		b := ui.Button(c, label).KeepFocus().Label(name).Padding(3, 6).Role(ui.RoleToggleButton).Checked(on)
+		if on {
+			b = b.Background(t.Accent.Alpha(0.18))
+		}
+		if b.Clicked() {
+			run()
+		}
+		return b
+	}
+	ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {
+		ui.PopoverMenuButton(c, "T⌄", func(m *ui.Menu) {
+			for _, item := range DefaultSlashItems()[:9] {
+				item := item
+				if m.Item(item.Title).Chosen() {
+					doc.FormatParagraphs(func(p *richtext.ParagraphStyle) { setSlashStyle(item, p) })
+				}
+			}
+		}).KeepFocus().Label("Turn into")
+		button("B", "Bold", formatting.Bold == richtext.FormatOn, doc.ToggleBold).Bold()
+		button("I", "Italic", formatting.Italic == richtext.FormatOn, doc.ToggleItalic).Italic()
+		button("S", "Strikethrough", formatting.Strikethrough == richtext.FormatOn, doc.ToggleStrikethrough).Strikethrough()
+		button("</>", "Code", formatting.Code == richtext.FormatOn, doc.ToggleCode)
+		button("▧", "Highlight", formatting.Highlight == richtext.FormatOn, doc.ToggleHighlight)
+		highlightColorMenu(c, doc, false)
+		ui.PopoverMenuButton(c, "A⌄", func(m *ui.Menu) {
+			colorsMenu(m, func(text bool, color ui.Color) { setSelectionColor(doc, text, color) })
+		}).KeepFocus().Label("Text and highlight color")
+		link := button("↗", "Link", formatting.Link != "", func() { openLink(doc, state) })
+		buildLinkPopover(c, doc, state, link, false)
+	})
+}
+
+func buildBubbleMenu(c *ui.Context, doc *Document, state *editorState, text ui.Element) {
+	if text.Pressed() || doc.Formatting().Paragraph.CodeBlock {
+		return
+	}
+	rects, ok := doc.SelectionRects()
+	if !ok || len(rects) == 0 {
+		return
+	}
+	top := rects[0]
+	for _, rect := range rects[1:] {
+		if rect.Y < top.Y || rect.Y == top.Y && rect.X < top.X {
+			top = rect
+		}
+	}
+	anchor := ui.Box(c).Absolute().Left(top.X).Top(top.Y-8).Size(top.W, 1).PassThrough()
+	ui.Overlay(c, func() {
+		panel := ui.Box(c).AttachTo(anchor, ui.AnchorTopLeft, ui.AnchorBottomLeft).KeepFocus().
+			Background(c.Theme().Surface).Border(1, c.Theme().Border).Radius(c.Theme().Radius).Padding(3).
+			Label("Selection formatting")
+		panel.Children(func() { bubbleButtons(c, doc, state) })
+	})
+}

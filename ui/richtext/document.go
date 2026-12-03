@@ -4,6 +4,8 @@ import (
 	"sync"
 	"time"
 	"weak"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // Document is what an Editor edits: a Text, its
@@ -20,12 +22,13 @@ import (
 // typed text gets and the next move of the caret forgets, as ⌘B does in
 // NSTextView.
 type Document struct {
-	mu      sync.Mutex
-	text    Text
-	anchor  int
-	caret   int
-	typing  *Attributes // nil: derived from the text at the caret
-	version uint64
+	mu                sync.Mutex
+	text              Text
+	anchor            int
+	caret             int
+	typing            *Attributes // nil: derived from the text at the caret
+	highlightOverride ui.Color
+	version           uint64
 	// selVersion counts changes of the selection made by the document's
 	// methods, which the editor then takes.
 	selVersion uint64
@@ -290,6 +293,35 @@ func (e *Edit) Replace(start, end int, text Text) {
 	e.d.apply(e.step, start, end-start, text.Len(), e.d.text.Replace(start, end, text))
 }
 
+// MoveParagraphs moves paragraphs [first, end) before the original paragraph
+// at before, or to the end when before is the paragraph count. It preserves
+// paragraph styles, IDs and runs. Invalid ranges and destinations within or
+// adjacent to the source do nothing.
+func (e *Edit) MoveParagraphs(first, end, before int) {
+	t := e.d.text
+	count := t.ParagraphCount()
+	if first < 0 || first >= end || end > count || before < 0 || before > count || (before >= first && before <= end) {
+		return
+	}
+	head, rest := t.splitParagraphs(first)
+	moving, tail := rest.splitParagraphs(end - first)
+	remaining := joinParagraphs(head, tail)
+	cut := t.paraStart(first)
+	if end == count {
+		cut-- // the last block takes its preceding newline
+	}
+	if before > end {
+		before -= end - first
+	}
+	insert := remaining.paraStart(before)
+	left, right := remaining.splitParagraphs(before)
+	moved := joinParagraphs(joinParagraphs(left, moving), right)
+	size := t.Len() - remaining.Len()
+	// Two changes let the view follow its scroll anchor through the move.
+	e.d.apply(e.step, cut, size, 0, remaining)
+	e.d.apply(e.step, insert, 0, size, moved)
+}
+
 // ReplaceString replaces the runes from start to end with s, which takes
 // attributes a.
 func (e *Edit) ReplaceString(start, end int, s string, a Attributes) {
@@ -360,6 +392,34 @@ func (d *Document) apply(step *undoStep, start, removed, inserted int, t Text) {
 		d.anchor, d.caret = z, a
 	}
 	d.typing = nil
+}
+
+// replaceImported applies an external, localized edit without adding a
+// second undo stream to the document. Layout consumers see an ordinary change
+// range and selections move with it; redo, which would bypass the external
+// source, is cleared.
+func (d *Document) replaceImported(start, end int, text Text) {
+	d.lock()
+	defer d.mu.Unlock()
+	n := d.text.Len()
+	start, end = max(0, min(start, end, n)), max(0, min(max(start, end), n))
+	// Imported chunks are complete external paragraphs, not caret edits.
+	// Split at the paragraph boundaries, preserving the untouched sequence
+	// and its formatting instead of merging runs across a rune selection.
+	first, last := d.text.paraAt(start), d.text.paraAt(end)
+	if start == d.text.paraStart(first)+seqAt(d.text.seq(), first).n {
+		first++
+	}
+	if end == d.text.paraStart(last)+seqAt(d.text.seq(), last).n {
+		last++
+	}
+	prefix, _ := d.text.splitParagraphs(first)
+	_, suffix := d.text.splitParagraphs(last)
+	combined := joinParagraphs(joinParagraphs(prefix, text), suffix)
+	d.apply(nil, start, end-start, combined.Len()-prefix.Len()-suffix.Len(), combined)
+	clear(d.redo)
+	d.redo = nil
+	d.coalesce = false
 }
 
 // mapPosition returns where p goes as the runes from start to

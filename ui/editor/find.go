@@ -81,6 +81,7 @@ func (f *finder) together() (total, current int) {
 // stepBoth is step through the matches of both sides of a split diff.
 func (f *finder) stepBoth(ed *editor, dir int) bool {
 	pf, pe := f.peer, f.peerEd
+	previousQuery := f.searched
 	f.search(ed)
 	pf.search(pe)
 	total, cur := f.together()
@@ -89,6 +90,29 @@ func (f *finder) stepBoth(ed *editor, dir int) bool {
 	}
 	pn := len(pf.matches)
 	i := ((cur+dir)%total + total) % total
+	if previousQuery != f.query && f.query != "" {
+		// A new query has no current match yet. Anchor to the caret, not
+		// the previous query's cached index, just as step does without peers.
+		p := ed.primary()
+		if dir > 0 {
+			if f.onPeer {
+				i = pf.nearest(pe.primary().end())
+				if i < pn && pf.matches[i].start == pe.primary().start() && pf.matches[i].end == pe.primary().end() {
+					i++
+				}
+			} else {
+				i = pn + f.nearest(p.end())
+				if j := i - pn; j >= 0 && j < len(f.matches) && f.matches[j].start == p.start() && f.matches[j].end == p.end() {
+					i++
+				}
+			}
+		} else if f.onPeer {
+			i = pf.nearest(pe.primary().start()) - 1
+		} else {
+			i = pn + f.nearest(p.start()) - 1
+		}
+	}
+	i = (i%total + total) % total
 	if i < pn {
 		f.onPeer, pf.current = true, i
 		m := pf.matches[i]
@@ -97,7 +121,7 @@ func (f *finder) stepBoth(ed *editor, dir int) bool {
 		return true
 	}
 	f.onPeer, f.current = false, i-pn
-	m := f.matches[f.current]
+	m := f.matches[i-pn]
 	ed.setSels([]sel{ed.newSel(m.start, m.end)}, revealCenter)
 	ed.askRevealNow(m.start)
 	return true

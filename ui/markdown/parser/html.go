@@ -202,7 +202,7 @@ func (d *Document) Lines(i int) string {
 		for range s.pad {
 			sb.WriteByte(' ')
 		}
-		sb.WriteString(d.src[s.start:s.end])
+		sb.WriteString(d.sourceSlice(int(s.start), int(s.end)))
 		sb.WriteByte('\n')
 	}
 	return sb.String()
@@ -215,7 +215,7 @@ func (d *Document) LineCount(i int) int { b := &d.blocks[i]; return int(b.segB -
 // and the offset in the source of its first byte.
 func (d *Document) Line(i, k int) (string, int) {
 	s := d.segs[int(d.blocks[i].segA)+k]
-	line := d.src[s.start:s.end]
+	line := d.sourceSlice(int(s.start), int(s.end))
 	if s.pad > 0 {
 		line = strings.Repeat(" ", int(s.pad)) + line
 	}

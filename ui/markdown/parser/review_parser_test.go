@@ -31,8 +31,8 @@ func checkInvariants(t *testing.T, d *Document, ctx string) {
 			t.Fatalf("%s: block %d segs [%d,%d) of %d", ctx, i, b.segA, b.segB, len(d.segs))
 		}
 		for _, s := range d.segsOf(b) {
-			if s.start > s.end || int(s.end) > len(d.src) {
-				t.Fatalf("%s: block %d seg %v src %d", ctx, i, s, len(d.src))
+			if s.start > s.end || int(s.end) > d.sourceLen() {
+				t.Fatalf("%s: block %d seg %v src %d", ctx, i, s, d.sourceLen())
 			}
 		}
 	}
@@ -649,7 +649,7 @@ func TestParserReviewEmptyItemEndsAtPartialEnd(t *testing.T) {
 	} {
 		for _, ext := range []Extensions{0, Default} {
 			d := New(ext)
-			d.src = tt.src
+			d.setSourceString(tt.src)
 			d.parse(0, tt.end, nil)
 			found := false
 			for i := 1; i < d.Len(); i++ {

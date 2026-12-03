@@ -285,7 +285,7 @@ func bufferInput(n *node) { n.st.editor.withShown(func() { applyBuffer(n) }) }
 func applyBuffer(n *node) {
 	ed, st, rt := n.st.editor, n.st, n.c.rt
 	if ed.bufferDirty && (n.disabled() || ed.readOnly) {
-		snapshot, _ := ed.document.compareRestore(ed.published, ed.nativeBufferBefore.root)
+		snapshot, _ := ed.document.compareRestore(ed.published, ed.nativeBufferBefore.root, nil)
 		ed.loadBuffer(snapshot)
 		ed.bufferDirty = false
 	}

@@ -1,0 +1,123 @@
+package mdeditor
+
+import (
+	"context"
+	"errors"
+
+	"github.com/egoist/mygo/ui/richtext"
+)
+
+func startImagePicker(state *editorState) bool {
+	return beginImagePicker(state, -1)
+}
+
+func startImageReplacement(state *editorState, at int) bool {
+	return beginImagePicker(state, at)
+}
+
+func beginImagePicker(state *editorState, replaceAt int) bool {
+	if state.imagePicker == nil || state.imageLoading {
+		return false
+	}
+	state.imageReplaceAt = replaceAt
+	state.imageReplaceOriginal = nil
+	state.imageLoading = true
+	state.imageGeneration++
+	generation := state.imageGeneration
+	ctx, cancel := context.WithCancel(context.Background())
+	state.imageCancel = cancel
+	if state.imageResults == nil {
+		state.imageResults = make(chan imageResult, 1)
+	}
+	results, picker, services := state.imageResults, state.imagePicker, state.services
+	go func() {
+		image, err := picker(ctx)
+		results <- imageResult{generation: generation, image: image, err: err}
+		services.Invalidate()
+	}()
+	return true
+}
+
+func drainImageResults(doc *Document, state *editorState) {
+	for {
+		select {
+		case result := <-state.imageResults:
+			if result.generation != state.imageGeneration {
+				continue
+			}
+			state.imageLoading = false
+			state.imageCancel = nil
+			if result.err != nil {
+				if !errors.Is(result.err, context.Canceled) && state.onError != nil {
+					state.onError(result.err)
+				}
+				continue
+			}
+			image := result.image
+			if image.Source == nil && image.URL == "" && image.Name == "" {
+				continue
+			}
+			attachment := &richtext.Attachment{
+				Name: image.Name, URL: image.URL, Image: image.Source,
+				Width: image.Width, Height: image.Height, Draw: image.Draw,
+			}
+			if state.imageReplaceAt >= 0 {
+				replaceAttachment(doc, state.imageReplaceAt, attachment, state.imageReplaceOriginal)
+			} else {
+				insertBlockImage(doc, attachment)
+			}
+		default:
+			return
+		}
+	}
+}
+
+func replaceAttachment(doc *Document, at int, attachment, expected *richtext.Attachment) {
+	old := doc.Text().AttributesAt(at).Attachment
+	if old == nil || expected != nil && old != expected {
+		return
+	}
+	cloned := *old
+	cloned.Image = attachment.Image
+	cloned.Name, cloned.URL = attachment.Name, attachment.URL
+	if attachment.Width > 0 {
+		cloned.Width = attachment.Width
+	}
+	if attachment.Height > 0 {
+		cloned.Height = attachment.Height
+	}
+	if Draw := attachment.Draw; Draw != nil {
+		cloned.Draw = Draw
+	}
+	attrs := doc.Text().AttributesAt(at)
+	attrs.Attachment = &cloned
+	doc.Edit(func(e *richtext.Edit) {
+		e.ReplaceString(at, at+1, string(richtext.ObjectReplacement), attrs)
+		e.Select(at, at)
+	})
+}
+
+// insertBlockImage inserts an attachment in its own aligned paragraph and
+// moves the caret to a following text paragraph, as a block image editor does.
+func insertBlockImage(doc *Document, image *richtext.Attachment) {
+	text := doc.Text()
+	anchor, caret := doc.Selection()
+	if anchor > caret {
+		anchor, caret = caret, anchor
+	}
+	paragraphStart, _ := text.ParagraphRange(anchor)
+	prefix := ""
+	if anchor > paragraphStart {
+		prefix = "\n"
+	}
+	attrs := richtext.Attributes{Attachment: image}
+	replacement := prefix + string(richtext.ObjectReplacement) + "\n"
+	imageAt := anchor + len([]rune(prefix))
+	doc.Edit(func(e *richtext.Edit) {
+		e.ReplaceString(anchor, caret, replacement, attrs)
+		e.FormatParagraphs(imageAt, imageAt, func(style *richtext.ParagraphStyle) {
+			*style = richtext.ParagraphStyle{}
+		})
+		e.Select(imageAt+2, imageAt+2)
+	})
+}
