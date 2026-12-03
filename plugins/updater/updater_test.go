@@ -32,8 +32,7 @@ type harness struct {
 func newHarness(t *testing.T, opts Options) *harness {
 	h := &harness{t: t, dir: t.TempDir(), presented: make(chan *session, 10)}
 	saved := []func(){
-		func(c func() bool) func() { return func() { canCheck = c } }(canCheck),
-		func(e func() bool) func() { return func() { canInstall = e } }(canInstall),
+		func(e func() bool) func() { return func() { enabled = e } }(enabled),
 		func(c func(context.Context) (*release, error)) func() { return func() { check = c } }(check),
 		func(r func(...string)) func() { return func() { relaunch = r } }(relaunch),
 		func(v func() string) func() { return func() { appVersion = v } }(appVersion),
@@ -46,8 +45,7 @@ func newHarness(t *testing.T, opts Options) *harness {
 			restore()
 		}
 	})
-	canCheck = func() bool { return true }
-	canInstall = func() bool { return true }
+	enabled = func() bool { return true }
 	h.result = func(context.Context) (*release, error) { return nil, nil }
 	check = func(ctx context.Context) (*release, error) {
 		h.checks.Add(1)
@@ -490,9 +488,7 @@ func TestCheckErrors(t *testing.T) {
 
 func TestUnavailable(t *testing.T) {
 	h := newHarness(t, Options{})
-	canCheck = func() bool { return false }
-	waitDone(t, h.begin(false))
-	h.noWindow()
+	enabled = func() bool { return false }
 	done := h.begin(true)
 	s := h.shown()
 	v := waitView(t, s, "Updates Unavailable")
@@ -500,48 +496,6 @@ func TestUnavailable(t *testing.T) {
 	waitDone(t, done)
 	if h.checks.Load() != 0 {
 		t.Error("checked for updates")
-	}
-}
-
-func TestChecksWhileInstallationIsUnavailable(t *testing.T) {
-	h := newHarness(t, Options{})
-	canInstall = func() bool { return false }
-	h.u.update(func(s *state) { s.AutomaticDownloads = true })
-	installs := 0
-	h.result = func(context.Context) (*release, error) {
-		return newRelease("2.0.0", func(context.Context, func(int64, int64)) error {
-			installs++
-			return errors.New("read-only file system")
-		}), nil
-	}
-
-	waitDone(t, h.begin(false))
-	h.noWindow()
-	if h.u.available != "2.0.0" || installs != 0 {
-		t.Fatalf("after the background check: available %q, install attempts %d", h.u.available, installs)
-	}
-
-	done := h.begin(true)
-	s := h.shown()
-	v := waitView(t, s, "A new version of")
-	s.Respond(v.Prompt, actionInstall, true)
-	v = waitView(t, s, "Update Error!")
-	if v.Detail != "read-only file system" {
-		t.Errorf("installation error detail = %q", v.Detail)
-	}
-	s.Respond(v.Prompt, actionOK, false)
-	waitDone(t, done)
-	if installs != 1 {
-		t.Errorf("manual install attempts = %d, want 1", installs)
-	}
-
-	done = h.begin(true)
-	s = h.shown()
-	v = waitView(t, s, "A new version of")
-	s.Respond(v.Prompt, actionLater, true)
-	waitDone(t, done)
-	if n := h.checks.Load(); n != 4 {
-		t.Errorf("checked %d times, want 4", n)
 	}
 }
 

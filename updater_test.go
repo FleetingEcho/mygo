@@ -138,35 +138,6 @@ var oldCode, newCode = func() ([]byte, []byte) {
 	return old, new
 }()
 
-func TestUpdaterChecksWithoutWritableInstallDirectory(t *testing.T) {
-	t.Setenv("MYGO_ENV", "production")
-	t.Setenv("APPIMAGE", "")
-	srv, key, _, requests := updateServer(t, "1.2.0", "v2", "")
-	feed, oldKey, exe := saveUpdateBuild()
-	defer restoreUpdateBuild(feed, oldKey, exe)
-
-	// A missing parent makes the install probe fail regardless of privileges.
-	parent := filepath.Join(t.TempDir(), "missing")
-	packageUpdateFeed, packageUpdateKey = srv.URL+"/update.json", key
-	startExe = filepath.Join(parent, "app", "main")
-	if runtime.GOOS == "darwin" {
-		startExe = filepath.Join(parent, "Test.app", "Contents", "MacOS", "main")
-	}
-	if Updater.Enabled() {
-		t.Fatal("installation is enabled without a writable parent")
-	}
-	up, err := Updater.Check(t.Context())
-	if err != nil || up == nil || up.Version != "1.2.0" {
-		t.Fatalf("Check = %+v, %v", up, err)
-	}
-	if err := up.Install(t.Context(), nil); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("Install = %v, want the missing directory error", err)
-	}
-	if n := requests("/app.tar.gz"); n != 0 {
-		t.Errorf("requested the archive %d times despite the failed staging setup", n)
-	}
-}
-
 func TestUpdater(t *testing.T) {
 	ctx := context.Background()
 	srv, key, m, _ := updateServer(t, "1.2.0", "v2", "")

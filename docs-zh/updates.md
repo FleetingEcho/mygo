@@ -129,7 +129,7 @@ mygo.Use(updater.Plugin)
 var UpdateProgress = mygo.NewEvent[float64]("update-progress")
 
 func checkForUpdates(ctx context.Context) {
-	if !mygo.Updater.CanCheck() {
+	if !mygo.Updater.Enabled() {
 		return
 	}
 	up, err := mygo.Updater.Check(ctx)
@@ -153,10 +153,9 @@ func checkForUpdates(ctx context.Context) {
 }
 ```
 
-- `Check` 返回较新的版本，包含 `Version`、`Notes` 和 `Date`；应用已是最新时返回 nil。安装目录只读时也可以检查。
+- `Check` 返回较新的版本，包含 `Version`、`Notes` 和 `Date`；应用已是最新时返回 nil。
 - `Install` 下载归档，或运行中版本的增量更新，校验签名，并替换应用。进度回调先收到增量更新的字节；增量更新失败时，则从头改用归档的字节。运行中的应用不受影响：新版本在 `App.Relaunch` 之后运行，或在下次启动时运行。在 macOS 上，新应用包会在应用退出后替换旧应用包，这样 Dock 会保留应用的图标。在 Linux 和 Windows 上，它替换应用文件夹中的文件，并移除运行中版本安装过、新版本不再有的文件，要移除哪些文件由文件夹中的 `.mygo-files` 列出。任何版本都未安装的文件会保留，例如便携副本在它旁边保存的数据；应用运行所用的可执行文件也保留。在 MyGo 写出该列表之前构建的应用没有这个列表，所以它的第一次更新不会移除任何东西。
-- `CanCheck` 报告构建是否配置了更新。开发构建或缺少更新源或签名公钥的构建调用 `Check` 时会返回 `mygo.ErrUpdatesDisabled`。
-- `Enabled` 还会检查安装位置是否可写。`Install` 会在下载前尝试创建安装暂存目录，失败时会返回文件系统错误。
+- `Enabled` 报告应用能否自我更新：必须在构建时启用更新，且安装位置可写。开发构建不支持自我更新，调用 `Check` 会返回 `mygo.ErrUpdatesDisabled`。
 - `Check` 和 `Install` 会走系统设置中的代理；设置了 `HTTPS_PROXY` 时，则走环境变量指定的代理（见[代理](native.md#代理)）。它们只跟随指向 HTTPS 的重定向，且最多十次。
 - 归档只会解压到应用的文件夹内（经由归档自己的链接也一样），且最多 8 GB；否则更新会停止，应用保持原样。
 
