@@ -643,3 +643,45 @@ func TestMarkdownSourceKeepsNeighbouringBlocksVerbatim(t *testing.T) {
 		t.Fatalf("an edit in one paragraph rewrote its neighbours:\n got %q\nwant %q", got, want)
 	}
 }
+
+func markdownSourceEditSample(t *testing.T, source, anchor, typed string) string {
+	t.Helper()
+	doc := NewDocument(Text{})
+	src, err := NewMarkdownSourceWithOptions(doc, nil, MarkdownSourceOptions{PreserveSoftBreaks: true, Extensions: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src.Raw().Set(source)
+	if _, err := src.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	text := doc.Text().String()
+	at := len([]rune(text[:strings.Index(text, anchor)])) + len([]rune(anchor))
+	doc.Edit(func(e *Edit) { e.ReplaceString(at, at, typed, Attributes{}) })
+	if _, err := src.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	return src.Raw().String()
+}
+
+// One edited cell changes its own line, not the table's other rows, nor its
+// delimiter row, whose alignment marks the exporter would spell differently.
+func TestMarkdownSourceTableEditKeepsUntouchedRows(t *testing.T) {
+	const source = "Before.\n\n| # | File | Notes |\n|:-:|------|-------|\n| 1 | a.md | first |\n| 2 | b.md | second |\n| 3 | c.md | third |\n\nAfter.\n"
+	got := markdownSourceEditSample(t, source, "b.md", "X")
+	want := strings.Replace(source, "b.md", "b.mdX", 1)
+	if got != want {
+		t.Fatalf("a cell edit rewrote the table:\n got %q\nwant %q", got, want)
+	}
+}
+
+// A paragraph the source breaks softly stays two lines when one is edited,
+// and the blank lines the author left between blocks stay as many.
+func TestMarkdownSourceKeepsSoftBreaksAndBlankGaps(t *testing.T) {
+	const source = "First line\nsecond line\n\n\n\nNext block.\n"
+	got := markdownSourceEditSample(t, source, "First", "X")
+	want := strings.Replace(source, "First", "FirstX", 1)
+	if got != want {
+		t.Fatalf("the edit changed more than its word:\n got %q\nwant %q", got, want)
+	}
+}

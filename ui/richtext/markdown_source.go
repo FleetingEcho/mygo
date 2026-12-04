@@ -3,6 +3,7 @@ package richtext
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -403,26 +404,29 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 		}
 		return MarkdownSync{}, nil
 	}
+	after = s.keepUnchangedLines(first, last, newRich, before, after)
 	// Lazy parsing includes the preceding quiet chunk too. Preserve its exact
 	// raw prefix while replacing only the measured region.
 	rawStart, rawEnd := first.Start(), last.End()
 	prefix := ""
+	// The gaps between blocks are the author's: more than one blank line stays.
+	gap, separator := "\n\n", ""
 	if previous, exists := first.Previous(); exists {
 		rawStart = previous.Start()
 		prefix = previous.Source()
+		gap = blockGap(prefix)
 	}
-	separator := ""
 	if rawEnd < s.lazy.SourceLen() {
 		// Markdown() omits the final newline. Restore the quiet-block boundary
 		// before retained source on the right hand side of the replacement.
-		separator = "\n\n"
+		separator = blockGap(last.Source())
 	}
 	// A range slice may begin with separator newlines of its own. Do not
 	// duplicate those after the previous raw chunk's trailing separator.
 	prefix = strings.TrimRight(prefix, "\r\n")
 	after = strings.TrimLeft(after, "\r\n")
 	if prefix != "" && after != "" {
-		prefix += "\n\n"
+		prefix += gap
 	}
 	replacement := prefix + after + separator
 	s.lazy.Edit(rawStart, rawEnd, replacement)
@@ -440,6 +444,123 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 	s.raw.Replace(s.raw.RuneOffsetOfByte(rawStart), s.raw.RuneOffsetOfByte(rawEnd), replacement)
 	s.rawVersion = s.raw.Version()
 	return MarkdownSync{RawChanged: true}, nil
+}
+
+// blockGap is the newlines that end a block's source, at least the two of a
+// blank line: the gap a block keeps from the next when it is rewritten.
+func blockGap(source string) string {
+	n := len(source) - len(strings.TrimRight(source, "\r\n"))
+	if n > 2 && !strings.Contains(source[len(source)-n:], "\r") {
+		return strings.Repeat("\n", n)
+	}
+	return "\n\n"
+}
+
+// keepUnchangedLines spells the exported region as the author wrote it, except
+// where the edit changed it. The exporter writes every block its own way (it
+// aligns a table's delimiter row, escapes a "#" or a "1.", puts a blank line
+// between the lines of a paragraph that the source breaks softly), so exporting
+// the whole block for one edited line would rewrite lines nobody touched.
+//
+// The non-blank lines of the old export and of the source correspond one to
+// one when the source has them. The lines the old and the new export share at
+// the start and the end are then taken from the source, and only those between
+// are the new export's. Blank lines where the two meet follow the source. The
+// result is used only if it reads back as the edited rich text.
+func (s *MarkdownSource) keepUnchangedLines(first, last parser.SourceChunk, rich Text, before, after string) string {
+	var raw strings.Builder
+	for chunk := first; ; {
+		raw.WriteString(chunk.Source())
+		if chunk == last {
+			break
+		}
+		next, ok := chunk.Next()
+		if !ok {
+			return after
+		}
+		chunk = next
+	}
+	source := strings.Trim(raw.String(), "\r\n")
+	if strings.Contains(source, "\r") {
+		return after
+	}
+	old := strings.Split(source, "\n")
+	was := strings.Split(strings.Trim(before, "\r\n"), "\n")
+	now := strings.Split(strings.Trim(after, "\r\n"), "\n")
+	blank := func(line string) bool { return strings.TrimSpace(line) == "" }
+	nonBlank := func(lines []string) (at []int) {
+		for i, line := range lines {
+			if !blank(line) {
+				at = append(at, i)
+			}
+		}
+		return at
+	}
+	oldAt, wasAt := nonBlank(old), nonBlank(was)
+	if len(oldAt) != len(wasAt) {
+		return after
+	}
+	head := 0
+	for head < min(len(was), len(now)) && was[head] == now[head] {
+		head++
+	}
+	tail := 0
+	for tail < min(len(was), len(now))-head && was[len(was)-1-tail] == now[len(now)-1-tail] {
+		tail++
+	}
+	// Shared lines count from a line with text: a blank one is a seam.
+	for head > 0 && blank(was[head-1]) {
+		head--
+	}
+	for tail > 0 && blank(was[len(was)-tail]) {
+		tail--
+	}
+	if head == 0 && tail == 0 {
+		return after
+	}
+	count := func(lines []string) (n int) {
+		for _, line := range lines {
+			if !blank(line) {
+				n++
+			}
+		}
+		return n
+	}
+	keepHead, keepTail := 0, len(old)
+	if n := count(was[:head]); n > 0 {
+		keepHead = oldAt[n-1] + 1
+	}
+	if n := count(was[len(was)-tail:]); n > 0 {
+		keepTail = oldAt[len(oldAt)-n]
+	}
+	if keepHead > keepTail {
+		return after
+	}
+	middle := slices.Clone(now[head : len(now)-tail])
+	rawMiddle := old[keepHead:keepTail]
+	// Blank lines at the seams follow the source, unless the edit only adds
+	// blocks: nothing of the source stands there to follow.
+	if head > 0 && len(rawMiddle) > 0 {
+		for len(middle) > 0 && blank(middle[0]) {
+			middle = middle[1:]
+		}
+		if blank(rawMiddle[0]) {
+			middle = slices.Insert(middle, 0, "")
+		}
+	}
+	if tail > 0 && len(rawMiddle) > 0 {
+		for len(middle) > 0 && blank(middle[len(middle)-1]) {
+			middle = middle[:len(middle)-1]
+		}
+		if blank(rawMiddle[len(rawMiddle)-1]) {
+			middle = append(middle, "")
+		}
+	}
+	merged := strings.Join(slices.Concat(old[:keepHead], middle, old[keepTail:]), "\n")
+	if merged == strings.Trim(after, "\r\n") || !s.representable(rich, merged) {
+		return after
+	}
+	return merged
 }
 
 func (s *MarkdownSource) exportWholeWithoutFlatteningHistory(version uint64) (MarkdownSync, error) {
