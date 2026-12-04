@@ -111,7 +111,20 @@ func buildHandles(c *ui.Context, doc *Document, state *editorState, opts Options
 		motion.visible, motion.pressed = false, false
 		return
 	}
+	// A block cut by the top or the foot of the view keeps its controls within
+	// it, rather than over what is above the editor, as long as they are
+	// beside some of the block.
 	target := selected.Top + (blockLineHeight(c, selected.Style)-24)/2
+	if selected.Top < 0 {
+		target = max(target, 0)
+	}
+	if selected.Top+selected.Height > bounds.H {
+		target = min(target, bounds.H-24)
+	}
+	if selected.Top+selected.Height <= 0 || selected.Top >= bounds.H {
+		motion.visible, motion.pressed = false, false
+		return
+	}
 	const position = "block controls top"
 	switch {
 	case frozen && motion.visible:
