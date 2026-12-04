@@ -165,9 +165,27 @@ func cellMarkdown(runs []Run) string {
 	for i, l := range lines {
 		var c strings.Builder
 		writeMarkdownRuns(&c, l)
-		out[i] = strings.ReplaceAll(c.String(), "|", "\\|")
+		out[i] = strings.ReplaceAll(withoutBlockEscape(c.String()), "|", "\\|")
 	}
 	return strings.Join(out, "<br>")
+}
+
+// withoutBlockEscape is s without the backslash that escapeBlockStart put before
+// what would start a block ("#", "1.", "-"): a table's cell is inline text, in
+// which "# Name" is a header cell, not a heading. A backslash of the text is
+// written doubled, and stays.
+func withoutBlockEscape(s string) string {
+	if len(s) >= 2 && s[0] == '\\' && strings.IndexByte("#>-+=", s[1]) >= 0 {
+		return s[1:]
+	}
+	i := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	if i > 0 && i+1 < len(s) && s[i] == '\\' && (s[i+1] == '.' || s[i+1] == ')') {
+		return s[:i] + s[i+1:]
+	}
+	return s
 }
 
 // paraText is a paragraph laid out: one text layout, or a row's cells

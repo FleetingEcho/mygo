@@ -432,12 +432,13 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 	if previous, exists := first.Previous(); exists {
 		rawStart = previous.Start()
 		prefix = previous.Source()
-		gap = blockGap(prefix)
+		gap = fenceGap(prefix, startsWithFence(after) || endsWithFence(prefix))
 	}
 	if rawEnd < s.lazy.SourceLen() {
 		// Markdown() omits the final newline. Restore the quiet-block boundary
 		// before retained source on the right hand side of the replacement.
-		separator = blockGap(last.Source())
+		next, _ := last.Next()
+		separator = fenceGap(last.Source(), endsWithFence(after) || startsWithFence(next.Source()))
 	}
 	// A range slice may begin with separator newlines of its own. Do not
 	// duplicate those after the previous raw chunk's trailing separator.
@@ -472,6 +473,30 @@ func blockGap(source string) string {
 		return strings.Repeat("\n", n)
 	}
 	return "\n\n"
+}
+
+// fenceGap is blockGap, except that a code fence may touch the line before or
+// after it, as the author wrote it: with one newline between source and the
+// block, written for a fence, the fence stays against it.
+func fenceGap(source string, fenced bool) string {
+	n := len(source) - len(strings.TrimRight(source, "\r\n"))
+	if n == 1 && fenced && !strings.Contains(source[len(source)-n:], "\r") {
+		return "\n"
+	}
+	return blockGap(source)
+}
+
+// startsWithFence and endsWithFence report whether Markdown starts or ends with
+// the line of a code fence.
+func startsWithFence(markdown string) bool {
+	line, _, _ := strings.Cut(strings.TrimLeft(markdown, "\r\n"), "\n")
+	return strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~")
+}
+
+func endsWithFence(markdown string) bool {
+	trimmed := strings.TrimRight(markdown, "\r\n")
+	line := trimmed[strings.LastIndex(trimmed, "\n")+1:]
+	return strings.TrimSpace(line) == "```" || strings.TrimSpace(line) == "~~~"
 }
 
 // keepUnchangedLines spells the exported region as the author wrote it, except
@@ -593,28 +618,30 @@ func (s *MarkdownSource) keepUnchangedLines(first, last parser.SourceChunk, rich
 	return merged
 }
 
-// listIndent splits a list item's line into its indentation and the rest. ok
-// is false for a line that is not the start of an item.
-func listIndent(line string) (indent, rest string, ok bool) {
-	rest = strings.TrimLeft(line, " ")
-	indent = line[:len(line)-len(rest)]
-	switch {
-	case strings.HasPrefix(rest, "- "), strings.HasPrefix(rest, "* "), strings.HasPrefix(rest, "+ "):
-		return indent, rest, true
+// listItem splits a list item's line into its indentation, its marker and the
+// rest. ok is false for a line that is not the start of an item.
+func listItem(line string) (indent, marker, rest string, ok bool) {
+	body := strings.TrimLeft(line, " ")
+	indent = line[:len(line)-len(body)]
+	if len(body) >= 2 && strings.IndexByte("-*+", body[0]) >= 0 && body[1] == ' ' {
+		return indent, body[:2], body[2:], true
 	}
 	i := 0
-	for i < len(rest) && rest[i] >= '0' && rest[i] <= '9' {
+	for i < len(body) && body[i] >= '0' && body[i] <= '9' {
 		i++
 	}
-	if i > 0 && i+1 < len(rest) && (rest[i] == '.' || rest[i] == ')') && rest[i+1] == ' ' {
-		return indent, rest, true
+	if i > 0 && i+1 < len(body) && (body[i] == '.' || body[i] == ')') && body[i+1] == ' ' {
+		return indent, body[:i+2], body[i+2:], true
 	}
-	return "", "", false
+	return "", "", "", false
 }
 
-// keepListIndent is middle with the indentation of the source's list items,
-// when its lines and the source's, those with text, are items one for one. It
-// is nil if nothing changes.
+// keepListIndent is middle with the indentation and the marker of the source's
+// list items, when its lines and the source's, those with text, are items one
+// for one: the export writes four spaces a level and numbers a list from 1, as
+// the rich text does not know where the author's list began or how deep he
+// wrote it. A marker of the other kind (a bullet where there was a number) is
+// the edit's own, and stays. It is nil if nothing changes.
 func keepListIndent(middle, rawMiddle []string) []string {
 	var at, rawAt []int
 	for i, line := range middle {
@@ -630,19 +657,24 @@ func keepListIndent(middle, rawMiddle []string) []string {
 	if len(at) == 0 || len(at) != len(rawAt) {
 		return nil
 	}
+	ordered := func(marker string) bool { return marker[0] >= '0' && marker[0] <= '9' }
 	var out []string
 	for k := range at {
-		indent, rest, ok := listIndent(middle[at[k]])
-		rawIndent, _, rawOK := listIndent(rawMiddle[rawAt[k]])
+		indent, marker, rest, ok := listItem(middle[at[k]])
+		rawIndent, rawMarker, _, rawOK := listItem(rawMiddle[rawAt[k]])
 		if !ok || !rawOK {
 			return nil
 		}
-		if indent != rawIndent {
+		if ordered(marker) != ordered(rawMarker) {
+			rawMarker = marker
+		}
+		if line := rawIndent + rawMarker + rest; line != middle[at[k]] {
 			if out == nil {
 				out = slices.Clone(middle)
 			}
-			out[at[k]] = rawIndent + rest
+			out[at[k]] = line
 		}
+		_ = indent
 	}
 	return out
 }

@@ -5,9 +5,12 @@ import (
 	"testing"
 )
 
-// markdownEditsSample has what a real note has, written the way people write
-// it, not the way the editor exports it: every spelling here is one the editor
-// would write differently if it rewrote the block.
+// markdownEditsSample is a note written the way people write, not the way the
+// editor exports it: every spelling in it is one the editor would write
+// differently if it rewrote the block. The one exception is a bold link, which
+// and italics are spelled as the export spells them ("[**x**](y)", not
+// "**[x](y)**"; *x*, not _x_): the
+// line that is edited is rewritten by the edit itself, in the export's way.
 const markdownEditsSample = "# 学习计划 1.0\n" +
 	"\n" +
 	"> 现状：语言概念已学完（共 3 项，\n" +
@@ -50,6 +53,30 @@ const markdownEditsSample = "# 学习计划 1.0\n" +
 	"   - 子项 a_b_c\n" +
 	"\n" +
 	"普通段落，含 [链接](https://example.com/a_b) 和 ![图](assets/x.png) 与 #标签 和 -5 度。\n" +
+	"\n" +
+	"新版文件夹：\n" +
+	"\n" +
+	"1. [**`basics/`**](main/src/basics) — 变量、控制流\n" +
+	"2. [**`types/`**](main/src/types) + [**`base/`**](main/src/base) — 类型系统\n" +
+	"\n" +
+	"旧版文件夹（接着编号）：\n" +
+	"\n" +
+	"7. [**`learning/`**](main/src/learning) — 整理后的核心示例\n" +
+	"8. 想看完整小项目时，进入 [`main/projects`](main/projects)。\n" +
+	"\n" +
+	"* 星号写的列表项\n" +
+	"* 另一项，**加粗** 与 *斜体*\n" +
+	"\n" +
+	"| # | 文件 | 核心内容 |\n" +
+	"| --- | --- | --- |\n" +
+	"| 1 | `a.rs` | 基础 |\n" +
+	"\n" +
+	"### 字符串\n" +
+	"```rust\n" +
+	"String::new()                    // 空字符串\n" +
+	"String::from(\"hello\")            // 从字面量构建\n" +
+	"```\n" +
+	"紧跟在代码块后面的一行，中间没有空行。\n" +
 	"\n" +
 	"最后一段，没有什么特别。\n"
 
