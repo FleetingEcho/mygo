@@ -175,7 +175,7 @@ func buildBlockControls(c *ui.Context, doc *Document, state *editorState, opts O
 			if m.Item(msg.Delete).Shortcut(0, ui.KeyBackspace).Chosen() {
 				deleteBlock(doc, selected)
 			}
-		}, ui.PopoverMenuButtonOptions{Open: &state.blockMenuOpen}).Size(1, 1).Opacity(0).IgnoreInput(true)
+		}, ui.PopoverMenuButtonOptions{Open: &state.blockMenuOpen}).Absolute().Left(28).Top(24).Size(1, 1).MaxWidth(1).MaxHeight(1).Opacity(0).IgnoreInput(true)
 	})
 }
 
