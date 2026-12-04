@@ -387,7 +387,7 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 		// it, is a change in its own right and is written.
 		return MarkdownSync{}, nil
 	}
-	if s.caretInEdgeSpaces(cleanRichStart, newRichEnd) {
+	if s.caretInEdgeSpaces(cleanRichStart, newRichEnd) && withoutSpaces(oldRich) == withoutSpaces(newRich) {
 		// The caret waits in spaces at the edge of a paragraph, as while typing
 		// the space between two words, or spaces on a line that is still blank.
 		// Markdown can only spell those as entities, for a moment: leave the
@@ -864,6 +864,12 @@ func (s *MarkdownSource) representable(rich Text, markdown string) bool {
 	return got == want && gotParas == wantParas
 }
 
+// withoutSpaces is a text's content without its blanks and line breaks, to tell
+// a change that only adds or removes those from one that has content.
+func withoutSpaces(t Text) string {
+	return strings.NewReplacer(" ", "", "\t", "", "\n", "").Replace(t.String())
+}
+
 // withoutNewlines is a text's content without its paragraph breaks, to tell a
 // change that only adds or removes empty paragraphs from one that has content.
 func withoutNewlines(t Text) string { return strings.ReplaceAll(t.String(), "\n", "") }
@@ -877,6 +883,10 @@ func (s *MarkdownSource) caretInEdgeSpaces(start, end int) bool {
 		return false
 	}
 	text := s.doc.Text()
+	if text.ParagraphStyleAt(caret).CodeBlock {
+		// The spaces of code are written as they are.
+		return false
+	}
 	from, to := text.ParagraphRange(caret)
 	paragraph := []rune(text.Slice(from, to).String())
 	if len(paragraph) == 0 {

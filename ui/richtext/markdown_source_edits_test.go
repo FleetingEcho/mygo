@@ -71,6 +71,14 @@ const markdownEditsSample = "# 学习计划 1.0\n" +
 	"| --- | --- | --- |\n" +
 	"| 1 | `a.rs` | 基础 |\n" +
 	"\n" +
+	"```\n" +
+	"main/\n" +
+	"    │   └── background_jobs.md      后台任务\n" +
+	"  ├── a.rs\n" +
+	"```\n" +
+	"\n" +
+	"### 17. dashmap — 并发 HashMap\n" +
+	"\n" +
 	"### 字符串\n" +
 	"```rust\n" +
 	"String::new()                    // 空字符串\n" +
@@ -310,6 +318,8 @@ func TestMarkdownEscapesOnlyWhatWouldBeReadAsMarkup(t *testing.T) {
 		// Text that is only text, whatever it looks like.
 		{"1.3 Setup", "1.3 Setup"},
 		{"### 1.3 Setup", "### 1.3 Setup"},
+		{"### 17. dashmap — HashMap", "### 17. dashmap — HashMap"},
+		{"### \\# not a heading inside", "### # not a heading inside"},
 		{"10.5 apples", "10.5 apples"},
 		{"2024.5", "2024.5"},
 		{"\\#tag", "#tag"},

@@ -180,7 +180,8 @@ func (t Text) markdown(emptyParagraphs bool) string {
 			var h strings.Builder
 			writeMarkdownRuns(&h, p.Runs)
 			// A heading is one line: a hard break in it is <br>.
-			s := strings.ReplaceAll(strings.ReplaceAll(h.String(), "\\\n", "<br>"), "\n", " ")
+			// The text of a heading has no block start to escape: "17. Setup".
+			s := strings.ReplaceAll(strings.ReplaceAll(withoutBlockEscape(h.String()), "\\\n", "<br>"), "\n", " ")
 			if k := len(strings.TrimRight(s, "#")); k < len(s) && (k-len(strings.TrimRight(s[:k], "\\")))%2 == 0 {
 				s = s[:k] + "\\" + s[k:]
 			}
