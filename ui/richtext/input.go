@@ -422,10 +422,6 @@ func (v *view) key(key ui.Key, mods ui.Modifiers) bool {
 			// cell while keeping the table and the following block intact.
 			v.moveTo(ps-1, ui.TextUpstream, false)
 			v.hasDesired = false
-		case m == 0 && v.caret == ps && p > 0 && !st.Rule && v.para(p-1).style.Rule:
-			// A divider above the block goes first, whatever the block's own
-			// style: the block keeps it.
-			v.deleteRange(v.shown.paraStart(p-1), ps, true)
 		case m == 0 && v.caret == ps && special(st):
 			// At the start of a list's item, a heading, a quotation or a
 			// block of code, Backspace takes the style away before joining.
