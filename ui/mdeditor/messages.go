@@ -76,6 +76,8 @@ type Messages struct {
 	ZoomLevel        string
 	ResetZoom        string
 	ZoomIn           string
+	// The toolbar's height of lines.
+	LineHeight, DecreaseLineHeight, IncreaseLineHeight string
 
 	// The link popover.
 	LinkURL string
@@ -221,6 +223,7 @@ func DefaultMessages() Messages {
 		AlignLeft: "Align left", AlignCenter: "Align center", AlignRight: "Align right", Justify: "Justify",
 		AddImage: "Add image", Add: "Add",
 		ZoomOut: "Zoom out", ZoomLevel: "Zoom level", ResetZoom: "Reset zoom", ZoomIn: "Zoom in",
+		LineHeight: "Line height", DecreaseLineHeight: "Decrease line height", IncreaseLineHeight: "Increase line height",
 
 		LinkURL: "URL", Apply: "Apply", Open: "Open", Remove: "Remove", Cancel: "Cancel",
 

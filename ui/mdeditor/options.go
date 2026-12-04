@@ -30,6 +30,10 @@ type Theme struct {
 // zoom-out, zoom-level and zoom-in controls.
 type ToolbarOptions struct {
 	Zoom bool
+	// LineHeight adds a number with − and + buttons that set the height of
+	// the lines (see Options.LineHeight); the number returns it to 1.5. The
+	// presets' toolbars have it.
+	LineHeight bool
 	// Minimal selects only undo and redo, besides the buttons of the whole
 	// document: the Notion preset's top bar.
 	Minimal bool
@@ -132,6 +136,13 @@ type Options struct {
 	Outline bool
 	Theme   *Theme
 	Width   float32
+	// LineHeight is the height of the document's lines in ems, 1.5 when
+	// zero, within 1 and 3 and to a tenth.
+	LineHeight float32
+	// OnLineHeight receives, on the UI thread, the height the user chose with
+	// the toolbar: the app keeps it, and gives it back as LineHeight. Nil
+	// keeps it with the Document.
+	OnLineHeight func(lineHeight float32)
 	// Dark optionally scopes the editor to light or dark. Nil follows the
 	// window theme.
 	Dark               *bool
@@ -223,9 +234,9 @@ func (o Options) toolbar() (*ToolbarOptions, bool) {
 	}
 	switch o.Preset {
 	case Notion:
-		return &ToolbarOptions{Minimal: true}, true
+		return &ToolbarOptions{Minimal: true, LineHeight: true}, true
 	default:
-		return &ToolbarOptions{}, true
+		return &ToolbarOptions{LineHeight: true}, true
 	}
 }
 

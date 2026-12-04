@@ -115,6 +115,9 @@ func toolbarItems(c *ui.Context, doc *Document, rich *richtext.Document, config 
 	history(icons.undo, m.Undo, readOnly || !doc.CanUndo(), doc.Undo)
 	history(icons.redo, m.Redo, readOnly || !doc.CanRedo(), doc.Redo)
 	if config.Minimal {
+		if config.LineHeight {
+			lineHeightControl(c, doc, state)
+		}
 		return
 	}
 	divider()
@@ -197,6 +200,9 @@ func toolbarItems(c *ui.Context, doc *Document, rich *richtext.Document, config 
 		ui.Text(c, m.Add).SingleLine()
 	})
 
+	if config.LineHeight {
+		lineHeightControl(c, doc, state)
+	}
 	if config.Zoom {
 		divider()
 		action("−", m.ZoomOut, m.ZoomOut, false, func() {

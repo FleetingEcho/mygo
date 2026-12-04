@@ -23,6 +23,9 @@ type Document struct {
 	// images is what the user last answered about where images go, kept with
 	// the document however its editor is rebuilt. The UI thread's.
 	images imageChoice
+	// lineHeight is what the user chose in the toolbar, zero for none. The
+	// UI thread's.
+	lineHeight float32
 	// mdx tells that the document's Markdown is MDX.
 	mdx bool
 	// settingsAsked is a request, from outside the editor, to open its settings.

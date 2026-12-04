@@ -38,6 +38,9 @@ type editorState struct {
 	linkURL      string
 	savedVersion uint64
 	zoom         float32
+	// optionLineHeight and onLineHeight are the options of the same names.
+	optionLineHeight float32
+	onLineHeight     func(float32)
 
 	slashOpen       bool
 	slashAnchor     int
@@ -133,6 +136,7 @@ func Editor(c *ui.Context, doc *Document, options ...Options) View {
 	state.msg = opts.Messages.messages()
 	state.downloadMarkdown = opts.DownloadMarkdown
 	state.downloadImage = opts.DownloadImage
+	state.optionLineHeight, state.onLineHeight = opts.LineHeight, opts.OnLineHeight
 	state.onError = opts.OnError
 	state.readOnly = opts.ReadOnly
 	state.settingsEnabled = true
@@ -210,7 +214,7 @@ func Editor(c *ui.Context, doc *Document, options ...Options) View {
 					richOptions := richtext.EditorOptions{
 						Label:                   label,
 						Placeholder:             placeholder,
-						Font:                    ui.Font{Size: c.Theme().FontSize + 1, LineHeight: 1.5},
+						Font:                    ui.Font{Size: c.Theme().FontSize + 1, LineHeight: state.lineHeight(doc)},
 						ReadOnly:                readOnly,
 						HideCodeLanguageLabel:   true,
 						NoScrollbar:             true,

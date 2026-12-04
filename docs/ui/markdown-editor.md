@@ -149,6 +149,13 @@ document engines.
 - `Toolbar`: nil selects the preset's toolbar; `&ToolbarOptions{}` disables it;
   `ToolbarOptions{Zoom:true}` adds zoom controls. The configuration type is
   named `ToolbarOptions` so the standalone builder can be `Toolbar`.
+- Line height: the presets' toolbars show it as a number between **−** and
+  **+** buttons, which step it by 0.1 within 1 and 3; the number returns it to
+  1.5. `LineHeight` sets the height the document starts with. The user's choice
+  stays with the `Document`; to keep it longer, set `OnLineHeight`, save what
+  it receives and give it back as `LineHeight`. A custom toolbar has the
+  control with `ToolbarOptions{LineHeight: true}`. It changes only the view:
+  Markdown has no line height.
 - The **Copy Markdown** and **Download Markdown** buttons at the right of the
   toolbar copy or download the whole document as Markdown. Configure
   `Options.DownloadMarkdown` with the app's save action to enable downloads. The example offers `document.md`
