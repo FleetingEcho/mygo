@@ -460,7 +460,18 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 	s.lazy.Edit(rawStart, rawEnd, replacement)
 	change := s.lazy.LastChange()
 	if change.DefinitionsChanged || change.Reset {
-		return s.rebuildFromRich()
+		// A footnote or a link definition came or went, which every chunk may
+		// read. The edited source stands if all of it reads as the document;
+		// only otherwise is the whole file written the export's way.
+		whole := s.raw.String()
+		whole = whole[:rawStart] + replacement + whole[rawEnd:]
+		s.lazy.Set(whole)
+		if mapInitialMarkdown(s, s.doc.Text()) != nil {
+			return s.rebuildFromRich()
+		}
+		s.raw.Replace(s.raw.RuneOffsetOfByte(rawStart), s.raw.RuneOffsetOfByte(rawEnd), replacement)
+		s.rawVersion = s.raw.Version()
+		return MarkdownSync{RawChanged: true}, nil
 	}
 	if len(change.Before) == 0 {
 		return MarkdownSync{}, fmt.Errorf("%w: rich export lost context", ErrMarkdownSourceMismatch)
@@ -560,77 +571,118 @@ func (s *MarkdownSource) keepUnchangedLines(first, last parser.SourceChunk, rich
 	if len(oldAt) != len(wasAt) {
 		return after
 	}
-	head := 0
-	for head < min(len(was), len(now)) && was[head] == now[head] {
-		head++
+	nowAt := nonBlank(now)
+	text := func(lines []string, at []int) []string {
+		out := make([]string, len(at))
+		for i, k := range at {
+			out[i] = lines[k]
+		}
+		return out
 	}
-	tail := 0
-	for tail < min(len(was), len(now))-head && was[len(was)-1-tail] == now[len(now)-1-tail] {
-		tail++
-	}
-	// Shared lines count from a line with text: a blank one is a seam.
-	for head > 0 && blank(was[head-1]) {
-		head--
-	}
-	for tail > 0 && blank(was[len(was)-tail]) {
-		tail--
-	}
-	if head == 0 && tail == 0 {
+	// of gives, for each line of now with text, the line of was it still is.
+	of := matchKeys(text(was, wasAt), text(now, nowAt))
+	if !slices.ContainsFunc(of, func(i int) bool { return i >= 0 }) {
 		return after
 	}
-	count := func(lines []string) (n int) {
-		for _, line := range lines {
-			if !blank(line) {
-				n++
-			}
-		}
-		return n
-	}
-	keepHead, keepTail := 0, len(old)
-	if n := count(was[:head]); n > 0 {
-		keepHead = oldAt[n-1] + 1
-	}
-	if n := count(was[len(was)-tail:]); n > 0 {
-		keepTail = oldAt[len(oldAt)-n]
-	}
-	if keepHead > keepTail {
-		return after
-	}
-	middle := slices.Clone(now[head : len(now)-tail])
-	rawMiddle := old[keepHead:keepTail]
-	// Blank lines at the seams follow the source, unless the edit only adds
-	// blocks: nothing of the source stands there to follow.
-	if head > 0 && len(rawMiddle) > 0 {
-		for len(middle) > 0 && blank(middle[0]) {
-			middle = middle[1:]
-		}
-		if blank(rawMiddle[0]) {
-			middle = slices.Insert(middle, 0, rawMiddle[0])
-		}
-	}
-	if tail > 0 && len(rawMiddle) > 0 {
-		for len(middle) > 0 && blank(middle[len(middle)-1]) {
-			middle = middle[:len(middle)-1]
-		}
-		if blank(rawMiddle[len(rawMiddle)-1]) {
-			middle = append(middle, rawMiddle[len(rawMiddle)-1])
-		}
-	}
-	join := func(middle []string) string {
-		return strings.Join(slices.Concat(old[:keepHead], middle, old[keepTail:]), "\n")
-	}
-	// A list item that was edited keeps its own indentation: the export writes
-	// four spaces a level where the author may have written two.
-	if kept := keepListIndent(middle, rawMiddle); kept != nil {
-		if merged := join(kept); merged != strings.Trim(after, "\r\n") && s.representable(rich, merged) {
+	want := s.shapeOf(after)
+	plain := strings.Trim(after, "\r\n")
+	// A list item that was edited first keeps its own indentation: the export
+	// writes four spaces a level where the author may have written two.
+	for _, indent := range []bool{true, false} {
+		merged := mergeLines(old, oldAt, now, nowAt, of, indent)
+		if merged != plain && s.representable(rich, merged) && slices.Equal(s.shapeOf(merged), want) {
 			return merged
 		}
 	}
-	merged := join(middle)
-	if merged == strings.Trim(after, "\r\n") || !s.representable(rich, merged) {
-		return after
+	return after
+}
+
+// shapeOf is what Markdown reads as, as far as the blocks go: each paragraph's
+// kind and text. Spellings of the source stand for those of the export only
+// where they read the same.
+func (s *MarkdownSource) shapeOf(markdown string) (shape []string) {
+	for _, p := range readMarkdown(markdown, s.options.markdown()).Paragraphs() {
+		st := p.Style
+		var b strings.Builder
+		fmt.Fprint(&b, st.Heading, st.List, st.Checked, st.Indent, st.Quote, st.QuoteDepth, st.CodeBlock, st.CodeLanguage, st.Callout, st.Rule, st.Row, st.Columns, st.Align, "|")
+		for _, r := range p.Runs {
+			b.WriteString(r.Text)
+		}
+		shape = append(shape, b.String())
 	}
-	return merged
+	return shape
+}
+
+// mergeLines is now with each line that still is one of the export before the
+// edit, as of tells, spelled as the source has it, and the blank lines between
+// two such neighbours as the source has them. Where lines changed, the blank
+// lines at the seams follow the source too, unless lines were only added:
+// nothing of the source stands there to follow. indent keeps the source's
+// indentation and markers of list items among the changed lines.
+func mergeLines(old []string, oldAt []int, now []string, nowAt, of []int, indent bool) string {
+	gap := func(lines []string, at []int, i int) []string { return lines[at[i-1]+1 : at[i]] }
+	var out []string
+	last := -1 // the line of the source the previous line of out was
+	for j := 0; j < len(nowAt); {
+		if i := of[j]; i >= 0 {
+			if j > 0 {
+				if i > 0 && i > last {
+					out = append(out, gap(old, oldAt, i)...)
+				} else {
+					out = append(out, gap(now, nowAt, j)...)
+				}
+			}
+			out = append(out, old[oldAt[i]])
+			last = i
+			j++
+			continue
+		}
+		// The run of changed lines, and the source's lines it stands for.
+		end := j
+		for end < len(nowAt) && of[end] < 0 {
+			end++
+		}
+		next := len(oldAt)
+		if end < len(nowAt) {
+			next = of[end]
+		}
+		replaced := make([]string, 0, next-last-1)
+		for i := last + 1; i < next; i++ {
+			replaced = append(replaced, old[oldAt[i]])
+		}
+		changed := make([]string, 0, end-j)
+		for k := j; k < end; k++ {
+			changed = append(changed, now[nowAt[k]])
+		}
+		if indent {
+			if kept := keepListIndent(changed, replaced); kept != nil {
+				changed = kept
+			}
+		}
+		for k := j; k < end; k++ {
+			switch {
+			case k == 0:
+			case k == j && len(replaced) > 0 && last+1 > 0:
+				out = append(out, gap(old, oldAt, last+1)...)
+			default:
+				out = append(out, gap(now, nowAt, k)...)
+			}
+			out = append(out, changed[k-j])
+		}
+		if end < len(nowAt) {
+			// The gap after the run, before the line that stays.
+			if len(replaced) > 0 && next > 0 {
+				out = append(out, gap(old, oldAt, next)...)
+			} else {
+				out = append(out, gap(now, nowAt, end)...)
+			}
+			out = append(out, old[oldAt[next]])
+			last = next
+			end++
+		}
+		j = end
+	}
+	return strings.Join(out, "\n")
 }
 
 // listItem splits a list item's line into its indentation, its marker and the

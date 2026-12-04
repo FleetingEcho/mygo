@@ -144,9 +144,12 @@ func (t Text) markdown(emptyParagraphs bool) string {
 			if quote != listQuote {
 				cols, listQuote = cols[:0], quote
 			}
-			for cols = cols[:min(level, len(cols))]; len(cols) < level; {
-				cols = append(cols, 4*(len(cols)+1))
-			}
+			// Markdown nests an item only under one a level above: deeper
+			// than that, as after Tab on a list's first item, four spaces
+			// would make it code, and it is written as deep as it can be.
+			level = min(level, len(cols))
+			numbers = numbers[:min(len(numbers), level+1)]
+			cols = cols[:level]
 			cols = append(cols, 4*level+2) // "- ", whose [ ] of a task is text
 			numbers = numbers[:level+1]
 			b.WriteString(quote + strings.Repeat("    ", level))
@@ -181,7 +184,9 @@ func (t Text) markdown(emptyParagraphs bool) string {
 			writeMarkdownRuns(&h, p.Runs)
 			// A heading is one line: a hard break in it is <br>.
 			// The text of a heading has no block start to escape: "17. Setup".
-			s := strings.ReplaceAll(strings.ReplaceAll(withoutBlockEscape(h.String()), "\\\n", "<br>"), "\n", " ")
+			// A line break the paragraph had before it was a heading, soft or
+			// hard, is <br>: a space would not read back as the text.
+			s := strings.ReplaceAll(strings.ReplaceAll(withoutBlockEscape(h.String()), "\\\n", "<br>"), "\n", "<br>")
 			if k := len(strings.TrimRight(s, "#")); k < len(s) && (k-len(strings.TrimRight(s[:k], "\\")))%2 == 0 {
 				s = s[:k] + "\\" + s[k:]
 			}
@@ -194,6 +199,9 @@ func (t Text) markdown(emptyParagraphs bool) string {
 		}
 		from := b.Len()
 		runs := p.Runs
+		// A footnote with no text yet ends at its colon: the space after it,
+		// spelled out as the text's, would not read back.
+		emptyNote := startsNote(p) && strings.Trim(plainOf(p), " "+string(ObjectReplacement)) == ""
 		if st.List == NoList && st.Row == NoRow {
 			runs = standing(runs)
 		}
@@ -201,7 +209,7 @@ func (t Text) markdown(emptyParagraphs bool) string {
 			// The lines after the first go on the paragraph's own indent.
 			next := quote
 			if st.List != NoList {
-				next += strings.Repeat(" ", cols[st.Indent])
+				next += strings.Repeat(" ", cols[len(cols)-1])
 			} else if startsNote(p) {
 				next += "    "
 			}
@@ -211,7 +219,7 @@ func (t Text) markdown(emptyParagraphs bool) string {
 		} else {
 			writeMarkdownRuns(&b, runs)
 		}
-		if emptyParagraphs {
+		if emptyParagraphs && !emptyNote {
 			spellEdgeSpaces(&b, from)
 		}
 	}
