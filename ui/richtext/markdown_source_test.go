@@ -618,3 +618,28 @@ func TestMarkdownSourceImportEndsTheUndoHistory(t *testing.T) {
 		t.Fatalf("rich %q does not match the source %q (was %q)", got, want, raw)
 	}
 }
+
+// An edit rewrites its own block and nothing else: neighbours keep the
+// Markdown the author wrote, even where the exporter would spell it otherwise.
+func TestMarkdownSourceKeepsNeighbouringBlocksVerbatim(t *testing.T) {
+	const source = "### 1.1 Stack vs heap\n\nMiddle paragraph.\n\n| | a | b |\n|--|----|----|\n| x | 1 | 2 |\n\n### 1.2 Ownership\n\nTail.\n"
+	doc := NewDocument(Text{})
+	src, err := NewMarkdownSourceWithOptions(doc, nil, MarkdownSourceOptions{PreserveSoftBreaks: true, Extensions: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src.Raw().Set(source)
+	if _, err := src.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	at := len([]rune(doc.Text().String()[:strings.Index(doc.Text().String(), "paragraph")]))
+	doc.Edit(func(e *Edit) { e.ReplaceString(at, at, "X", Attributes{}) })
+	changes, err := src.Sync()
+	if err != nil || !changes.RawChanged || changes.Reset {
+		t.Fatalf("Sync = %+v, %v; want a localized raw change", changes, err)
+	}
+	want := strings.Replace(source, "Middle paragraph", "Middle Xparagraph", 1)
+	if got := src.Raw().String(); got != want {
+		t.Fatalf("an edit in one paragraph rewrote its neighbours:\n got %q\nwant %q", got, want)
+	}
+}

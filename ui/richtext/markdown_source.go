@@ -332,19 +332,26 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 	}
 	// An empty paragraph measures one separator and is easily missed at the
 	// edge of a change: start a chunk earlier than the change's own.
+	// Only an empty paragraph is that easy to miss. Ordinary neighbours stay
+	// as the author wrote them: re-exporting them would rewrite Markdown the
+	// edit never touched (escaping "1.1", renumbering, reflowing tables).
 	for range 2 {
-		if previous, exists := first.Previous(); exists {
-			first = previous
+		previous, exists := first.Previous()
+		if !exists || previous.Measure() > 1 {
+			break
 		}
+		first = previous
 	}
 	last, found := s.lazy.MeasureChunkAt(max(region.start, region.oldEnd-1))
 	if !found {
 		last, _ = s.lazy.LastMeasuredChunk()
 	}
 	for range 2 {
-		if next, exists := last.Next(); exists {
-			last = next
+		next, exists := last.Next()
+		if !exists || next.Measure() > 1 {
+			break
 		}
+		last = next
 	}
 	richStart := first.MeasureStart()
 	cleanRichStart := richStart
