@@ -351,6 +351,15 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 		}
 		first = previous
 	}
+	// A row added below a table lands where the following block begins: a
+	// range that would start with a table's body row takes the table too.
+	for first.MeasureStart() > 0 && s.doc.Text().ParagraphStyleAt(first.MeasureStart()+1).Row == BodyRow {
+		previous, exists := first.Previous()
+		if !exists {
+			break
+		}
+		first = previous
+	}
 	last, found := s.lazy.MeasureChunkAt(max(region.start, region.oldEnd))
 	if !found {
 		last, _ = s.lazy.LastMeasuredChunk()
@@ -530,6 +539,12 @@ func (s *MarkdownSource) keepUnchangedLines(first, last parser.SourceChunk, rich
 	old := strings.Split(source, "\n")
 	was := strings.Split(strings.Trim(before, "\r\n"), "\n")
 	now := strings.Split(strings.Trim(after, "\r\n"), "\n")
+	// A table keeps the author's cells, whatever rows and columns come and go.
+	if kept := keepTableCells(old, was, now); kept != nil {
+		if merged := strings.Join(kept, "\n"); s.representable(rich, merged) {
+			return merged
+		}
+	}
 	// An empty line of a quotation, ">", separates the paragraphs inside it as a
 	// blank line does outside.
 	blank := func(line string) bool { return strings.Trim(line, "> \t") == "" }
@@ -892,7 +907,9 @@ func (s *MarkdownSource) caretInEdgeSpaces(start, end int) bool {
 	if len(paragraph) == 0 {
 		return false
 	}
-	space := func(r rune) bool { return r == ' ' || r == '\t' }
+	// In a table's row a tab parts the cells: a column added is content.
+	row := text.ParagraphStyleAt(caret).Row != NoRow
+	space := func(r rune) bool { return r == ' ' || r == '\t' && !row }
 	at := caret - from
 	if at < 0 || at > len(paragraph) {
 		return false
@@ -924,5 +941,6 @@ func (s *MarkdownSource) caretInEmptyParagraph(start, end int) bool {
 		return false
 	}
 	from, to := text.ParagraphRange(caret)
-	return from == to
+	// An empty row of a table of one column is a row.
+	return from == to && text.ParagraphStyleAt(caret).Row == NoRow
 }
