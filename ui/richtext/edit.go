@@ -54,8 +54,12 @@ func (v *view) replace(start, end int, s string) {
 	}
 	v.lockedPublish()
 	attrs := typingAttributes(d.text, start, end)
+	code := false
 	if d.typing != nil {
 		attrs = *d.typing
+		// Code turned on at the caret stays on as it is typed: it does not
+		// go on from the text before it, as bold does.
+		code = attrs.Code && s != "" && s != "\n"
 	}
 	// The caret moves inside the edit, so that its step's selection after
 	// is where redo puts it.
@@ -85,7 +89,7 @@ func (v *view) replace(start, end int, s string) {
 	}
 	caret := start + utf8.RuneCountInString(s)
 	v.selAnchor, v.caret = caret, caret
-	if s == "" && start < end {
+	if code || s == "" && start < end {
 		// Typing again where text was deleted gets its attributes, until
 		// the caret moves, as in NSTextView.
 		keep := attrs
@@ -365,6 +369,13 @@ func (v *view) typed(s string) {
 			})
 			e.Select(ps, ps)
 		})
+		return
+	}
+	if s != "`" && openCode(v.shown.Slice(ps, v.caret)) {
+		return
+	}
+	if s == "`" && !openCode(v.shown.Slice(ps, v.caret-1)) {
+		v.openingShortcut(ps)
 		return
 	}
 	switch s {

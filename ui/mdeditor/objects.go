@@ -196,7 +196,7 @@ func goToParagraph(doc *Document, p int) {
 		if i == p {
 			_, end := doc.Text().ParagraphRange(start)
 			doc.SetSelection(end, end)
-			doc.ScrollToParagraph(p, ui.ScrollStart)
+			doc.GlideToParagraph(p, ui.ScrollStart)
 			return
 		}
 		i++

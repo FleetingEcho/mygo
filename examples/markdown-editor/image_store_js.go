@@ -6,3 +6,5 @@ import "github.com/egoist/mygo/ui/mdeditor"
 func documentFolder() string { return "" }
 
 func storeImages(string) mdeditor.ImageStore { return nil }
+
+func (a *app) fileOptions() (mdeditor.FileStore, func(string)) { return nil, nil }

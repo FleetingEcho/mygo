@@ -33,13 +33,6 @@ func dump(t Text) string {
 
 func TestParseMarkdown(t *testing.T) {
 	want := sample()
-	// Markdown has no alignment.
-	var paras []Paragraph
-	for _, p := range want.Paragraphs() {
-		p.Style.Align = ui.Start
-		paras = append(paras, p)
-	}
-	want = TextOf(paras...)
 	if got := ParseMarkdown(sample().Markdown()); dump(got) != dump(want) {
 		t.Errorf("got\n%s\nwant\n%s", dump(got), dump(want))
 	}

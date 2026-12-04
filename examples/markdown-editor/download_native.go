@@ -38,7 +38,11 @@ func saveMarkdown(markdown string) error {
 // UI thread: its bytes come from its file or address, and the native save
 // panel asks where they go, with the extension kept.
 func (a *app) downloadImage(img mdeditor.Image) {
-	base, fetch := a.folder, a.images.fetch
+	base := a.folderOf(a.preset)
+	var fetch func(string) ([]byte, error)
+	if read := a.images.fetch; read != nil {
+		fetch = func(url string) ([]byte, error) { return read(base, url) }
+	}
 	go func() {
 		if err := saveImageCopy(base, fetch, img); err != nil {
 			log.Printf("Download image: %v", err)

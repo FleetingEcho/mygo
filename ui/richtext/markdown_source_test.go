@@ -116,7 +116,7 @@ func TestMarkdownSourcePreservesNoncanonicalRawAndRichOnlyState(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc.Edit(func(edit *Edit) {
-		edit.FormatParagraphs(0, 0, func(style *ParagraphStyle) { style.Align = ui.Center })
+		edit.FormatParagraphs(0, 0, func(style *ParagraphStyle) { style.ID = "title" })
 	})
 	changes, err := s.Sync()
 	if err != nil {
@@ -125,8 +125,8 @@ func TestMarkdownSourcePreservesNoncanonicalRawAndRichOnlyState(t *testing.T) {
 	if changes.RawChanged || s.raw.String() != rawText {
 		t.Fatalf("app-only format normalized raw: %q (%+v)", s.raw.String(), changes)
 	}
-	if got := doc.Text().ParagraphStyleAt(0).Align; got != ui.Center {
-		t.Fatalf("alignment = %v, want center", got)
+	if got := doc.Text().ParagraphStyleAt(0).ID; got != "title" {
+		t.Fatalf("paragraph ID = %q, want title", got)
 	}
 	before := doc.Version()
 	at := strings.Index(rawText, "Title")

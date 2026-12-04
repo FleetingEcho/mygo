@@ -37,6 +37,10 @@ type EditorOptions struct {
 	// OnLink opens the URL of a link clicked, instead of the system,
 	// which opens only those ui.SafeToOpen allows.
 	OnLink func(url string)
+	// PictureLinksNeedCommand opens the link of a picture in an editor that
+	// is not read-only only on a ⌘-click (Ctrl), leaving a click to select
+	// it, as to size it.
+	PictureLinksNeedCommand bool
 	// OnLinkCommand runs for ⌘K (Ctrl+K), as an app asks for the URL of a
 	// link in a popover and sets it with Document.SetLink. Without it,
 	// ⌘K links a selected URL to itself.
@@ -191,6 +195,8 @@ type view struct {
 	clipped       bool
 	scroll        float64
 	scrollVersion uint64
+	// gliding is where GlideToParagraph is taking the view, or nil.
+	gliding *gliding
 	// The view keeps its place by paragraph anchor: its top is anchorOff
 	// below the anchor's, or, while anchorText, the view keeps the
 	// anchor's first line where it was when its text was at anchorY in
@@ -346,6 +352,7 @@ func build(c *ui.Context, doc *Document, options []EditorOptions, styled bool) u
 	v.services = c.Services()
 	v.setLook(t, styled)
 	v.sync()
+	v.glide(e)
 	v.inView = e.Hovered()
 	focused := e.Focused()
 	if focused != v.focused {
@@ -794,12 +801,18 @@ func (look *look) span(text string, a Attributes, st ParagraphStyle) ui.Span {
 		s.Font = look.CodeFont
 		if s.Size == 0 {
 			s.Size = look.size * look.CodeSize
+			if st.Heading > 0 {
+				s.Size *= look.heading(st.Heading).Size
+			}
 		}
 		if s.Background.A == 0 {
 			s.Background = look.CodeBackground
 		}
 		// A pill hugging the code, as Markdown views show it.
 		s.Radius = max(3, s.Size/4)
+		if !st.CodeBlock {
+			s.PaddingX = look.CodePadding
+		}
 	}
 	if a.Script != ScriptNone {
 		base := s.Size
@@ -824,6 +837,9 @@ func (look *look) span(text string, a Attributes, st ParagraphStyle) ui.Span {
 			s.Color = look.Link
 		}
 		s.Underline = true
+	}
+	if a.Code && !st.CodeBlock && s.Color.A == 0 {
+		s.Color = look.InlineCode
 	}
 	if st.List == Tasks && st.Checked {
 		s.Strikethrough = true
@@ -1195,7 +1211,7 @@ func (v *view) layout(w, h float32) {
 	v.estimate()
 	v.place(h)
 	if v.reveal {
-		v.reveal = false
+		v.reveal, v.gliding = false, nil
 		before := v.scroll
 		v.revealTextPosition(v.caret, v.composeCaret, v.affinity, h)
 		if v.focused && v.scroll != before {
@@ -1539,6 +1555,7 @@ func (d *Document) SetScrollAnchor(anchor ui.TextScrollAnchor) {
 	if anchor.AtEnd {
 		y = end
 	}
+	v.gliding = nil
 	if y = min(y, end); y != v.scroll {
 		v.setScroll(y)
 		v.services.Invalidate()
@@ -1579,6 +1596,15 @@ func (d *Document) ScrollToParagraph(i int, align ui.ScrollAlign) {
 		return
 	}
 	i = max(0, min(i, len(v.paras)-1))
+	v.gliding = nil
+	if v.scrollTo(v.paragraphTarget(i, align)) {
+		v.services.Invalidate()
+	}
+}
+
+// paragraphTarget is where the view is scrolled to for paragraph i to line up
+// as align says, which may be past an end of the text.
+func (v *view) paragraphTarget(i int, align ui.ScrollAlign) float64 {
 	h := float64(v.viewH)
 	// The paragraphs above it that the view may show are laid out first,
 	// for their heights, as revealing the caret does.
@@ -1606,9 +1632,7 @@ func (d *Document) ScrollToParagraph(i int, align ui.ScrollAlign) {
 			to = v.scroll + min(end-h, start)
 		}
 	}
-	if v.scrollTo(to) {
-		v.services.Invalidate()
-	}
+	return to
 }
 
 // laidOut returns the editor showing the document, in step with it and

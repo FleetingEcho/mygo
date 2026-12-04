@@ -116,8 +116,10 @@ func (v *view) ReplaceText(r *ui.TextInputRange, s string) {
 		v.joinStep()
 		v.replace(v.caret, v.caret, s)
 	case r == nil:
-		v.insert(s)
-		v.typed(s)
+		if !v.wrapCode(s) {
+			v.insert(s)
+			v.typed(s)
+		}
 	default:
 		a, z := v.virtualRune(r.Start), v.virtualRune(r.End)
 		if a > z {

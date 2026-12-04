@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/internal/rope"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
+	xhtml "golang.org/x/net/html"
 )
 
 // ParseMarkdown returns the attributed text of Markdown, CommonMark with
@@ -446,7 +447,8 @@ func needsSource(s string) bool {
 		}
 	}
 	// <p></p> is how the live source writes an empty paragraph.
-	if strings.EqualFold(strings.TrimSpace(s), "<p></p>") {
+	if t := strings.ToLower(strings.TrimSpace(s)); (strings.HasPrefix(t, "<p>") || strings.HasPrefix(t, "<p ")) &&
+		strings.HasSuffix(t, "></p>") && strings.Count(t, "<") == 2 {
 		return false
 	}
 	for _, p := range ParseHTML(s).Paragraphs() {
@@ -474,6 +476,17 @@ func (m *mdReader) item(i int, ist ParagraphStyle, depth int) {
 				m.start(ist, m.d.Block(i).Start)
 				continue
 			}
+			if b.Kind == parser.HTMLBlock {
+				// An item that is a picture with a size, which Markdown
+				// writes as HTML, is a block of HTML to Markdown.
+				if runs, ok := loneImage(m.d.Lines(k)); ok {
+					m.start(ist, b.Start)
+					for _, r := range runs {
+						m.b.add(r.Text, r.Attributes)
+					}
+					continue
+				}
+			}
 			if b.Kind == parser.Paragraph || b.Kind == parser.Heading {
 				m.block(k, ist, depth)
 				continue
@@ -487,6 +500,67 @@ func (m *mdReader) item(i int, ist ParagraphStyle, depth int) {
 	if first {
 		m.start(ist, m.d.Block(i).Start)
 	}
+}
+
+// inlineImage returns the picture of an <img> within a line, as Markdown
+// writes one with a size or a zoom: false for one with more to it than the
+// editor keeps, which stays the source it is.
+func inlineImage(tag string) (*Attachment, bool) {
+	tag = strings.TrimSpace(tag)
+	if len(tag) < 5 || !strings.EqualFold(tag[:4], "<img") || isASCIIAlnum(tag[4]) {
+		return nil, false
+	}
+	z := xhtml.NewTokenizer(strings.NewReader(tag))
+	if kind := z.Next(); kind != xhtml.StartTagToken && kind != xhtml.SelfClosingTagToken {
+		return nil, false
+	}
+	for _, attr := range z.Token().Attr {
+		switch attr.Key {
+		case "src", "alt", "title":
+		case "width", "height":
+			if imageSide(attr.Val) == 0 {
+				return nil, false
+			}
+		case "style":
+			for _, declaration := range strings.Split(attr.Val, ";") {
+				name, _, _ := strings.Cut(declaration, ":")
+				if n := strings.ToLower(strings.TrimSpace(name)); n != "" && n != "zoom" && n != "width" && n != "height" {
+					return nil, false
+				}
+			}
+		default:
+			return nil, false
+		}
+	}
+	runs, ok := onlyImage(ParseHTML(tag))
+	if !ok || runs[0].Attributes.Attachment.URL == "" {
+		return nil, false
+	}
+	return runs[0].Attributes.Attachment, true
+}
+
+// loneImage returns the runs of a block of HTML that is one image, linked or
+// not, and nothing else.
+func loneImage(s string) ([]Run, bool) {
+	if needsSource(s) {
+		return nil, false
+	}
+	return onlyImage(ParseHTML(s))
+}
+
+// onlyImage returns the run of a text that is one image and nothing else.
+func onlyImage(t Text) ([]Run, bool) {
+	var runs []Run
+	for i, p := range t.Paragraphs() {
+		if i > 0 {
+			return nil, false
+		}
+		runs = p.Runs
+	}
+	if len(runs) != 1 || runs[0].Text != string(ObjectReplacement) || runs[0].Attributes.Attachment == nil {
+		return nil, false
+	}
+	return runs, true
 }
 
 // bareTask reports whether list item i is an empty task, [ ] or [x] with
@@ -607,7 +681,8 @@ func (m *mdReader) inlines(in []parser.Inline, from, to int, a Attributes, softB
 			m.inlines(in, k+1, n.Next, x, softBreak, emit)
 		case parser.Image:
 			x = a.extending()
-			x.Attachment = &Attachment{Name: parser.PlainText(in[k+1 : n.Next]), URL: safeLink(n.Dest)}
+			x.Link = a.Link // a picture within a link keeps it
+			x.Attachment = &Attachment{Name: parser.PlainText(in[k+1 : n.Next]), URL: safeLink(n.Dest), Title: n.Title}
 			emit(string(ObjectReplacement), x)
 		case parser.HTML:
 			if m.extended && strings.HasPrefix(n.Text, "<span data-md=") {
@@ -657,6 +732,12 @@ func (m *mdReader) tag(s string, a Attributes, emit func(string, Attributes)) {
 			x.Attachment = NewObject(HTMLObject, source)
 			emit(string(ObjectReplacement), x)
 		}
+	}
+	if at, ok := inlineImage(source); ok {
+		x := a.extending()
+		x.Link, x.Attachment = a.Link, at
+		emit(string(ObjectReplacement), x)
+		return
 	}
 	s = strings.ToLower(strings.TrimSpace(s))
 	if s == "</span>" && m.closing > 0 {

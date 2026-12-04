@@ -59,6 +59,7 @@ func TestDroppedImageIsCopiedIntoTheChosenFolder(t *testing.T) {
 	a := newApp()
 	a.folder = base
 	doc := a.docs[mdeditor.Notion]
+	copyDropped(a)
 	tt := ui.NewTester(a.view, 1000, 620)
 	tt.Frame()
 	if !tt.DropFiles(500, 300, dropped) {
@@ -231,6 +232,90 @@ func TestPastedPictureIsStoredInTheChosenFolder(t *testing.T) {
 	}
 }
 
+// Once the dialog is answered the next paste goes straight to the folder, and
+// the same picture, named by its content, is one file however often pasted.
+func TestPastingAgainAsksNothingAndKeepsOneFile(t *testing.T) {
+	for _, remember := range []bool{true, false} {
+		base := t.TempDir()
+		a := newApp()
+		a.folder = base
+		doc := a.docs[mdeditor.Notion]
+		tt := ui.NewTester(a.view, 1000, 620)
+		tt.Frame()
+		if err := tt.Click("Markdown document"); err != nil {
+			t.Fatal(err)
+		}
+		pictures := func() (n int) {
+			text := doc.Text()
+			for _, run := range text.Runs(0, text.Len()) {
+				if at := run.Attributes.Attachment; at != nil && strings.HasPrefix(at.URL, "assets/image-") {
+					n += strings.Count(run.Text, string(richtext.ObjectReplacement))
+				}
+			}
+			return n
+		}
+		paste := func(shade uint8) {
+			tt.SetClipboardData(clipboardOf(transfer.Bytes(transfer.PNG, pngBytes(t, shade))))
+			tt.Key(ui.Cmd, ui.KeyV)
+			tt.Frame()
+		}
+		added := func(n int) {
+			wait.Until(t, "the picture in the document", func() bool {
+				tt.Frame()
+				return pictures() == n
+			})
+		}
+		paste(40)
+		if !remember {
+			label, ok := tt.Find("Don't ask again")
+			if !ok {
+				t.Fatal("no switch to be asked again")
+			}
+			// The switch is at the right end of its row, after its text.
+			tt.ClickAt(label.X+label.W+12, label.Y+label.H/2)
+		}
+		if err := tt.Click("Add"); err != nil {
+			t.Fatal(err)
+		}
+		added(1)
+		paste(40)
+		if _, asked := tt.Find("Copy into folder"); asked == remember {
+			t.Fatalf("remember %v: asked again %v", remember, asked)
+		}
+		if !remember {
+			if err := tt.Click("Add"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		added(2)
+		if entries, _ := os.ReadDir(filepath.Join(base, "assets")); len(entries) != 1 {
+			t.Fatalf("the same picture twice made %d files", len(entries))
+		}
+		if !remember {
+			continue
+		}
+		// With naming by content, another picture is another file.
+		paste(41)
+		added(3)
+		if entries, _ := os.ReadDir(filepath.Join(base, "assets")); len(entries) != 2 {
+			t.Fatalf("another picture made %d files in all", len(entries))
+		}
+		// A folder the images can no longer go in is asked about again.
+		if err := os.RemoveAll(filepath.Join(base, "assets")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(base, "assets"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		paste(40)
+		wait.Until(t, "the dialog again after a failure", func() bool {
+			paste(40)
+			_, asked := tt.Find("Copy into folder")
+			return asked
+		})
+	}
+}
+
 // A paste that has text, as cells copied from a spreadsheet that also puts
 // their picture on the clipboard, pastes the text.
 func TestPasteWithTextAndPictureStaysText(t *testing.T) {
@@ -279,6 +364,7 @@ func TestImageDialogShowsTheFullPathWithTheCaretAtTheEnd(t *testing.T) {
 	dropped := writeFile(t, t.TempDir(), "shot.png", pngBytes(t, 70))
 	a := newApp()
 	a.folder = base
+	copyDropped(a)
 	tt := ui.NewTester(a.view, 1000, 620)
 	tt.Frame()
 	tt.DropFiles(500, 300, dropped)
@@ -348,5 +434,42 @@ func TestDownloadNameKeepsAnExtension(t *testing.T) {
 		if got := downloadName(c.image, c.data); got != c.want {
 			t.Errorf("downloadName(%+v) = %q, want %q", c.image, got, c.want)
 		}
+	}
+}
+
+// An image given another address in the editor's settings is shown as one
+// again, and undo goes back past that.
+func TestImageAtANewAddressIsPaintedAgain(t *testing.T) {
+	a := newApp()
+	a.folder = t.TempDir()
+	doc := a.docs[mdeditor.Notion]
+	doc.SetMarkdown("![one](one.png)")
+	tt := ui.NewTester(a.view, 1000, 620)
+	tt.Frame()
+	picture := func() *richtext.Attachment { return doc.Text().AttributesAt(0).Attachment }
+	attrs := doc.Text().AttributesAt(0)
+	moved := *attrs.Attachment
+	moved.URL, moved.Image, moved.Draw, moved.Data = "two.png", nil, nil, nil
+	attrs.Attachment = &moved
+	doc.Edit(func(e *richtext.Edit) { e.ReplaceString(0, 1, string(richtext.ObjectReplacement), attrs) })
+	tt.Frame()
+	tt.Frame()
+	if got := picture(); got.URL != "two.png" || got.Draw == nil {
+		t.Fatalf("the image at its new address is not painted: %+v", got)
+	}
+	for range 4 {
+		if picture().URL == "one.png" {
+			return
+		}
+		doc.Undo()
+		tt.Frame()
+	}
+	t.Fatalf("undo stays at %q", picture().URL)
+}
+
+// copyDropped has dropped files copied, which is not how a project starts.
+func copyDropped(a *app) {
+	for _, doc := range a.docs {
+		doc.SetImageSettings(mdeditor.ImageSettings{CopyDropped: true, NameByContent: true})
 	}
 }

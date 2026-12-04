@@ -64,7 +64,8 @@ func (v *view) autoPair(s string) {
 		// An apostrophe, or a quote that closes a word.
 		return
 	}
-	if wordRune(next) {
+	if wordRune(next) || r == '`' && prev == '`' {
+		// A run of backticks, as the three that fence a block of code.
 		return
 	}
 	v.joinStep()

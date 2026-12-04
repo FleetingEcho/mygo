@@ -1,8 +1,10 @@
 package mdeditor
 
 import (
+	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -45,6 +47,39 @@ func TestOutlineFollowsScrollAndShowsAllHeadingsOnHover(t *testing.T) {
 	if panel, ok := tt.Find("Document outline"); !ok || panel.Y+panel.H/2 != rail.Y+rail.H/2 {
 		t.Fatalf("expanded panel %+v is not centered on the rail %+v", panel, rail)
 	}
+	// The titles open beside the rail, which stays in sight under the pointer.
+	panel, _ := tt.Find("Document outline")
+	if ticks, ok := tt.Find("Table of contents"); !ok || ticks != rail || panel.X+panel.W > ticks.X {
+		t.Fatalf("the titles %+v cover the rail %+v, which was %+v", panel, ticks, rail)
+	}
+	tt.Move(rail.X-outlinePanelGap/2, rail.Y+rail.H/2)
+	if !view.state.outlineExpanded {
+		t.Fatal("the gap between the rail and the titles closed the outline")
+	}
+	// The wheel over the rail scrolls the document, and the titles follow.
+	tt.Move(rail.X+rail.W-4, rail.Y+rail.H/2)
+	tt.Scroll(rail.X+rail.W-4, rail.Y+rail.H/2, 0, -1300)
+	if view.state.outlineCurrent != 0 || !view.state.outlineExpanded {
+		t.Fatalf("the wheel over the rail: expanded %v, current %d", view.state.outlineExpanded, view.state.outlineCurrent)
+	}
+	tt.Scroll(rail.X+rail.W-4, rail.Y+rail.H/2, 0, 1300)
+	if view.state.outlineCurrent != 1 || !view.state.outlineExpanded {
+		t.Fatalf("the wheel back over the rail: expanded %v, current %d", view.state.outlineExpanded, view.state.outlineCurrent)
+	}
+	// A click on a tick goes to its heading: the one below the current, then
+	// the one above.
+	for _, step := range []struct {
+		y    float32
+		want int
+	}{{outlineSpacing, 2}, {-outlineSpacing, 1}} {
+		tt.Advance(time.Second) // the drum comes to rest
+		ticks, _ := tt.Find("Table of contents")
+		tt.ClickAt(ticks.X+ticks.W-12, ticks.Y+ticks.H/2+step.y)
+		tt.Advance(time.Second)
+		if view.state.outlineCurrent != step.want || view.state.outlinePinned {
+			t.Fatalf("a click %v from the middle of the rail: current %d, pinned %v", step.y, view.state.outlineCurrent, view.state.outlinePinned)
+		}
+	}
 	last, ok := tt.Find("Last")
 	if !ok {
 		t.Fatal("outline omitted the offscreen heading")
@@ -56,6 +91,11 @@ func TestOutlineFollowsScrollAndShowsAllHeadingsOnHover(t *testing.T) {
 	if err := tt.Click("Last"); err != nil {
 		t.Fatal(err)
 	}
+	// The editor moves there over a moment.
+	if view.state.outlineCurrent == 2 {
+		t.Fatal("heading click jumped instead of scrolling")
+	}
+	tt.Advance(time.Second)
 	if view.state.outlineCurrent != 2 {
 		t.Fatalf("heading click left the active tick at %d, first boxes %+v", view.state.outlineCurrent, doc.VisibleParagraphs()[:2])
 	}
@@ -98,5 +138,36 @@ func TestOutlineOpensWithATapWithoutHover(t *testing.T) {
 	tt.Release(x, y)
 	if view.state.outlineExpanded {
 		t.Fatal("tapping a heading did not collapse the outline")
+	}
+}
+
+// The rail is a drum: the heading facing the reader is in its middle, the ones
+// around it crowd and turn away, and only the side facing the reader is drawn.
+func TestOutlineWheel(t *testing.T) {
+	w := newOutlineWheel(10_000, 210)
+	if y, facing := w.tick(500, 500); y != 0 || facing != 1 {
+		t.Fatalf("the current heading is at %v, facing %v", y, facing)
+	}
+	from, to := w.visible(10_000, 500)
+	if from >= 500 || to <= 501 || to-from > 40 {
+		t.Fatalf("the drum shows headings %d to %d", from, to)
+	}
+	gap, last, faced := float32(outlineSpacing+1), float32(0), float32(1)
+	for i := 501; i < to; i++ {
+		y, facing := w.tick(i, 500)
+		above, _ := w.tick(1000-i, 500)
+		if y-last <= 0 || y-last >= gap || facing >= faced || math.Abs(float64(y+above)) > 0.01 || y > w.height/2 {
+			t.Fatalf("heading %d is at %v (above %v), %v after the last, facing %v", i, y, above, y-last, facing)
+		}
+		gap, last, faced = y-last, y, facing
+	}
+	// A short document has a short rail, which holds its furthest heading
+	// when the other end faces the reader.
+	short := newOutlineWheel(3, 210)
+	if y, _ := short.tick(2, 0); short.height >= 100 || y > short.height/2 {
+		t.Fatalf("three headings: a rail of %v, the last at %v", short.height, y)
+	}
+	if one := newOutlineWheel(1, 210); one.height != 14 {
+		t.Fatalf("one heading: a rail of %v", one.height)
 	}
 }

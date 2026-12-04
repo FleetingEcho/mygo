@@ -107,6 +107,16 @@ type Attachment struct {
 	// URL is where the attachment comes from, as a file's or an image's,
 	// which HTML and Markdown write for it.
 	URL string
+	// Title is an image's title, which HTML and Markdown write for it.
+	Title string
+	// Sized says that Width and Height are the document's own, as an image
+	// resized or one HTML gives a size: Markdown, which has no sizes, then
+	// writes the image as an <img> of HTML. Sizes an app gives to fit a
+	// picture in are not.
+	Sized bool
+	// Zoom scales an image from its picture's own size, as 0.5, when Width and
+	// Height are zero: <img style="zoom:50%">. Zero is no scaling.
+	Zoom float32
 	// Draw draws the attachment in r, instead of Image, as an app's chip
 	// for a mention or a file.
 	Draw func(p *ui.Painter, r ui.Rect)
@@ -127,13 +137,30 @@ func (a *Attachment) size() (w, h float32) {
 		switch {
 		case w <= 0 && h <= 0:
 			w, h = iw, ih
+			if a.Zoom > 0 {
+				w, h = w*a.Zoom, h*a.Zoom
+			}
 		case w <= 0 && ih > 0:
 			w = h * iw / ih
 		case h <= 0 && iw > 0:
 			h = w * ih / iw
 		}
 	}
+	// One side alone of a picture not there is taken for both.
+	if a.Image == nil && a.Sized {
+		if w <= 0 {
+			w = h
+		} else if h <= 0 {
+			h = w
+		}
+	}
 	return max(w, 1), max(h, 1)
+}
+
+// asHTML reports whether Markdown writes the image a as HTML, which keeps the
+// size or the zoom the document gives it.
+func (a *Attachment) asHTML() bool {
+	return a.Kind == ImageObject && (a.Zoom > 0 || a.Sized && (a.Width > 0 || a.Height > 0))
 }
 
 // ObjectReplacement is the character an Attachment takes in a text.

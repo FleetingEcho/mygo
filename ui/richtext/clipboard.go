@@ -59,6 +59,9 @@ type clipAttributes struct {
 }
 
 type clipAttachment struct {
+	Title  string     `json:"title,omitempty"`
+	Sized  bool       `json:"sized,omitempty"`
+	Zoom   float32    `json:"zoom,omitempty"`
 	Name   string     `json:"name,omitempty"`
 	URL    string     `json:"url,omitempty"`
 	Width  float32    `json:"width,omitempty"`
@@ -131,7 +134,7 @@ func clipOf(t Text) clipText {
 			}
 			if at := a.Attachment; at != nil {
 				w, h := at.size()
-				cr.Attachment = &clipAttachment{Name: at.Name, URL: at.URL, Width: w, Height: h, Kind: at.Kind, Source: at.Source}
+				cr.Attachment = &clipAttachment{Name: at.Name, URL: at.URL, Title: at.Title, Sized: at.Sized, Zoom: at.Zoom, Width: w, Height: h, Kind: at.Kind, Source: at.Source}
 				if at.Kind != ImageObject {
 					cr.Attachment.Width, cr.Attachment.Height = 0, 0
 				}
@@ -181,7 +184,7 @@ func (c clipText) text() Text {
 				if at.Kind != ImageObject && at.Kind <= HTMLObject {
 					a.Attachment = NewObject(at.Kind, at.Source)
 				} else {
-					a.Attachment = &Attachment{Name: at.Name, URL: at.URL, Width: side(at.Width), Height: side(at.Height)}
+					a.Attachment = &Attachment{Name: at.Name, URL: at.URL, Title: at.Title, Sized: at.Sized, Zoom: max(0, min(at.Zoom, 100)), Width: side(at.Width), Height: side(at.Height)}
 				}
 			}
 			p.Runs = append(p.Runs, Run{Text: cr.Text, Attributes: a})

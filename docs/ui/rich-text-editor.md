@@ -220,6 +220,8 @@ made through the document. `EditorOptions` set:
 - `ReadOnly`, a text the user selects, copies, and clicks the links of;
 - `NoMarkdown`, which turns the Markdown shortcuts off;
 - `OnLink`, to open links itself instead of the system;
+- `PictureLinksNeedCommand`, to leave a click on a linked picture to select
+  it, its link following a ⌘-click (Ctrl);
 - `OnLinkCommand`, to ask for a link's URL on ⌘K, as in a popover;
 - `ParseText`, to turn plain text pasted into formatted text, as an editor
   of Markdown does;
@@ -272,6 +274,15 @@ Paragraphs behave as in Notes and Google Docs:
   an `http`, `https` or `mailto` address (`ui.SafeToOpen`), as Markdown
   views open them, since other schemes and paths run programs on Windows.
   `OnLink` opens links itself instead.
+
+Inline code is typed as other editors have it. ⌘E (Ctrl+Shift+E) at the
+caret turns it on for what is typed next. Where code begins or ends, the
+caret has two places, which the arrows step through: text typed on the code's
+side is code. With `AutoPair`, a backtick typed over a selection makes it
+code, or not code again. The shortcuts of other marks leave text within code,
+or after an open backtick, as typed. `Theme.InlineCode` colors it, and
+`Theme.CodePadding` makes room beside it, which also shows the two places
+apart.
 
 The Markdown shortcuts format what is typed: at the start of a paragraph,
 `# ` to `###### ` make headings, `- `, `* ` and `+ ` bulleted lists, `1. `
@@ -448,6 +459,7 @@ document last, as far as its text goes, and ask for a frame to paint it:
 |---|---|
 | `ScrollBy(dy)` | scrolls by `dy` DIPs, down when positive, and reports whether it moved |
 | `ScrollToParagraph(i, align)` | lines paragraph `i` up with the editor's top, middle or bottom (`ui.ScrollStart`, `ui.ScrollCenter`, `ui.ScrollEnd`), or scrolls as little as shows it (`ui.ScrollNearest`), as an element's `ScrollIntoView` does |
+| `GlideToParagraph(i, align)` | the same, moving there over a moment: a long way starts two of the editor's heights from its end, scrolling or editing meanwhile ends it, and with the system asking for less motion it goes at once |
 
 An app that drags something of its own over the text, as a block by a
 handle beside it, scrolls the editor while the pointer is near its top or
@@ -633,10 +645,15 @@ in `ui/richtext`).
   spans and marks. Rows with no header go under an empty one, as Markdown
   has no table without.
 
+An image keeps its `Title` and its link. One the document sizes
+(`Attachment.Sized` with `Width` or `Height`) or zooms (`Zoom`) is written as
+`<img>`, which reads back so; the sizes an app gives to fit a picture in are
+not written.
+
 `SetAlign` in a table aligns the columns of the cells selected, which the
-delimiter row keeps. Paragraph alignment and justification, fonts and
-foreground colors have no
-Markdown and are left out; alert kinds, fence languages and highlight
+delimiter row keeps. An aligned or justified paragraph or heading is written
+as HTML (`<p align="center">`), which reads back; those of list items, fonts
+and foreground colors have no Markdown and are left out; alert kinds, fence languages and highlight
 backgrounds are preserved as described above.
 
 `ParseMarkdown` reads it back, and what a model or another app wrote:

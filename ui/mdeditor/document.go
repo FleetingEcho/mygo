@@ -20,6 +20,9 @@ import (
 type Document struct {
 	*richtext.Document
 	once sync.Once
+	// images is what the user last answered about where images go, kept with
+	// the document however its editor is rebuilt. The UI thread's.
+	images imageChoice
 }
 
 // NewDocument parses markdown and returns a document with no undo history.

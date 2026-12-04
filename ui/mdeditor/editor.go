@@ -2,6 +2,7 @@ package mdeditor
 
 import (
 	"context"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
@@ -63,8 +64,15 @@ type editorState struct {
 	syntax               *syntaxState
 	imagePicker          ImagePicker
 	imageStore           ImageStore
+	fileStore            FileStore
+	filesPasted          []string
+	openLocal            func(string)
 	msg                  *Messages
 	imageDrop            imageDropDialog
+	settings             settingsDialog
+	settingsEnabled      bool
+	onImageSettings      func(ImageSettings)
+	imageFailed          func() // run when the load under way fails
 	imagePasted          []ImageFile
 	source               *Binding // the source shown in the editor's place
 	sourceEditor         *sourceEditor
@@ -120,11 +128,15 @@ func Editor(c *ui.Context, doc *Document, options ...Options) View {
 	state.services = c.Services()
 	state.imagePicker = opts.ImagePicker
 	state.imageStore = opts.ImageStore
+	state.fileStore = opts.FileStore
+	state.openLocal = opts.OpenLocalLink
 	state.msg = opts.Messages.messages()
 	state.downloadMarkdown = opts.DownloadMarkdown
 	state.downloadImage = opts.DownloadImage
 	state.onError = opts.OnError
 	state.readOnly = opts.ReadOnly
+	state.settingsEnabled = true
+	state.onImageSettings = opts.OnImageSettings
 	drainImageResults(doc, state)
 	drainSourceResult(doc, state)
 	state.sourceEnabled = opts.SourceMode && !opts.ReadOnly
@@ -143,9 +155,12 @@ func Editor(c *ui.Context, doc *Document, options ...Options) View {
 
 	var text ui.Element
 	root.Children(func() {
+		// Whatever the editor shows, the source included, files drop on it.
+		defer func() { buildImageDrop(c, doc, state, root, text, opts) }()
 		if tb, show := opts.toolbar(); show {
 			toolbar(c, doc, rich, tb, state, opts.ReadOnly)
 		}
+		buildSettings(c, doc, state, opts)
 		if findEnabled {
 			buildFindBar(c, doc, state, opts.ReadOnly)
 		}
@@ -187,25 +202,27 @@ func Editor(c *ui.Context, doc *Document, options ...Options) View {
 					bubble := opts.Bubble || opts.Preset == Notion
 					readOnly := opts.ReadOnly
 					richOptions := richtext.EditorOptions{
-						Label:                 label,
-						Placeholder:           placeholder,
-						Font:                  ui.Font{Size: c.Theme().FontSize + 1, LineHeight: 1.5},
-						ReadOnly:              readOnly,
-						HideCodeLanguageLabel: true,
-						NoScrollbar:           true,
-						OnLinkCommand:         func() { openLink(doc, state) },
-						OnKey:                 editorKeymap(doc, state, readOnly),
-						OnCommand:             func(name string) bool { return name == "selectAll" && selectCodeBlock(doc) },
-						OnPaste:               func() bool { return pasteImage(state, readOnly) },
-						ParseText:             pasteParser(doc, opts),
-						AutoPair:              !opts.NoAutoPair,
-						Object:                objectRenderer(c, doc, state),
+						Label:                   label,
+						Placeholder:             placeholder,
+						Font:                    ui.Font{Size: c.Theme().FontSize + 1, LineHeight: 1.5},
+						ReadOnly:                readOnly,
+						HideCodeLanguageLabel:   true,
+						NoScrollbar:             true,
+						OnLinkCommand:           func() { openLink(doc, state) },
+						OnKey:                   editorKeymap(doc, state, readOnly),
+						OnCommand:               func(name string) bool { return name == "selectAll" && selectCodeBlock(doc) },
+						OnPaste:                 func() bool { return pasteImage(state, readOnly) },
+						OnLink:                  func(link string) { openClicked(state, link) },
+						PictureLinksNeedCommand: true,
+						ParseText:               pasteParser(doc, opts),
+						AutoPair:                !opts.NoAutoPair,
+						Object:                  objectRenderer(c, doc, state),
 					}
 					if opts.Theme != nil {
 						richOptions.Theme = opts.Theme.RichText
 					}
 					if richOptions.Theme == nil {
-						richOptions.Theme = &richtext.Theme{ParagraphSpacing: 0.65}
+						richOptions.Theme = defaultTextTheme(c.Theme())
 					}
 					codeSpans := codeSpanHook(c, doc, state)
 					findHighlight := findSpans(state)
@@ -218,27 +235,31 @@ func Editor(c *ui.Context, doc *Document, options ...Options) View {
 					richOptions.SpansVersion = int(rich.Version()) + state.imageLayoutVersion + state.find.rev
 					ui.Box(c).Grow(1).MinWidth(0).Children(func() {
 						text = richtext.EditorBase(c, rich, richOptions).Grow(1)
-						if items, enabled := opts.slash(state.m()); enabled && !richOptions.ReadOnly {
+						// What floats over the text would float over a dialog too.
+						covered := state.dialogOpen()
+						if items, enabled := opts.slash(state.m()); enabled && !richOptions.ReadOnly && !covered {
 							updateSlash(doc, state, items)
 							buildSlashMenu(c, doc, state, text)
 						} else {
 							closeSlash(state)
 						}
-						if !opts.NoEmoji && !richOptions.ReadOnly && !state.slashOpen {
+						if !opts.NoEmoji && !richOptions.ReadOnly && !state.slashOpen && !covered {
 							updateEmoji(doc, state)
 							buildEmojiMenu(c, doc, state, text)
 						} else {
 							closeEmoji(state)
 						}
-						if bubble && !opts.ReadOnly {
+						if bubble && !opts.ReadOnly && !covered {
 							buildBubbleMenu(c, doc, state, text)
 						}
 						buildImageInspector(c, doc, state, text)
 						ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Clip().PassThrough().Children(func() {
 							buildContentsLinks(c, doc, state, text)
 						})
-						buildObjectPanel(c, doc, state, text, richOptions.ReadOnly)
-						if !richOptions.ReadOnly {
+						if !covered {
+							buildObjectPanel(c, doc, state, text, richOptions.ReadOnly)
+						}
+						if !richOptions.ReadOnly && !covered {
 							buildTableActions(c, doc, state, opts)
 						}
 						buildCodeLanguageMenu(c, doc, state, text, readOnly)
@@ -247,7 +268,7 @@ func Editor(c *ui.Context, doc *Document, options ...Options) View {
 							if outline {
 								outlineBoxes = boxes
 							}
-							if handles {
+							if handles && !covered {
 								buildHandles(c, doc, state, opts, text, boxes)
 							}
 						}
@@ -265,9 +286,13 @@ func Editor(c *ui.Context, doc *Document, options ...Options) View {
 			buildTableDialog(c, doc, state, text)
 			buildCodeLanguageDialog(c, doc, state, text)
 		}
-		buildImageDrop(c, doc, state, root, text, opts)
 	})
 	return View{Element: text, Root: root, doc: doc, state: state}
+}
+
+// dialogOpen reports whether a dialog of the editor covers it, or is about to.
+func (state *editorState) dialogOpen() bool {
+	return state.settings.open || state.imageDrop.open || state.imagePasted != nil || state.table.open || state.codeLanguage.open
 }
 
 func documentScroll(doc *Document) func(ui.InputEvent) bool {
@@ -292,6 +317,34 @@ func chromeTheme(c *ui.Context, opts Options) *ui.Theme {
 func openLink(doc *Document, state *editorState) {
 	state.linkURL = doc.Formatting().Link
 	state.linkOpen = true
+}
+
+// defaultTextTheme is the text's theme unless Options.Theme gives one: code
+// within a line stands out, in its own color on a pill with room beside it.
+func defaultTextTheme(t *ui.Theme) *richtext.Theme {
+	// Light text is a dark window's.
+	code := ui.Hex("#a3123f")
+	if int(t.Text.R)+int(t.Text.G)+int(t.Text.B) > 384 {
+		code = ui.Hex("#ff8c82")
+	}
+	return &richtext.Theme{ParagraphSpacing: 0.65, InlineCode: code, CodeBackground: t.Text.Alpha(0.09), CodePadding: 3}
+}
+
+// openClicked opens a link of the document: web and mail addresses with the
+// system, others as the app does.
+func openClicked(state *editorState, link string) {
+	switch {
+	case ui.SafeToOpen(link):
+		state.services.OpenURL(link)
+	case state.canOpenLocal(link):
+		state.openLocal(link)
+	}
+}
+
+// canOpenLocal reports whether link is one for the app to open: not an
+// anchor within the document.
+func (state *editorState) canOpenLocal(link string) bool {
+	return state.openLocal != nil && link != "" && !strings.HasPrefix(link, "#") && !ui.SafeToOpen(link)
 }
 
 // m returns the texts of the editor: English for a component built apart from

@@ -123,7 +123,7 @@ func TestJustifyAndRuleCodecs(t *testing.T) {
 		Paragraph{Style: ParagraphStyle{Rule: true}},
 		Paragraph{Style: ParagraphStyle{Justify: true, Align: ui.Center}, Runs: []Run{{Text: "after"}}},
 	)
-	if got, want := in.Markdown(), "before\n\n---\n\nafter"; got != want {
+	if got, want := in.Markdown(), "before\n\n---\n\n<p style=\"text-align:justify;text-align-last:center\">after</p>"; got != want {
 		t.Fatalf("Markdown = %q, want %q", got, want)
 	}
 	parsed := ParseMarkdown("before\n\n---\n\nafter")

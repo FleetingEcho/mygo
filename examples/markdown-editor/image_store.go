@@ -9,12 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/mdeditor"
 )
@@ -39,12 +41,9 @@ func documentFolder() string {
 // escaped, so the Markdown stays valid when the folder moves.
 func storeImages(base string) mdeditor.ImageStore {
 	return func(ctx context.Context, files []mdeditor.ImageFile, folder string) (images []mdeditor.Image, err error) {
-		dir, err := resolveImageFolder(base, folder)
+		dir, err := makeFolder(base, folder)
 		if err != nil {
 			return nil, err
-		}
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return nil, fmt.Errorf("cannot create the folder %s: %w", dir, err)
 		}
 		var created []string
 		defer func() {
@@ -69,6 +68,79 @@ func storeImages(base string) mdeditor.ImageStore {
 			images = append(images, image)
 		}
 		return images, nil
+	}
+}
+
+// makeFolder resolves and creates the folder files are copied into: empty when
+// they stay where they are.
+func makeFolder(base, folder string) (string, error) {
+	if folder == "" {
+		return "", nil
+	}
+	dir, err := resolveImageFolder(base, folder)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("cannot create the folder %s: %w", dir, err)
+	}
+	return dir, nil
+}
+
+// maxCopiedFile bounds a file copied into the document's folder, which is
+// read whole.
+const maxCopiedFile = 100 << 20
+
+// storeFiles returns a FileStore that links to files where they are, or to
+// copies of them in a folder of the document's, made as storeImages makes
+// those of images.
+func storeFiles(base string) mdeditor.FileStore {
+	return func(ctx context.Context, paths []string, folder string) (links []mdeditor.File, err error) {
+		dir, err := makeFolder(base, folder)
+		if err != nil {
+			return nil, err
+		}
+		var created []string
+		defer func() {
+			if err != nil {
+				for _, path := range created {
+					os.Remove(path)
+				}
+			}
+		}()
+		for _, path := range paths {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			name := filepath.Base(path)
+			at := path
+			if dir != "" {
+				info, err := os.Stat(path)
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", name, err)
+				}
+				if !info.Mode().IsRegular() || info.Size() > maxCopiedFile {
+					return nil, fmt.Errorf("%s: not a file, or larger than 100 MB", name)
+				}
+				data, err := os.ReadFile(path)
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", name, err)
+				}
+				name = safeFileName(name)
+				var made bool
+				if at, made, err = place(dir, name, data); err != nil {
+					return nil, fmt.Errorf("%s: %w", name, err)
+				}
+				if made {
+					created = append(created, at)
+				}
+				name = filepath.Base(at)
+			} else if _, err := os.Stat(path); err != nil {
+				return nil, fmt.Errorf("%s: %w", name, err)
+			}
+			links = append(links, mdeditor.File{Name: name, URL: imageLink(base, at)})
+		}
+		return links, nil
 	}
 }
 
@@ -114,13 +186,16 @@ func storeImage(base, dir string, file mdeditor.ImageFile) (image mdeditor.Image
 	if err != nil {
 		return image, "", fmt.Errorf("not an image the editor can read: %w", err)
 	}
-	name := safeFileName(file.Name)
-	path, made, err := place(dir, name, data)
-	if err != nil {
-		return image, "", err
-	}
-	if made {
-		created = path
+	name, path := file.Name, file.Path
+	if dir != "" {
+		name = safeFileName(file.Name)
+		var made bool
+		if path, made, err = place(dir, name, data); err != nil {
+			return image, "", err
+		}
+		if made {
+			created = path
+		}
 	}
 	w, h := ui.ImageSize(decoded)
 	if w > 640 {
@@ -185,20 +260,20 @@ func safeFileName(name string) string {
 	return stem + strings.ToLower(ext)
 }
 
-// imageLink is how the document names the file: relative to its folder with
-// every segment escaped, which keeps a space or a parenthesis from ending the
-// Markdown link, or the absolute path when the file is outside it.
+// imageLink is how the document names a file: relative to its folder when
+// under it, else by its absolute path, with every segment escaped, which keeps
+// a space or a parenthesis from ending the Markdown link.
 func imageLink(base, path string) string {
 	if base != "" {
 		if rel, err := filepath.Rel(base, path); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			parts := strings.Split(filepath.ToSlash(rel), "/")
-			for i, p := range parts {
-				parts[i] = url.PathEscape(p)
-			}
-			return strings.Join(parts, "/")
+			path = rel
 		}
 	}
-	return path
+	parts := strings.Split(filepath.ToSlash(path), "/")
+	for i, p := range parts {
+		parts[i] = url.PathEscape(p)
+	}
+	return strings.Join(parts, "/")
 }
 
 // imageBytes returns the bytes of the file an image names: a web address,
@@ -259,4 +334,25 @@ func downloadName(img mdeditor.Image, data []byte) string {
 		ext = ".svg"
 	}
 	return safeFileName(strings.TrimSuffix(name, filepath.Ext(name)) + ext)
+}
+
+// openLocalLink shows the file a link of the document names in its folder. It
+// is not opened: a document must not be able to run a program.
+func (a *app) openLocalLink(link string) {
+	if u, err := url.Parse(link); err == nil && len(u.Scheme) > 1 {
+		return // another application's address; a drive letter is one rune
+	}
+	base := a.folderOf(a.preset)
+	go func() {
+		path, err := localPath(base, link)
+		if err != nil {
+			log.Printf("Open %s: %v", link, err)
+			return
+		}
+		mygo.Shell.ShowItemInFolder(path)
+	}()
+}
+
+func (a *app) fileOptions() (mdeditor.FileStore, func(string)) {
+	return storeFiles(a.folderOf(a.preset)), a.openLocalLink
 }

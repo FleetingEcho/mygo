@@ -178,6 +178,42 @@ func imageSide(s string) float32 {
 	return side(float32(v))
 }
 
+// imageSizes reads the size an img gives: its width and height, those of its
+// style, which win as in a browser, or the style's zoom.
+func imageSizes(at *Attachment, n *xhtml.Node) {
+	at.Width, at.Height = imageSide(attr(n, "width")), imageSide(attr(n, "height"))
+	for _, declaration := range strings.Split(attr(n, "style"), ";") {
+		name, value, ok := strings.Cut(declaration, ":")
+		if !ok {
+			continue
+		}
+		value = strings.ToLower(strings.TrimSpace(value))
+		switch strings.ToLower(strings.TrimSpace(name)) {
+		case "width":
+			if v := imageSide(value); v > 0 {
+				at.Width = v
+			}
+		case "height":
+			if v := imageSide(value); v > 0 {
+				at.Height = v
+			}
+		case "zoom":
+			number, percent := strings.CutSuffix(value, "%")
+			v, err := strconv.ParseFloat(strings.TrimSpace(number), 32)
+			if percent {
+				v /= 100
+			}
+			if err == nil && v > 0 && v <= 100 && v != 1 {
+				at.Zoom = float32(v)
+			}
+		}
+	}
+	if at.Zoom > 0 {
+		at.Width, at.Height = 0, 0
+	}
+	at.Sized = at.Width > 0 || at.Height > 0
+}
+
 // side returns v as an attachment's width or height: 0, for its picture's,
 // unless it is a size, not negative, infinite or not a number.
 func side(v float32) float32 {
@@ -276,7 +312,11 @@ func writeRun(b *strings.Builder, r Run) {
 	if at := a.Attachment; at != nil {
 		src := at.URL
 		w, h := at.size()
-		fmt.Fprintf(b, `<img src="%s" alt="%s" width="%d" height="%d">`, html.EscapeString(src), html.EscapeString(at.Name), int(w+0.5), int(h+0.5))
+		title := ""
+		if at.Title != "" {
+			title = ` title="` + html.EscapeString(at.Title) + `"`
+		}
+		fmt.Fprintf(b, `<img src="%s" alt="%s"%s width="%d" height="%d">`, html.EscapeString(src), html.EscapeString(at.Name), title, int(w+0.5), int(h+0.5))
 		return
 	}
 	var style []string
@@ -579,8 +619,8 @@ func (b *htmlBuilder) node(n *xhtml.Node, a Attributes) {
 		return
 	case atom.Img:
 		src, alt := attr(n, "src"), attr(n, "alt")
-		at := &Attachment{Name: alt, URL: src}
-		at.Width, at.Height = imageSide(attr(n, "width")), imageSide(attr(n, "height"))
+		at := &Attachment{Name: alt, URL: src, Title: attr(n, "title")}
+		imageSizes(at, n)
 		if data, ok := strings.CutPrefix(src, "data:"); ok {
 			if _, enc, ok := strings.Cut(data, ";base64,"); ok {
 				if raw, err := base64.StdEncoding.DecodeString(enc); err == nil && smallImage(raw) {
@@ -593,7 +633,7 @@ func (b *htmlBuilder) node(n *xhtml.Node, a Attributes) {
 		}
 		b.begin()
 		x := a.extending()
-		x.Attachment = at
+		x.Link, x.Attachment = a.Link, at
 		b.cur.Runs = append(b.cur.Runs, Run{Text: string(ObjectReplacement), Attributes: x})
 		b.space = false
 		return
@@ -699,6 +739,8 @@ func (b *htmlBuilder) node(n *xhtml.Node, a Attributes) {
 			b.style.Align = ui.Center
 		case "right":
 			b.style.Align = ui.End
+		case "justify":
+			b.style.Align, b.style.Justify = ui.Start, true
 		}
 	}
 	paras := len(b.paras)

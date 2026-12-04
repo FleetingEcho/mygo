@@ -159,6 +159,8 @@ type Messages struct {
 	ResizeImageRight string
 
 	// The dialog for dropped images, and what goes wrong with them.
+	AddFilesDialog  string // %d is the number of files
+	CopyDropped     string
 	AddImageDialog  string
 	AddImagesDialog string // %d is how many
 	AndMore         string // %d is how many
@@ -166,10 +168,27 @@ type Messages struct {
 	ImageFolder     string
 	FolderHint      string
 	FolderCreated   string
-	NotAnImage      string // %s is the file's name
-	ImagesBusy      string
-	ImageTooLarge   string
-	FilesSkipped    string // %d is how many
+	NameByContent   string // the dialog's switch for pasted pictures
+	DontAskAgain    string
+
+	// The settings dialog and its list of the document's images.
+	Settings         string // also the name of the button that opens it
+	Done, Save       string
+	FolderNote       string
+	AddWithoutAsking string
+	DocumentImages   string // %d is how many
+	SearchImages     string
+	NoImages         string
+	UnnamedImage     string
+	ShowInDocument   string
+	EditImage        string
+	ImageName        string
+	ImageAddress     string
+	NotAnImage       string // %s is the file's name
+	NotMarkdown      string // %s is the file's name
+	ImagesBusy       string
+	ImageTooLarge    string
+	FilesSkipped     string // %d is how many
 }
 
 // ColorNames name the colors of the text and background menus.
@@ -233,10 +252,16 @@ func DefaultMessages() Messages {
 		OriginalSize: "Original size", ReplaceImage: "Replace image", DownloadImage: "Download image", DeleteImage: "Delete image",
 		ResizeImageLeft: "Resize image left", ResizeImageRight: "Resize image right",
 
-		AddImageDialog: "Add image", AddImagesDialog: "Add %d images", AndMore: "and %d more",
+		AddFilesDialog: "Add %d files", CopyDropped: "Copy dropped files into the folder", AddImageDialog: "Add image", AddImagesDialog: "Add %d images", AndMore: "and %d more",
 		CopyIntoFolder: "Copy into folder", ImageFolder: "Image folder",
 		FolderHint: "Relative to the document's folder. Created when missing.", FolderCreated: "Created when missing. Links in the document stay relative.",
-		NotAnImage: "%s is not an image", ImagesBusy: "Images are still being added", ImageTooLarge: "The picture on the clipboard is too large",
+		NameByContent: "Name by content, one file per picture", DontAskAgain: "Don't ask again",
+		Settings: "Settings", Done: "Done", Save: "Save", AddWithoutAsking: "Add without asking",
+		FolderNote:     "For pictures pasted, and files copied, from now on. Those already added stay where they are.",
+		DocumentImages: "Images in this document (%d)", SearchImages: "Search images", NoImages: "No images yet",
+		UnnamedImage: "Unnamed image", ShowInDocument: "Show in document", EditImage: "Edit name and address",
+		ImageName: "Name", ImageAddress: "Address",
+		NotAnImage: "%s is not an image", NotMarkdown: "%s is not a Markdown file", ImagesBusy: "Images are still being added", ImageTooLarge: "The picture on the clipboard is too large",
 		FilesSkipped: "%d dropped files are not images and were skipped",
 	}
 }

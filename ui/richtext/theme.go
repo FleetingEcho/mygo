@@ -60,6 +60,11 @@ type Theme struct {
 	CodeFont string
 	CodeSize float32
 	Code     ui.Color
+	// InlineCode colors code within text, in place of Code. Zero is Code.
+	InlineCode ui.Color
+	// CodePadding is the room in DIPs beside code within text, which also
+	// shows apart the two places of the caret at its edges. Zero is none.
+	CodePadding float32
 	// CodeBackground is behind code within text, which it hugs with
 	// rounded corners.
 	CodeBackground ui.Color

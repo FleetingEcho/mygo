@@ -32,6 +32,7 @@ func beginImageLoad(state *editorState, replaceAt int, load func(context.Context
 	if state.imageLoading {
 		return false
 	}
+	state.imageFailed = nil
 	state.imageReplaceAt = replaceAt
 	state.imageReplaceOriginal = nil
 	state.imageLoading = true
@@ -61,13 +62,20 @@ func drainImageResults(doc *Document, state *editorState) {
 			state.imageLoading = false
 			state.imageCancel = nil
 			if result.err != nil {
-				if !errors.Is(result.err, context.Canceled) && state.onError != nil {
-					state.onError(result.err)
+				if !errors.Is(result.err, context.Canceled) {
+					if state.imageFailed != nil {
+						state.imageFailed()
+					}
+					state.report(result.err)
 				}
 				continue
 			}
 			for _, image := range append(result.images, result.image) {
 				if image.Source == nil && image.URL == "" && image.Name == "" {
+					continue
+				}
+				if image.link {
+					insertFileLink(doc, image.Name, image.URL)
 					continue
 				}
 				attachment := &richtext.Attachment{
@@ -94,6 +102,8 @@ func replaceAttachment(doc *Document, at int, attachment, expected *richtext.Att
 	cloned := *old
 	cloned.Image = attachment.Image
 	cloned.Name, cloned.URL = attachment.Name, attachment.URL
+	// Another picture: not the title, the size or the zoom of the one before.
+	cloned.Title, cloned.Zoom, cloned.Sized = "", 0, false
 	if attachment.Width > 0 {
 		cloned.Width = attachment.Width
 	}
@@ -133,5 +143,38 @@ func insertBlockImage(doc *Document, image *richtext.Attachment) {
 			*style = richtext.ParagraphStyle{}
 		})
 		e.Select(imageAt+2, imageAt+2)
+	})
+}
+
+// insertFileLink inserts a link to a file in its own paragraph and moves the
+// caret to a following one, as for an image.
+func insertFileLink(doc *Document, name, url string) {
+	if name == "" {
+		name = url
+	}
+	if name == "" {
+		return
+	}
+	text := doc.Text()
+	anchor, caret := doc.Selection()
+	if anchor > caret {
+		anchor, caret = caret, anchor
+	}
+	start := anchor
+	if paragraphStart, _ := text.ParagraphRange(anchor); anchor > paragraphStart {
+		start++
+	}
+	doc.Edit(func(e *richtext.Edit) {
+		prefix := ""
+		if start > anchor {
+			prefix = "\n"
+		}
+		e.ReplaceString(anchor, caret, prefix+"\n", richtext.Attributes{})
+		e.FormatParagraphs(start, start, func(style *richtext.ParagraphStyle) {
+			*style = richtext.ParagraphStyle{}
+		})
+		e.ReplaceString(start, start, name, richtext.Attributes{Link: url})
+		after := start + len([]rune(name)) + 1
+		e.Select(after, after)
 	})
 }

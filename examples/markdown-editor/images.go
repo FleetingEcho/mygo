@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -26,12 +27,17 @@ const maxImageBytes = 20 << 20
 // Everything but fetch runs on the UI thread. A nil fetch loads nothing,
 // which keeps tests off the network and the disk.
 type imageStore struct {
-	fetch    func(url string) ([]byte, error)
-	images   map[string]ui.ImageSource
-	state    map[string]loadState
+	// fetch reads an image a document names, relative to base, its folder.
+	fetch    func(base, url string) ([]byte, error)
+	folders  map[*mdeditor.Document]string // of the documents opened from files
+	images   map[imageKey]ui.ImageSource
+	state    map[imageKey]loadState
 	done     chan loadedImage
 	scanned  map[*mdeditor.Document]uint64
 	scanning bool
+	// met are the attachments seen without a picture: one is painted for once,
+	// so that undoing that paint goes on to the edit before it.
+	met map[*richtext.Attachment]bool
 }
 
 type loadState uint8
@@ -42,8 +48,12 @@ const (
 	failed
 )
 
+// imageKey is an image of a folder: two documents may name different files
+// alike.
+type imageKey struct{ base, url string }
+
 type loadedImage struct {
-	url   string
+	key   imageKey
 	image ui.ImageSource
 	err   error
 }
@@ -54,10 +64,12 @@ type placeholderSize struct{ w, h float32 }
 
 func newImageStore() *imageStore {
 	return &imageStore{
-		images:  map[string]ui.ImageSource{},
-		state:   map[string]loadState{},
+		folders: map[*mdeditor.Document]string{},
+		images:  map[imageKey]ui.ImageSource{},
+		state:   map[imageKey]loadState{},
 		done:    make(chan loadedImage, 16),
 		scanned: map[*mdeditor.Document]uint64{},
+		met:     map[*richtext.Attachment]bool{},
 	}
 }
 
@@ -70,11 +82,11 @@ func (s *imageStore) pump(services ui.Services, docs []*mdeditor.Document) {
 		select {
 		case result := <-s.done:
 			if result.err != nil {
-				s.state[result.url] = failed
-				fmt.Fprintf(os.Stderr, "markdown-editor: image %s: %v\n", result.url, result.err)
+				s.state[result.key] = failed
+				fmt.Fprintf(os.Stderr, "markdown-editor: image %s: %v\n", result.key.url, result.err)
 				continue
 			}
-			s.images[result.url], s.state[result.url] = result.image, loaded
+			s.images[result.key], s.state[result.key] = result.image, loaded
 			arrived = true
 		default:
 			s.scan(services, docs, arrived)
@@ -91,38 +103,44 @@ func (s *imageStore) scan(services ui.Services, docs []*mdeditor.Document, arriv
 		}
 		s.scanned[doc] = version
 		text := doc.Text()
+		bare := false
 		for _, run := range text.Runs(0, text.Len()) {
 			if at := run.Attributes.Attachment; at != nil && at.Image == nil {
-				s.request(services, at.URL)
+				s.request(services, imageKey{s.folders[doc], at.URL})
+				// An address changed in the editor leaves nothing to show,
+				// though its picture may be here already.
+				if at.Draw == nil && at.Kind == richtext.ImageObject && !s.met[at] {
+					s.met[at], bare = true, true
+				}
 			}
 		}
-		if arrived {
+		if arrived || bare {
 			restoreDemoImage(doc, s)
 			s.scanned[doc] = doc.Rich().Version()
 		}
 	}
 }
 
-func (s *imageStore) request(services ui.Services, url string) {
-	if s.fetch == nil || url == "" || url == "editor-preview.png" || s.state[url] != 0 {
+func (s *imageStore) request(services ui.Services, key imageKey) {
+	if s.fetch == nil || key.url == "" || key.url == "editor-preview.png" || s.state[key] != 0 {
 		return
 	}
-	s.state[url] = loading
+	s.state[key] = loading
 	fetch, done := s.fetch, s.done
 	go func() {
-		data, err := fetch(url)
+		data, err := fetch(key.base, key.url)
 		var image ui.ImageSource
 		if err == nil {
 			image, err = ui.DecodeImage(data)
 		}
-		done <- loadedImage{url: url, image: image, err: err}
+		done <- loadedImage{key: key, image: image, err: err}
 		services.Invalidate()
 	}()
 }
 
-// fetchImage reads an image from the web or from a file below the working
-// directory. Markdown is not trusted with other paths.
-func fetchImage(url string) ([]byte, error) {
+// fetchImage reads an image from the web or from a file, relative to base, the
+// document's folder (the working directory when empty), unless absolute.
+func fetchImage(base, url string) ([]byte, error) {
 	var body io.ReadCloser
 	switch {
 	case strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "http://"):
@@ -139,9 +157,9 @@ func fetchImage(url string) ([]byte, error) {
 	case strings.Contains(url, "://") || strings.HasPrefix(url, "#"):
 		return nil, errors.New("unsupported address")
 	default:
-		name := filepath.FromSlash(path.Clean(strings.SplitN(url, "?", 2)[0]))
-		if filepath.IsAbs(name) || name == ".." || strings.HasPrefix(name, ".."+string(filepath.Separator)) {
-			return nil, errors.New("path is outside the working directory")
+		name, err := localPath(base, url)
+		if err != nil {
+			return nil, err
 		}
 		file, err := os.Open(name)
 		if err != nil {
@@ -174,7 +192,7 @@ func paintDemoImages(doc *mdeditor.Document, images *imageStore) {
 				continue
 			}
 			cloned := *at
-			switch picture := images.picture(at.URL); {
+			switch picture := images.picture(doc, at.URL); {
 			case at.URL == "editor-preview.png":
 				if at.Draw != nil {
 					continue
@@ -198,11 +216,11 @@ func paintDemoImages(doc *mdeditor.Document, images *imageStore) {
 	})
 }
 
-func (s *imageStore) picture(url string) ui.ImageSource {
+func (s *imageStore) picture(doc *mdeditor.Document, url string) ui.ImageSource {
 	if s == nil {
 		return nil
 	}
-	return s.images[url]
+	return s.images[imageKey{s.folders[doc], url}]
 }
 
 func drawEditorPreview(p *ui.Painter, r ui.Rect) {
@@ -236,6 +254,9 @@ func placeholderImage(at *richtext.Attachment) {
 	case at.Width > 0 && at.Height > 0:
 	case badge:
 		at.Width, at.Height = float32(16+7*len([]rune(label))), 20
+	case at.Sized:
+		// The document gives one side, which stands for both: a side
+		// filled in here would be written as the document's.
 	case at.Width > 0:
 		at.Height = at.Width
 	default:
@@ -254,4 +275,29 @@ func placeholderImage(at *richtext.Attachment) {
 			p.TextLayout(text, r.X+(r.W-tw)/2, r.Y+(r.H-th)/2, ui.RGB(255, 255, 255))
 		})
 	}
+}
+
+// localPath returns the file a document's link names, relative to base unless
+// absolute, which has to be an ordinary file. A path on another machine is
+// refused: opening one would sign in to whatever the document names.
+func localPath(base, link string) (string, error) {
+	name := strings.SplitN(strings.SplitN(link, "#", 2)[0], "?", 2)[0]
+	if unescaped, err := neturl.PathUnescape(name); err == nil {
+		name = unescaped
+	}
+	if name == "" || strings.HasPrefix(name, `\\`) || strings.HasPrefix(name, "//") {
+		return "", errors.New("not a local file")
+	}
+	name = filepath.FromSlash(name)
+	if !filepath.IsAbs(name) {
+		name = filepath.Join(base, name)
+	}
+	info, err := os.Stat(name)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("not a file")
+	}
+	return name, nil
 }

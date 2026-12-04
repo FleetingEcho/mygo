@@ -24,13 +24,23 @@ type app struct {
 	docs       [2]*mdeditor.Document
 	bindings   [2]*mdeditor.Binding
 	images     *imageStore
-	folder     string // the document's folder, where dropped images are copied
-	win        *mygo.Window
+	folder     string    // the document's folder, where dropped images are copied
+	settingsOf [2]string // the folder whose settings each document has
+	files      [2]string // the Markdown file each document was opened from
+	opened     chan openedFile
+	opening    bool   // a dropped file is being read or asked about
+	locale     string // the window's language
+	// confirm asks the user, off the UI thread, before a file replaces a
+	// document. Nil replaces without asking.
+	confirm  func(mygo.MessageOptions) (bool, error)
+	win      *mygo.Window
+	services ui.Services
 }
 
 func newApp() *app {
 	a := &app{
 		folder: documentFolder(),
+		opened: make(chan openedFile, 4),
 		preset: int(mdeditor.Notion),
 		docs: [2]*mdeditor.Document{
 			mdeditor.NewDocument(`# Formatting scratchpad
@@ -293,11 +303,21 @@ func restoreDemoImage(doc *mdeditor.Document, images *imageStore) {
 func cMuted() ui.Color { return ui.RGBA(255, 255, 255, 0.75) }
 
 func (a *app) view(c *ui.Context) {
+	a.services, a.locale = c.Services(), c.Locale()
+	a.takeOpened()
+	a.loadSettings()
 	a.images.pump(c.Services(), a.docs[:])
-	ui.Column(c).Fill().Children(func() {
+	window := ui.Column(c).Fill()
+	// A Markdown file dropped beside the editor opens too.
+	a.dropMarkdown(window.DroppedFiles())
+	window.Children(func() {
 		ui.Row(c).Gap(10).Padding(8, 14).AlignItems(ui.Center).Children(func() {
 			ui.Segmented(c, &a.preset, "Simple", "Notion").Label("Editor preset")
-			ui.Text(c, "one rich-text engine · two presets").TextColor(c.Theme().TextMuted).FontSize(12)
+			about := "one rich-text engine · two presets"
+			if file := a.files[a.preset]; file != "" {
+				about = file
+			}
+			ui.Text(c, about).SingleLine().MinWidth(0).TextColor(c.Theme().TextMuted).FontSize(12)
 			ui.Toggle(c, &a.split, "Side by side")
 		})
 		doc := a.docs[a.preset]
@@ -314,14 +334,57 @@ func (a *app) view(c *ui.Context) {
 	})
 }
 
+// folderOf is a document's folder, its project: where the file it was opened
+// from is, and the app's for the samples.
+func (a *app) folderOf(preset int) string {
+	if file := a.files[preset]; file != "" {
+		return filepath.Dir(file)
+	}
+	return a.folder
+}
+
+// loadSettings gives the documents the settings their projects keep.
+func (a *app) loadSettings() {
+	for i, doc := range a.docs {
+		folder := a.folderOf(i)
+		if a.settingsOf[i] == folder {
+			continue
+		}
+		a.settingsOf[i] = folder
+		settings, ok, err := loadImageSettings(folder)
+		if err != nil {
+			log.Printf("Project settings: %v", err)
+		}
+		if ok {
+			doc.SetImageSettings(settings)
+		}
+	}
+}
+
+// keepImageSettings saves what the user changed as the project's, which all of
+// its documents then have.
+func (a *app) keepImageSettings(settings mdeditor.ImageSettings) {
+	project := a.folderOf(a.preset)
+	for i, doc := range a.docs {
+		if a.folderOf(i) == project {
+			doc.SetImageSettings(settings)
+		}
+	}
+	if err := saveImageSettings(project, settings); err != nil {
+		log.Printf("Project settings: %v", err)
+	}
+}
+
 // visualEditor builds the visual pane. Beside the source it is a read-only
 // preview: while both are open only the source is edited, which keeps the two
 // from fighting over states Markdown cannot spell (empty list items, empty
 // paragraphs with alignment). Close the source to edit visually.
 func (a *app) visualEditor(c *ui.Context, doc *mdeditor.Document, preview bool) mdeditor.View {
-	options := mdeditor.Options{Preset: mdeditor.Preset(a.preset), ReadOnly: preview, SourceMode: true, StatusBar: true, Messages: editorMessages(c.Locale()),
-		ImagePicker: a.pickImage, ImageStore: storeImages(a.folder), ImageBase: a.folder, DownloadMarkdown: a.downloadMarkdown, DownloadImage: a.downloadImage, OnError: func(err error) { log.Print(err) }}
-	return mdeditor.Editor(c.Key(a.preset), doc, options)
+	files, openLocal := a.fileOptions()
+	options := mdeditor.Options{FileStore: files, OpenLocalLink: openLocal, Preset: mdeditor.Preset(a.preset), ReadOnly: preview, SourceMode: true, StatusBar: true, Messages: editorMessages(c.Locale()),
+		ImagePicker: a.pickImage, ImageStore: storeImages(a.folderOf(a.preset)), ImageBase: a.folderOf(a.preset), OpenMarkdown: a.openMarkdownOption(), DownloadMarkdown: a.downloadMarkdown, DownloadImage: a.downloadImage, OnImageSettings: a.keepImageSettings, OnError: func(err error) { log.Print(err) }}
+	// A document opened from a file starts an editor of its own.
+	return mdeditor.Editor(c.Key(doc), doc, options)
 }
 
 func (a *app) splitView(c *ui.Context, doc *mdeditor.Document) {
@@ -389,6 +452,7 @@ func (a *app) pickImage(ctx context.Context) (mdeditor.Image, error) {
 func main() {
 	a := newApp()
 	a.images.fetch = fetchImage
+	a.confirm = a.askToReplace
 	mygo.App.WhenReady(func() {
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title: "Markdown Editor", Width: 1000, Height: 720,

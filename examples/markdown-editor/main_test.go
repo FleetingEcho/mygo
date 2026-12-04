@@ -376,7 +376,7 @@ func TestImagesLoadIntoTheDocument(t *testing.T) {
 	a := newApp()
 	a.preset = int(mdeditor.Notion)
 	doc := a.docs[mdeditor.Notion]
-	a.images.fetch = func(url string) ([]byte, error) {
+	a.images.fetch = func(_, url string) ([]byte, error) {
 		if url != badge {
 			return nil, errors.New("not found")
 		}
@@ -397,8 +397,12 @@ func TestImagesLoadIntoTheDocument(t *testing.T) {
 		at := attachment(badge)
 		return at != nil && at.Image != nil && at.Draw == nil
 	})
-	if at := attachment("docs/icon.png"); at == nil || at.Image != nil || at.Draw == nil || at.Width != 96 || at.Height != 96 {
+	if at := attachment("docs/icon.png"); at == nil || at.Image != nil || at.Draw == nil || at.Width != 96 || at.Height != 0 {
 		t.Fatalf("an image that failed to load keeps its labeled placeholder: %+v", at)
+	}
+	// The placeholder gives the document no size of its own.
+	if got := doc.Markdown(); !strings.Contains(got, `<img src="docs/icon.png" alt="lazygitGo icon" width="96">`) {
+		t.Fatalf("the sizes of the document's pictures changed: %s", got)
 	}
 }
 

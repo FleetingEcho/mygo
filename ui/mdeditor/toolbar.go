@@ -70,6 +70,9 @@ func toolbarRow(c *ui.Context, doc *Document, rich *richtext.Document, config *T
 			if iconButton(c, icons.download, m.DownloadMarkdown, state.downloadMarkdown == nil).Clicked() {
 				state.downloadMarkdown(doc.Markdown())
 			}
+			if state.settingsEnabled && iconButton(c, icons.settings, m.Settings, false).Clicked() {
+				openSettings(doc, state)
+			}
 		}).Label(m.DocumentActions).Gap(0).Padding(c.Theme().Space(1), c.Theme().Space(1), c.Theme().Space(1), 0).Shrink(0)
 	})
 }
@@ -230,8 +233,12 @@ func buildLinkPopover(c *ui.Context, doc *Document, state *editorState, anchor u
 				apply()
 			}
 			link := doc.Formatting().Link
-			if ui.Button(c, m.Open).Disabled(!ui.SafeToOpen(link)).Clicked() {
-				c.Services().OpenURL(link)
+			if ui.Button(c, m.Open).Disabled(!ui.SafeToOpen(link) && !state.canOpenLocal(link)).Clicked() {
+				if ui.SafeToOpen(link) {
+					c.Services().OpenURL(link)
+				} else {
+					state.openLocal(link)
+				}
 				state.linkOpen = false
 			}
 			if ui.Button(c, m.Remove).Disabled(readOnly || link == "").Clicked() {

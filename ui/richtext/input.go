@@ -36,8 +36,10 @@ func (v *view) input(ev ui.InputEvent) bool {
 			return false
 		}
 		v.compose = ""
-		v.insert(ev.Text)
-		v.typed(ev.Text)
+		if !v.wrapCode(ev.Text) {
+			v.insert(ev.Text)
+			v.typed(ev.Text)
+		}
 		v.blinkStart = ev.Time
 		return true
 	case ui.InputCommand:
@@ -278,6 +280,7 @@ func (v *view) key(key ui.Key, mods ui.Modifiers) bool {
 	switch key {
 	case ui.KeyLeft, ui.KeyRight:
 		left := key == ui.KeyLeft
+		from, crossed := v.caret, false
 		switch {
 		case m == ui.Alt && !mac:
 			return false // back and forward
@@ -296,12 +299,21 @@ func (v *view) key(key ui.Key, mods ui.Modifiers) bool {
 			v.moveTo(a, ui.TextDownstream, false)
 		case a != z && !shift:
 			v.moveTo(z, ui.TextDownstream, false)
+		case m == 0 && a == z && v.crossEdge(left):
+			crossed = true
 		case left:
 			i, aff := v.visual(-1)
 			v.moveTo(i, aff, shift)
 		default:
 			i, aff := v.visual(1)
 			v.moveTo(i, aff, shift)
+		}
+		switch {
+		case crossed || m != 0 || a != z:
+		case v.caret != from:
+			v.reachEdge(left)
+		default:
+			v.clickEdge() // moved between the places of one offset
 		}
 		v.hasDesired = false
 		return true
@@ -613,6 +625,11 @@ func (v *view) press(ev ui.InputEvent) bool {
 	v.pressPoint = ui.Point{X: ev.X, Y: ev.Y}
 	if ev.Clicks == 1 && ev.Mods&ui.Shift == 0 {
 		v.pressLink = v.linkAt(x, y)
+		// A click on a linked picture that is the app's to select opens
+		// nothing.
+		if v.pressLink != "" && v.opts.PictureLinksNeedCommand && !v.opts.ReadOnly && ev.Mods&ui.Cmd == 0 && (v.onImage(i, ev) || v.onImage(i-1, ev)) {
+			v.pressLink = ""
+		}
 	}
 	v.dragging = true
 	v.hasDesired = false
@@ -694,6 +711,9 @@ func (v *view) release(ev ui.InputEvent) bool {
 		return false
 	}
 	v.dragging = false
+	if v.caret == v.selAnchor && !ev.Canceled {
+		v.clickEdge()
+	}
 	link := v.pressLink
 	v.pressLink = ""
 	// A press the system took opens no link.
@@ -839,4 +859,17 @@ func (v *view) dragThumb(y float32) {
 // menu builds the editor's context menu.
 func (v *view) menu(m *ui.Menu) {
 	m.EditItems()
+}
+
+// onImage reports whether the event is on the picture at rune i.
+func (v *view) onImage(i int, ev ui.InputEvent) bool {
+	if i < 0 || i >= v.shown.Len() {
+		return false
+	}
+	at := v.shown.AttributesAt(i).Attachment
+	if at == nil || at.Kind != ImageObject {
+		return false
+	}
+	r := v.attachmentRect(i)
+	return ev.X >= r.X && ev.X < r.X+r.W && ev.Y >= r.Y && ev.Y < r.Y+r.H
 }

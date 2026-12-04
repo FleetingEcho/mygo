@@ -40,7 +40,7 @@ var tableCases = []struct {
 	{name: "header only", md: "| a | b |\n| --- | --- |"},
 	{name: "images and an app's own URLs in cells", md: "| Image | Embed |\n| --- | --- |\n| ![chart](https://example.com/chart.png) | ![Board](app:embed/board) |"},
 	{name: "escapes, entities, CJK, emoji", md: "| Text |\n| --- |\n| \\*not bold\\* &amp; 会议 🎉 # not a heading |"},
-	{name: "image with a link around it", md: "| Shot |\n| --- |\n| [![chart](https://example.com/c.png)](https://example.com) |", lost: "the link around the image, which the editor drops outside tables too"},
+	{name: "image with a link around it", md: "| Shot |\n| --- |\n| [![chart](https://example.com/c.png)](https://example.com) |"},
 	{name: "in a list item", md: "- Notes\n\n    | a | b |\n    | --- | --- |\n    | 1 | 2 |"},
 	{name: "right under a paragraph", md: "The plan:\n| a | b |\n| --- | --- |\n| 1 | 2 |"},
 	{name: "HTML marks in a cell", md: "| a |\n| --- |\n| <b>bold</b> <s>gone</s> |", lost: "nothing seen: <b> and <s> come back as ** and ~~ (<strong>, <del>)"},

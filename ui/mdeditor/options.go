@@ -74,6 +74,8 @@ type Image struct {
 	Width, Height float32
 	// Draw optionally paints instead of Source, for app-generated previews.
 	Draw func(*ui.Painter, ui.Rect)
+	// link marks a File among the images to insert.
+	link bool
 }
 
 // ImagePicker chooses and decodes an image off the main thread. The editor
@@ -83,21 +85,39 @@ type ImagePicker func(ctx context.Context) (Image, error)
 
 // ImageFile is an image the user brought into the editor: a file dropped on
 // it, which has a Path, or a picture pasted from the clipboard, which has Data
-// (PNG) and a generated Name such as "image-20261203-153012.png".
+// (PNG) and a generated Name: of its content, as "image-1f3a9c0b5d2e4a76.png",
+// or of the time, as "image-20261203-153012.png", when the user turned naming
+// by content off in the dialog.
 type ImageFile struct {
 	Name string
 	Path string
 	Data []byte
 }
 
-// ImageStore stores the images dropped on or pasted into the editor, after the
-// user chose the folder in the editor's dialog, and returns each as an Image to
-// insert, in the order of files. It runs off the main thread. folder is what
-// the user typed, relative to the document's folder unless absolute: the store
-// resolves it, creates it, and says why it cannot (an error is reported to
-// OnError and inserts nothing). The editor only reads the files' names; copying,
+// ImageStore takes the images dropped on or pasted into the editor and returns
+// each as an Image to insert, in the order of files. It runs off the main
+// thread. An empty folder, as for dropped files unless the user chose to have
+// them copied (ImageSettings.CopyDropped), leaves each file where it is: the
+// Image names it there, relative to the document's folder when under it.
+// Otherwise the images go in folder, which the user chose in the editor's
+// dialog (once for a document, unless the user asks to be asked each time), as
+// pasted pictures always do. folder is what the user typed, relative to the
+// document's folder unless absolute: the store resolves it, creates it, and
+// says why it cannot (an error is reported to OnError and inserts nothing). The editor only reads the files' names; copying,
 // naming and decoding are the app's, as with ImagePicker.
 type ImageStore func(ctx context.Context, files []ImageFile, folder string) ([]Image, error)
+
+// File is a file other than an image, as the editor links to it: Name is the
+// link's text, URL its address.
+type File struct {
+	Name, URL string
+}
+
+// FileStore takes the files other than images dropped on or pasted into the
+// editor, and returns a link to each, in the order of paths. folder says where
+// they go, as for ImageStore, and when empty they stay where they are. It runs
+// off the main thread.
+type FileStore func(ctx context.Context, paths []string, folder string) ([]File, error)
 
 // Options configure Editor. Zero values choose a Simple editor with its
 // standard toolbar and a 720-DIP maximum reading column.
@@ -151,6 +171,25 @@ type Options struct {
 	// ImageStore puts them there. Nil leaves drops to the window and a paste of
 	// a picture does nothing.
 	ImageStore ImageStore
+	// FileStore enables dropping files other than images on the editor, and
+	// pasting files copied in the file manager: each becomes a link. Nil takes
+	// no such files.
+	FileStore FileStore
+	// OpenLocalLink receives, on the UI thread, a link clicked that is not a web
+	// or mail address, as one to a file beside the document. The editor opens
+	// no such link itself: what a document names can run programs, so the app
+	// decides, by showing the file in its folder for instance. Nil leaves them.
+	OpenLocalLink func(link string)
+	// OnImageSettings receives, on the UI thread, the document's settings of
+	// images when the user changed them: the app keeps them, and gives them
+	// back with Document.SetImageSettings.
+	OnImageSettings func(ImageSettings)
+	// OpenMarkdown receives the path of a Markdown file (.md, .markdown,
+	// .mdown or .mkd) dropped on the editor, on the UI thread: the app reads it,
+	// off that thread, and shows it, as in a new Document. Of several the first
+	// is given, and what else was dropped with it is left. It is called in a
+	// read-only editor too. Nil takes no Markdown files.
+	OpenMarkdown func(path string)
 	// ImageFolder is the folder the dialog proposes, "assets" when empty.
 	ImageFolder string
 	// ImageBase is the folder of the saved document, which the dialog shows

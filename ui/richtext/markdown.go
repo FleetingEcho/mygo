@@ -1,6 +1,7 @@
 package richtext
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -13,8 +14,9 @@ import (
 // lists and task lists, quotations, fenced blocks of code, **bold**,
 // *italic*, ~~strikethrough~~, `code`, links and images; underlines are
 // HTML's <u>, which Markdown keeps. Body paragraphs are apart by a blank
-// line, so that they stay paragraphs; alignment, fonts and colors have no
-// Markdown and are left out.
+// line, so that they stay paragraphs. An aligned or justified paragraph or
+// heading is written as HTML, <p align="center">; the alignment of lists,
+// fonts and colors have no Markdown and are left out.
 func (t Text) Markdown() string { return t.markdown(false) }
 
 // markdown writes t as Markdown. With emptyParagraphs, an empty plain
@@ -92,6 +94,10 @@ func (t Text) markdown(emptyParagraphs bool) string {
 			b.WriteString(quote + "[!" + st.Callout + "]\n")
 		}
 		switch {
+		case writtenAsHTML(p) && (len(p.Runs) > 0 || emptyParagraphs):
+			b.WriteString(quote)
+			writeHTMLParagraph(&b, p)
+			continue
 		case st.Rule:
 			rule := "---"
 			if i == 0 && hasRuleAfter(paras) {
@@ -519,7 +525,7 @@ func (m mark) close(html bool) string {
 // start a block at the start of the paragraph is escaped, as the text
 // of an item or a heading too.
 func writeMarkdownRuns(b *strings.Builder, runs []Run) {
-	runs = displaced(runs)
+	runs = displaced(joinImageLine(runs))
 	if mathDollars(runs) {
 		// Text that would read as math keeps its dollar signs escaped.
 		var w strings.Builder
@@ -653,7 +659,8 @@ func renderRuns(runs []Run, html map[delimKey]bool) (string, []delim) {
 				first = false
 				continue
 			}
-			b.WriteString("![" + escapeMarkdown(at.Name) + "](" + markdownURL(at.URL) + ")")
+			link := safeLink(r.Attributes.Link)
+			writeMarkdownImage(&b, at, link)
 			first = false
 			continue
 		}
@@ -916,6 +923,44 @@ func markdownURL(u string) string {
 	}
 	return u
 }
+
+// joinImageLine puts the line under a first line that is one image of HTML on
+// that line: a line of one tag would start a block of HTML, which takes the
+// lines under it as they are.
+func joinImageLine(runs []Run) []Run {
+	if len(runs) < 2 || runs[0].Text != string(ObjectReplacement) || runs[0].Attributes.Link != "" || !runs[1].Attributes.SoftBreak {
+		return runs
+	}
+	rest, ok := strings.CutPrefix(runs[1].Text, string(CellLineBreak))
+	if at := runs[0].Attributes.Attachment; !ok || at == nil || !at.asHTML() {
+		return runs
+	}
+	runs = slices.Clone(runs)
+	runs[1].Text, runs[1].Attributes.SoftBreak = " "+rest, false
+	return runs
+}
+
+// writeMarkdownImage writes an image, within a link when it has one: as HTML
+// when it has a size or a zoom, which Markdown cannot spell.
+func writeMarkdownImage(b *strings.Builder, at *Attachment, link string) {
+	if link != "" {
+		b.WriteString("[")
+	}
+	if at.asHTML() {
+		writeHTMLImage(b, at, "")
+	} else {
+		b.WriteString("![" + escapeMarkdown(at.Name) + "](" + markdownURL(at.URL))
+		if at.Title != "" {
+			b.WriteString(` "` + titleEscaper.Replace(at.Title) + `"`)
+		}
+		b.WriteString(")")
+	}
+	if link != "" {
+		b.WriteString("](" + markdownURL(link) + ")")
+	}
+}
+
+var titleEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", " ", "\r", " ", "&", `\&`)
 
 // spellEdgeSpaces writes the spaces that begin and end b after from as
 // character references: a paragraph's leading and trailing spaces are not part

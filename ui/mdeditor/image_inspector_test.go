@@ -94,6 +94,18 @@ func TestImageResizeBySideHandleAndUndo(t *testing.T) {
 	if after == nil || after.Width != 260 || after.Height != 130 {
 		t.Fatalf("resized attachment = %+v", after)
 	}
+	// Markdown has no sizes: a picture the user sized is written as HTML, and
+	// reads back at that size; at its original size it is Markdown again.
+	written := doc.Markdown()
+	again := NewDocument(written).Text().AttributesAt(0).Attachment
+	if !strings.Contains(written, `width="260" height="130"`) || again == nil || again.Width != 260 {
+		t.Fatalf("Markdown of the resized picture = %q", written)
+	}
+	resizeImage(doc, 0, ui.Point{})
+	if got := doc.Markdown(); strings.Contains(got, "<img") {
+		t.Fatalf("Markdown at the original size = %q", got)
+	}
+	doc.Undo()
 	doc.Undo()
 	if doc.Text().AttributesAt(0).Attachment.Width != before.AttributesAt(0).Attachment.Width {
 		t.Fatal("one Undo did not restore the original image size")
@@ -186,5 +198,42 @@ func TestImageDownloadGivesTheImageToTheApp(t *testing.T) {
 	_ = tt.Click("Download image")
 	if len(got) != 1 {
 		t.Fatalf("a disabled Download button called the app: %+v", got)
+	}
+}
+
+// The frame of a selected picture is cut where the text is, as the picture.
+func TestSelectedImageFrameStaysInTheText(t *testing.T) {
+	doc := NewDocument(strings.Repeat("A paragraph to scroll through.\n\n", 40))
+	doc.SetSelection(0, 0)
+	insertBlockImage(doc, &richtext.Attachment{Name: "Preview", Width: 240, Height: 300})
+	doc.SetSelection(0, 0)
+	var view View
+	var text ui.Rect
+	tt := ui.NewTester(func(c *ui.Context) {
+		view = Editor(c, doc, Options{Preset: Notion})
+		text = view.Bounds()
+	}, 900, 600)
+	tt.Frame()
+	r, ok := doc.AttachmentRect(0)
+	if !ok {
+		t.Fatal("no picture")
+	}
+	// The middle of the frame's left side, a little above the text, before
+	// and after the picture is scrolled up past it.
+	x, y := int(text.X+r.X-1), int(text.Y-10)
+	if y < 0 {
+		t.Fatalf("no room above the text: %+v", text)
+	}
+	before := tt.Image().At(x, y)
+	doc.ScrollBy(r.Y + 120)
+	tt.Frame()
+	if moved, ok := doc.AttachmentRect(0); !ok || moved.Y > -100 {
+		t.Fatalf("the picture did not scroll up: %+v", moved)
+	}
+	if _, ok := tt.Find("Resize image left"); !ok {
+		t.Fatalf("the picture lost its selection: %q", tt.Texts())
+	}
+	if got := tt.Image().At(x, y); got != before {
+		t.Fatalf("the frame shows above the text: %v over %v", got, before)
 	}
 }

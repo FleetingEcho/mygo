@@ -47,7 +47,7 @@ func TestMarkdown(t *testing.T) {
 		"b := 2",
 		"```",
 		"",
-		"~~<u>mid</u>~~ and `x()`",
+		`<p align="center"><u><s>mid</s></u> and <code>x()</code></p>`,
 	}, "\n")
 	if got := sample().Markdown(); got != want {
 		t.Fatalf("Markdown:\n%s\nwant:\n%s", got, want)

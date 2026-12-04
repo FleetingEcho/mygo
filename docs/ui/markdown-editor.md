@@ -38,7 +38,8 @@ formatting and undo APIs are available directly. Its additional methods are:
 - `NewRichDocument(text)` and `WrapDocument(doc)` for existing rich text.
 
 Use **`richtext.Text` JSON as the source of truth and persistence format**.
-Markdown intentionally loses alignment and application paragraph IDs. HTML,
+Markdown loses application paragraph IDs, fonts and colors, and the alignment
+of list items. HTML,
 Markdown, RTF and clipboard exchange remain available through `Rich().Text()`.
 
 `View.Changed` reports direct user edits and every document-version change from
@@ -96,7 +97,7 @@ Snapshot resets, unavailable edit history and simultaneous independent edits
 have explicit full-resynchronization fallbacks (raw wins conflicts).
 Definition/reference changes may invalidate dependent blocks globally. The
 sync result reports raw changes, rich changes and full resets. Continue to
-persist rich-text JSON, not Markdown, when alignment, IDs, fonts, foreground
+persist rich-text JSON, not Markdown, when the alignment of list items, IDs, fonts, foreground
 colors or attachment runtime state must be preserved.
 
 **Make the visual pane a read-only preview beside the source.** The binding
@@ -150,25 +151,67 @@ document engines.
   can instead supply an app-painted preview. Add inserts an attachment-only
   paragraph; Replace substitutes only the selected attachment. Both are one
   undo step.
-- `ImageStore`, `ImageFolder`, `ImageBase`: dropping image files on the editor
-  and pasting a picture from the clipboard. A dialog asks which folder the
-  images go in (`ImageFolder`, `assets` unless set; with `ImageBase`, the document's
-  folder, the field holds the full path, caret after it, and links stay relative
-  when it is under that folder), then `ImageStore(ctx, files, folder)`
-  runs off the main thread and returns the `Image`s to insert, one block each.
-  A file is an `ImageFile`: a dropped one has a `Path`; a pasted picture has its
-  PNG `Data` and a generated name, `image-20261203-153012.png`. A paste takes
-  the picture only when the clipboard has no text, as after a screenshot or
-  "Copy Image" in a browser; cells copied from a spreadsheet, which also put
-  their picture there, paste as text. The editor never touches the file system:
-  copying, naming and decoding are the app's, as with `ImagePicker`. Non-image
-  files are reported to `OnError` and skipped; Escape or Cancel adds nothing.
-  Nil `ImageStore` leaves drops to the window and a picture paste does nothing.
-  The example's store creates the folder, never overwrites (an identical file,
-  a screenshot pasted twice included, is reused; a different one with the same
-  name gets `-1`, `-2`), makes names safe for every file system, writes
-  relative, escaped links, and takes back what it wrote when one file of a
-  drop fails.
+- `ImageStore`, `ImageFolder`, `ImageBase`: dropping image files on the editor,
+  pasting files copied in the file manager, and pasting a picture from the
+  clipboard. `ImageStore(ctx, files, folder)` runs off the main thread and
+  returns the `Image`s to insert, one block each.
+  **Files stay where they are** unless the user turns on **Copy dropped files
+  into the folder** in the settings (`ImageSettings.CopyDropped`): `folder` is
+  then empty, nothing is asked, and the document names each file there,
+  relative to its folder when under it.
+  A pasted picture has no file, so a dialog asks which folder it goes in
+  (`ImageFolder`, `assets` unless set; with `ImageBase`, the document's folder,
+  the field holds the full path, caret after it, and links stay relative when
+  it is under that folder), as for dropped files that are copied. Its **Don't
+  ask again** switch, on, sends the document's later ones straight to that
+  folder, until one cannot be stored there. Its **Name by content** switch,
+  shown for pasted pictures and on, names each by what it shows
+  (`image-1f3a9c0b5d2e4a76.png`), so that a picture pasted again is the same
+  file; off, the name is the time of the paste.
+  A file is an `ImageFile`: one on disk has a `Path`; a pasted picture has its
+  PNG `Data` and a generated name. A paste takes the picture only when the
+  clipboard names no files and has no text, as after a screenshot or "Copy
+  Image" in a browser; cells copied from a spreadsheet, which also put their
+  picture there, paste as text. The editor never touches the file system:
+  copying, naming and decoding are the app's, as with `ImagePicker`. Escape or
+  Cancel adds nothing. Nil `ImageStore` and `FileStore` leave drops to the
+  window.
+- `FileStore`: any other file, dropped or pasted the same way, becomes a link
+  named after it, in a block of its own. `FileStore(ctx, paths, folder)` returns
+  a `File{Name, URL}` for each, with `folder` as for `ImageStore`. Without it
+  such files are reported to `OnError` and skipped.
+- `OpenLocalLink`: a link clicked, or opened from the link popover, that is not
+  a web or mail address, as one to a file. The editor opens none itself, since
+  what a document names can run programs. A click on a linked picture selects
+  it; ⌘-click (Ctrl) follows its link.
+- The example's stores create the folder, never overwrite (an identical file, a
+  screenshot pasted twice included, is reused; a different one with the same
+  name gets `-1`, `-2`), make names safe for every file system, write escaped
+  links, relative when under the document's folder, and take back what they
+  wrote when one file of a drop fails. A link to a file is shown in its folder,
+  not opened.
+- `OpenMarkdown`: a Markdown file (`.md`, `.markdown`, `.mdown`, `.mkd`)
+  dropped on the editor, its source included, read-only or not. The app gets
+  its path, reads it off the main thread and shows it, usually in a new
+  `Document` with an editor keyed by it. Nil takes no Markdown files. The
+  example opens it in the editor in front, or when dropped anywhere else in
+  the window: the file's folder becomes the document's, for its relative
+  images, the images dropped on it and its settings. It asks before the file
+  replaces the document, and saves nothing back.
+- The **Settings** button, a gear at the right of the toolbar, opens a dialog of
+  the editor's images. With an `ImageStore` or `FileStore` it holds the folder
+  pasted pictures and copied files go to, whether dropped files are copied, and
+  the dialog's two switches, as the document's. The app
+  keeps them: `Options.OnImageSettings` receives an `ImageSettings` when the
+  user changed them, and `Document.SetImageSettings` gives them back. The
+  example saves them for each project, in `.markdown-editor.json` of the
+  document's folder. Below, every image of the document, its buttons showing as the pointer or the keyboard is on its row: search them by name or
+  address, go to one, change its name and address (one undo step; at another
+  address the old picture is dropped, for the app to load the one there),
+  replace it with `ImagePicker`, download it with `DownloadImage`, or delete it
+  from the document (its file stays). A read-only editor offers no changing, and while
+  the source shows there is nothing to go to or change; what cannot be done has
+  no button. The standalone `Toolbar` has no Settings button.
 - `SourceMode`: adds a Source button, a code icon, at the right of the
   toolbar, before the copy and download buttons. It shows the document's Markdown in the code editor of `ui/editor` (Markdown highlighted, a minimap, line numbers, folding, finding) in the editor's place
   (the formatting controls give way, and the same button, now the Editor button, returns), and what
@@ -252,9 +295,12 @@ IDs, and each move forms one undo step. Duplicated blocks receive fresh IDs.
 The plus opens a menu of block types. Choosing a type inserts it below the
 current block in one undo step. Dismissing the menu leaves the document as it was.
 
-The heading rail stays vertically centered at the right edge as you scroll. Its bright tick marks
-the current section. Hover over the rail to show all heading titles with their
-nesting, then click a title to jump there. The rail indexes document edits
+The heading rail stays vertically centered at the right edge as you scroll. It is a drum of ticks:
+the bright one, of the current section, stays in its middle, the others grow closer, shorter and
+fainter toward its ends, and it turns as you pass from section to section (at once when the system
+asks for less motion). Hover over the rail to show all heading titles with their
+nesting beside it (the wheel over the rail still scrolls the document, and the titles follow), then click a title, or a tick of the rail, to scroll there. Without a
+pointer that hovers, a tap on the rail opens the titles. The rail indexes document edits
 incrementally and builds only the visible rows of the expanded list.
 The document scrollbar sits along the viewport edge, beside the heading rail.
 
@@ -297,8 +343,9 @@ Loading/decoding stays in app code, including caches and browser file-drop
 policy (see `ImageStore` for files dropped on the editor). The example opens a native image chooser and decodes files in the
 worker, and its Notion document includes an offline drawn preview. The
 library never opens a picker or fetches an address itself. The example loads
-the images a document names, off the UI thread: `http(s)` addresses, and files
-below the working directory, with a labeled placeholder of the declared size
+the images a document names, off the UI thread: `http(s)` addresses, and files,
+relative to the document's folder or absolute, never a path on another machine,
+with a labeled placeholder of the declared size
 until a picture arrives or if it cannot load.
 
 ## Writing
@@ -312,6 +359,11 @@ until a picture arrives or if it cannot load.
   and Enter, `---`, `**bold**`, `*italic*`, `` `code` ``, `~~struck~~`,
   `==highlighted==`, `[text](url)`, `$x^2$`, `$$` and Enter, `[^1]`, and
   `[toc]` and Enter.
+- **Inline code** shows in its own color on a pill (unless `Theme.RichText`
+  is given). A backtick typed before or after the other one makes it, ⌘E
+  types it, and over a selection a backtick wraps it. At its edges ← and →
+  step into and out of it. Three backticks and Enter, with a language or not,
+  make a block of code.
 - **Shift-Enter** starts a line within the paragraph; Enter starts a paragraph.
 - **Pasting Markdown** (off with `NoMarkdownPaste`): plain text that holds
   Markdown's marks arrives formatted. Paste and match style, and pasting into
@@ -339,8 +391,17 @@ lost:
   `<details>` or `<video>`, are blocks of their source. Such tags and comments
   within a line stand in it as written. Blocks of the tags the editor shows
   (`<p>`, `<img>`, headings, lists, tables and the like) still read as text;
-  once written from the text they are Markdown, without attributes such as
-  `align` or `width`.
+  once written from the text they are Markdown, but for those aligned.
+- **Alignment and justification** of paragraphs and headings, which Markdown
+  cannot spell, are written as HTML, `<p align="center">` or
+  `<h2 align="right">` with the formatting within as HTML too, and read back.
+  Those of list items, and of a
+  paragraph with math or another object, are left out. Line breaks within an
+  aligned paragraph are written `<br>`, which reads back as paragraphs.
+- **Pictures** keep their title, their link and the size the document gives
+  them. One resized, or read from an `<img>` with a width, height or
+  `style="zoom:50%"`, is written as `<img>`; others as `![alt](address)`. An
+  `<img>` within a line with other attributes stays as written.
 - **Lines within a paragraph** stay lines, shown as such: a soft break is
   written as the line ending it was, with no space put between Chinese or
   Japanese lines, and a hard break (`\` or two spaces at the end) with the

@@ -13,11 +13,13 @@ import (
 // translation is Simplified Chinese, to show how little it takes: start from
 // mdeditor.DefaultMessages and replace the strings.
 func editorMessages(locale string) *mdeditor.Messages {
-	if strings.HasPrefix(strings.ToLower(locale), "zh") {
+	if chinese(locale) {
 		return chineseMessages()
 	}
 	return nil
 }
+
+func chinese(locale string) bool { return strings.HasPrefix(strings.ToLower(locale), "zh") }
 
 var chineseMessages = sync.OnceValue(func() *mdeditor.Messages {
 	m := mdeditor.DefaultMessages()
@@ -100,7 +102,15 @@ var chineseMessages = sync.OnceValue(func() *mdeditor.Messages {
 	m.AddImageDialog, m.AddImagesDialog, m.AndMore = "添加图片", "添加 %d 张图片", "以及另外 %d 张"
 	m.CopyIntoFolder, m.ImageFolder = "复制到文件夹", "图片文件夹"
 	m.FolderHint, m.FolderCreated = "相对于文档所在的文件夹，不存在时会自动创建。", "不存在时会自动创建，文档里的链接保持相对路径。"
+	m.NameByContent, m.DontAskAgain = "按内容命名（同一张图只存一份）", "以后直接添加，不再询问"
+	m.Settings, m.Done, m.Save, m.AddWithoutAsking = "设置", "完成", "保存", "添加时不再询问"
+	m.FolderNote = "用于之后粘贴的图片和复制进来的文件，已添加的仍在原处。"
+	m.DocumentImages, m.SearchImages, m.NoImages = "文档中的图片（%d）", "搜索图片", "还没有图片"
+	m.UnnamedImage, m.ShowInDocument, m.EditImage = "未命名图片", "在文档中定位", "修改名称和地址"
+	m.ImageName, m.ImageAddress = "名称", "地址"
 	m.NotAnImage, m.ImagesBusy = "%s 不是图片", "图片仍在添加中"
+	m.AddFilesDialog, m.CopyDropped = "添加 %d 个文件", "把拖入的文件复制到文件夹"
+	m.NotMarkdown = "%s 不是 Markdown 文件"
 	m.ImageTooLarge = "剪贴板里的图片太大"
 	m.FilesSkipped = "已跳过 %d 个不是图片的文件"
 	return &m

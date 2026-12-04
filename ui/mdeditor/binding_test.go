@@ -527,10 +527,18 @@ func TestBindingPreservesExactNoncanonicalSource(t *testing.T) {
 	binding.Buffer().Set(rawText)
 	tt.Frame()
 	doc.Edit(func(edit *richtext.Edit) {
-		edit.FormatParagraphs(0, 0, func(style *richtext.ParagraphStyle) { style.Align = ui.Center })
+		edit.FormatParagraphs(0, 0, func(style *richtext.ParagraphStyle) { style.ID = "title" })
 	})
 	tt.Frame()
 	if got := binding.Buffer().String(); got != rawText {
 		t.Fatalf("rich-only format normalized source: %q, want %q", got, rawText)
+	}
+	// Alignment has no Markdown: the source says it in HTML.
+	doc.Edit(func(edit *richtext.Edit) {
+		edit.FormatParagraphs(0, 0, func(style *richtext.ParagraphStyle) { style.Align = ui.Center })
+	})
+	tt.Frame()
+	if got, want := binding.Buffer().String(), `<h1 align="center">Heading</h1>`; got != want {
+		t.Fatalf("aligned source: %q, want %q", got, want)
 	}
 }

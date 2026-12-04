@@ -55,13 +55,23 @@ func buildImageInspector(c *ui.Context, doc *Document, state *editorState, text 
 		}
 		return
 	}
-	rect := image.rect
-	ui.Box(c).Absolute().Left(rect.X-2).Top(rect.Y-2).Width(rect.W+4).Height(rect.H+4).
-		Border(2, c.Theme().Accent).PassThrough()
-	buildImageToolbar(c, doc, state, image)
-	for _, side := range []int{-1, 1} {
-		buildImageResizeHandle(c, doc, state, text, image, side)
+	if bounds := text.Bounds(); state.imageResize == nil && bounds.H > 0 &&
+		(image.rect.Y+image.rect.H <= 0 || image.rect.Y >= bounds.H) {
+		return // scrolled out of sight
 	}
+	// The frame, the handles and the toolbar end where the text does, above
+	// and below, as the picture; beside it they may stand out of the column.
+	const beside = 600
+	image.rect.X += beside
+	ui.Box(c).Absolute().Left(-beside).Right(-beside).Top(0).Bottom(0).Clip().PassThrough().Children(func() {
+		rect := image.rect
+		ui.Box(c).Absolute().Left(rect.X-2).Top(rect.Y-2).Width(rect.W+4).Height(rect.H+4).
+			Border(2, c.Theme().Accent).PassThrough()
+		buildImageToolbar(c, doc, state, image, beside)
+		for _, side := range []int{-1, 1} {
+			buildImageResizeHandle(c, doc, state, text, image, side)
+		}
+	})
 }
 
 func (state *editorState) previewImageSpans(paragraph int, spans []ui.Span) {
@@ -85,9 +95,11 @@ func (state *editorState) finishImagePreview() {
 	state.imageLayoutVersion++
 }
 
-func buildImageToolbar(c *ui.Context, doc *Document, state *editorState, image imageSelection) {
+// buildImageToolbar floats the image's buttons above it, no further left than
+// edge, the text's.
+func buildImageToolbar(c *ui.Context, doc *Document, state *editorState, image imageSelection, edge float32) {
 	top := max(0, image.rect.Y-36)
-	left := max(0, image.rect.X)
+	left := max(edge, image.rect.X)
 	ui.Row(c).Absolute().Left(left).Top(top).Gap(2).Padding(3).Background(c.Theme().Surface).
 		Border(1, c.Theme().Border).Radius(c.Theme().Radius).Children(func() {
 		for _, action := range []struct {
@@ -173,7 +185,10 @@ func resizeImage(doc *Document, at int, size ui.Point) {
 	}
 	cloned := *attachment
 	cloned.Width, cloned.Height = size.X, size.Y
-	if cloned.Width == attachment.Width && cloned.Height == attachment.Height {
+	// A size the user gave is the document's, which Markdown writes; the
+	// original one is none.
+	cloned.Sized, cloned.Zoom = size != (ui.Point{}), 0
+	if cloned.Width == attachment.Width && cloned.Height == attachment.Height && cloned.Zoom == attachment.Zoom {
 		return
 	}
 	attrs := doc.Text().AttributesAt(at)

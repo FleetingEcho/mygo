@@ -2,6 +2,7 @@ package mdeditor
 
 import (
 	"fmt"
+	"math"
 	"sort"
 
 	"github.com/egoist/mygo/ui"
@@ -71,7 +72,7 @@ func outlineItems(c *ui.Context, doc *Document, items []outlineItem, titles bool
 			button = button.Background(c.Theme().Accent.Alpha(0.14)).Bold()
 		}
 		if button.Clicked() {
-			doc.ScrollToParagraph(item.index, ui.ScrollStart)
+			doc.GlideToParagraph(item.index, ui.ScrollStart)
 		}
 	}
 }
@@ -84,7 +85,8 @@ func buildOutlineRail(c *ui.Context, doc *Document, state *editorState, editor u
 	}
 	height := editor.Bounds().H
 	current := currentHeading(headings, boxes, doc.Text().ParagraphCount(), height)
-	railHeight := min(float32(len(headings))*14, max(14, min(height-8, 210)))
+	wheel := newOutlineWheel(len(headings), max(14, min(height-8, 210)))
+	railHeight := wheel.height
 	listHeight := min(float32(len(headings))*outlineRowHeight, max(outlineRowHeight, min(height-16, 336)))
 	barWidth := (ui.ScrollbarStyle{}).Resolve(c.Theme()).TrackWidth
 	rail := ui.Box(c).Absolute().Right(barWidth+4).TopPercent(50).Size(28, railHeight).ZIndex(2)
@@ -95,28 +97,51 @@ func buildOutlineRail(c *ui.Context, doc *Document, state *editorState, editor u
 		expanded = false
 		editor.Focus(ui.FocusOptions{PreventScroll: true})
 	}
+	// The titles open beside the rail, which stays in sight and under the
+	// pointer: the wheel over it scrolls the document, and the titles follow.
+	panelHeight := listHeight + 18 // padding and border
 	rail.Children(func() {
 		ink := c.Theme().Text
-		trigger := ui.ButtonBase(c).Absolute().Right(0).Top(0).Size(28, railHeight).KeepFocus().Label(state.m().TableOfContents).Expanded(expanded).
-			HandleInput(documentScroll(doc)).
-			Draw(func(p *ui.Painter, r ui.Rect) { drawOutlineTicks(p, r, headings, current, ink) })
+		trigger := ui.ButtonBase(c).Absolute().Right(0).TopPercent(50).Translate(0, -railHeight/2).Size(28, railHeight).KeepFocus().Label(state.m().TableOfContents).Expanded(expanded).
+			HandleInput(documentScroll(doc))
+		// The drum turns to the current heading. It starts a long jump near its
+		// end, so that no more than a few headings roll past.
+		turn := trigger.Spring("wheel", float32(current))
+		if far := float32(current) - turn; far > outlineTurn || far < -outlineTurn {
+			trigger.Jump("wheel", float32(current)-max(-outlineTurn, min(far, outlineTurn)))
+			turn = trigger.Spring("wheel", float32(current))
+		}
+		// A pointer that hovers has the titles already: its click goes to the
+		// heading of the tick under it. A tap or a key opens the titles to stay.
+		pointed := -1
+		if _, y, over := trigger.PointerPosition(); over && c.Preferences().Hover() {
+			pointed = wheel.at(len(headings), turn, y-railHeight/2)
+		}
+		trigger.Draw(func(p *ui.Painter, r ui.Rect) { drawOutlineWheel(p, r, wheel, headings, turn, pointed, ink) })
 		if trigger.Clicked() {
-			state.outlinePinned = !state.outlinePinned
-			expanded = hovered && c.Preferences().Hover() || state.outlinePinned
+			if pointed >= 0 {
+				doc.GlideToParagraph(headings[pointed].Paragraph, ui.ScrollStart)
+				state.outlinePinned = false
+				expanded = hovered
+			} else {
+				state.outlinePinned = !state.outlinePinned
+				expanded = hovered && c.Preferences().Hover() || state.outlinePinned
+			}
 		}
 		if expanded {
 			if !state.outlineExpanded || state.outlineCurrent != current {
 				state.outlineList.ScrollIntoView(current)
 			}
-			buildOutlinePanel(c, doc, state, headings, current, listHeight)
+			buildOutlinePanel(c, doc, state, headings, current, listHeight).
+				TopPercent(50).Translate(0, -panelHeight/2)
 		}
 	})
+	boxHeight := railHeight
 	if expanded {
-		panelHeight := listHeight + 18 // padding and border
-		rail.Size(242, panelHeight).Translate(0, -panelHeight/2)
-	} else {
-		rail.Translate(0, -railHeight/2)
+		boxHeight = max(panelHeight, railHeight)
+		rail.Size(outlinePanelWidth+outlinePanelGap+28, boxHeight)
 	}
+	rail.Translate(0, -boxHeight/2)
 	state.outlineExpanded, state.outlineCurrent = expanded, current
 }
 
@@ -139,24 +164,90 @@ func currentHeading(headings []richtext.Heading, boxes []richtext.ParagraphBox, 
 	return max(0, sort.Search(len(headings), func(i int) bool { return headings[i].Paragraph > paragraph })-1)
 }
 
-func drawOutlineTicks(p *ui.Painter, r ui.Rect, headings []richtext.Heading, current int, ink ui.Color) {
-	step := r.H / float32(len(headings))
-	stride := max(1, int(2/step+0.5))
-	x := r.X + r.W - 6
-	for i := 0; i < len(headings); i += stride {
-		width := float32(16 - 2*min(headings[i].Level-1, 3))
-		y := r.Y + (float32(i)+0.5)*step
-		p.Fill(ui.Rect{X: x - width, Y: y - 0.75, W: width, H: 1.5}, ink.Alpha(0.22), 0.75)
-	}
-	y := r.Y + (float32(current)+0.5)*step
-	p.Fill(ui.Rect{X: x - 16, Y: y - 1, W: 16, H: 2}, ink, 1)
+// outlineWheel is the rail seen as a drum turning about a level axis, a tick
+// for each heading around it and the current one facing the reader: ticks
+// grow closer, shorter and fainter toward the top and the bottom, where the
+// drum turns away.
+type outlineWheel struct {
+	radius float32
+	angle  float32 // between two ticks, in radians
+	height float32 // of the rail, enough for every tick the drum can show
 }
 
-const outlineRowHeight = 24
+const (
+	outlineSpacing = 12 // between the ticks facing the reader
+	outlineTurn    = 8  // the most headings a jump rolls past
+)
 
-func buildOutlinePanel(c *ui.Context, doc *Document, state *editorState, headings []richtext.Heading, current int, height float32) {
+func newOutlineWheel(headings int, most float32) outlineWheel {
+	w := outlineWheel{radius: most / 2}
+	w.angle = outlineSpacing / w.radius
+	// With the first heading facing the reader, the last is the furthest
+	// below it, and the other way around.
+	reach := min(float64(headings-1)*float64(w.angle), math.Pi/2)
+	w.height = max(14, min(most, 2*w.radius*float32(math.Sin(reach))+14))
+	return w
+}
+
+// visible returns the range of the headings on the side of the drum facing the
+// reader when it is turned to turn.
+func (w outlineWheel) visible(headings int, turn float32) (from, to int) {
+	side := float32(math.Pi/2) / w.angle
+	from = max(0, int(math.Floor(float64(turn-side)))+1)
+	to = min(headings, int(math.Ceil(float64(turn+side))))
+	return from, to
+}
+
+// tick returns where the tick of heading i is from the middle of the drum
+// turned to turn, and how directly it faces the reader, from 1 to 0.
+func (w outlineWheel) tick(i int, turn float32) (y, facing float32) {
+	sin, cos := math.Sincos(float64((float32(i) - turn) * w.angle))
+	return w.radius * float32(sin), max(0, float32(cos))
+}
+
+// at returns the heading whose tick is nearest y, from the middle of the drum
+// turned to turn.
+func (w outlineWheel) at(headings int, turn, y float32) int {
+	nearest, best := -1, float32(math.MaxFloat32)
+	from, to := w.visible(headings, turn)
+	for i := from; i < to; i++ {
+		at, _ := w.tick(i, turn)
+		if far := max(at-y, y-at); far < best {
+			nearest, best = i, far
+		}
+	}
+	return nearest
+}
+
+func drawOutlineWheel(p *ui.Painter, r ui.Rect, w outlineWheel, headings []richtext.Heading, turn float32, pointed int, ink ui.Color) {
+	right, middle := r.X+r.W-6, r.Y+r.H/2
+	from, to := w.visible(len(headings), turn)
+	for i := from; i < to; i++ {
+		y, facing := w.tick(i, turn)
+		// The heading facing the reader is lit; one giving way to the next
+		// shares the light while the drum turns.
+		lit := max(0, 1-float32(math.Abs(float64(float32(i)-turn))))
+		width := float32(16-2*min(headings[i].Level-1, 3)) * (0.25 + 0.75*facing*facing)
+		width += (18 - width) * lit
+		thick := 0.9 + 0.6*facing + 0.7*lit
+		alpha := 0.06 + 0.3*facing*facing
+		alpha += (1 - alpha) * lit
+		if i == pointed { // where a click goes
+			width, thick, alpha = max(width, 16), max(thick, 2), max(alpha, 0.7)
+		}
+		p.Fill(ui.Rect{X: right - width, Y: middle + y - thick/2, W: width, H: thick}, ink.Alpha(alpha), thick/2)
+	}
+}
+
+const (
+	outlineRowHeight  = 24
+	outlinePanelWidth = 242
+	outlinePanelGap   = 8 // between the titles and the rail
+)
+
+func buildOutlinePanel(c *ui.Context, doc *Document, state *editorState, headings []richtext.Heading, current int, height float32) ui.Element {
 	theme := c.Theme()
-	panel := ui.Column(c).Absolute().Right(0).Top(0).Width(242).Padding(8).
+	panel := ui.Column(c).Absolute().Right(28+outlinePanelGap).Width(outlinePanelWidth).Padding(8).
 		Background(theme.Surface).Border(1, theme.Border).Radius(16).Role(ui.RoleNavigation).Label(state.m().DocumentOutline)
 	panel.Children(func() {
 		ui.List(c, &state.outlineList, len(headings), func(i int) {
@@ -174,9 +265,10 @@ func buildOutlinePanel(c *ui.Context, doc *Document, state *editorState, heading
 			}
 			link.Children(func() { ui.Text(c, title).FontSize(13).TextColor(color).SingleLine().Grow(1) })
 			if link.Clicked() {
-				doc.ScrollToParagraph(heading.Paragraph, ui.ScrollStart)
+				doc.GlideToParagraph(heading.Paragraph, ui.ScrollStart)
 				state.outlinePinned = false
 			}
 		}).Height(height)
 	})
+	return panel
 }
