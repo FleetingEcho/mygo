@@ -377,12 +377,14 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 	}
 	newRich := s.doc.Text().Slice(cleanRichStart, newRichEnd)
 	before, after := oldRich.markdown(true), newRich.markdown(true)
-	if s.caretInEmptyParagraph(cleanRichStart, newRichEnd) {
+	if s.caretInEmptyParagraph(cleanRichStart, newRichEnd) && withoutNewlines(oldRich) == withoutNewlines(newRich) {
 		// The caret waits in a paragraph that is still empty, as after Enter
-		// and before the first letter. Showing <p></p> for that moment is
-		// noise: leave the source as it is. The rich version stays unconsumed,
-		// so the next Sync, when the caret has left or text has come, writes
-		// everything that is pending at once.
+		// and before the first letter, and nothing else changed. Showing <p></p>
+		// for that moment is noise: leave the source as it is. The rich version
+		// stays unconsumed, so the next Sync, when the caret has left or text
+		// has come, writes everything that is pending at once. A picture or a
+		// link dropped in, which leaves the caret in an empty paragraph below
+		// it, is a change in its own right and is written.
 		return MarkdownSync{}, nil
 	}
 	if s.caretInEdgeSpaces(cleanRichStart, newRichEnd) {
@@ -761,6 +763,10 @@ func (s *MarkdownSource) representable(rich Text, markdown string) bool {
 	want, wantParas := trim(rich)
 	return got == want && gotParas == wantParas
 }
+
+// withoutNewlines is a text's content without its paragraph breaks, to tell a
+// change that only adds or removes empty paragraphs from one that has content.
+func withoutNewlines(t Text) string { return strings.ReplaceAll(t.String(), "\n", "") }
 
 // caretInEdgeSpaces reports whether the rich selection is a caret within [start,
 // end] that stands in the spaces at a paragraph's start or end, or in a

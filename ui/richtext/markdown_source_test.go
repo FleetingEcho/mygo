@@ -738,3 +738,30 @@ func TestMarkdownSourceWaitsWhileTheCaretIsInEdgeSpaces(t *testing.T) {
 		t.Fatalf("a blank line of spaces was spelled out: %q", src.Raw().String())
 	}
 }
+
+// A picture dropped in leaves the caret in an empty paragraph below it. That is
+// a change in its own right: the source gets it at once, and does not wait as
+// for an empty paragraph that is only waiting for its first letter.
+func TestMarkdownSourceWritesAnObjectDroppedInWithTheCaretInAnEmptyParagraph(t *testing.T) {
+	doc := NewDocument(Text{})
+	src, err := NewMarkdownSourceWithOptions(doc, nil, MarkdownSourceOptions{PreserveSoftBreaks: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src.Raw().Set("# Title\n\nText.\n")
+	if _, err := src.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	at := doc.Text().Len()
+	doc.SetSelection(at, at)
+	doc.Edit(func(e *Edit) {
+		e.ReplaceString(at, at, "\n"+string(ObjectReplacement)+"\n", Attributes{Attachment: &Attachment{Name: "shot", URL: "assets/shot.png", Width: 4, Height: 4}})
+		e.Select(at+3, at+3)
+	})
+	if _, err := src.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if got := src.Raw().String(); !strings.Contains(got, "![shot](assets/shot.png)") {
+		t.Fatalf("the dropped picture is not in the source: %q", got)
+	}
+}
