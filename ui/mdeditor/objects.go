@@ -166,7 +166,7 @@ func buildContentsLinks(c *ui.Context, doc *Document, state *editorState, text u
 		}
 		row := rect.H / float32(len(headings))
 		top := topLevel(headings)
-		size := c.Theme().FontSize + 1
+		size := state.fontSize(c, doc)
 		for i, h := range headings {
 			y := rect.Y + row*float32(i)
 			if y+row < 0 {

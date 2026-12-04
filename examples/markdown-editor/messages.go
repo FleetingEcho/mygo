@@ -50,6 +50,7 @@ var chineseMessages = sync.OnceValue(func() *mdeditor.Messages {
 	m.AddImage, m.Add = "添加图片", "添加"
 	m.ZoomOut, m.ZoomLevel, m.ResetZoom, m.ZoomIn = "缩小", "缩放比例", "重置缩放", "放大"
 	m.LineHeight, m.DecreaseLineHeight, m.IncreaseLineHeight = "行距", "减小行距", "增大行距"
+	m.FontSize, m.DecreaseFontSize, m.IncreaseFontSize = "字号", "减小字号", "增大字号"
 
 	m.LinkURL, m.Apply, m.Open, m.Remove, m.Cancel = "网址", "应用", "打开", "移除", "取消"
 

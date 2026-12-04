@@ -114,7 +114,7 @@ func buildHandles(c *ui.Context, doc *Document, state *editorState, opts Options
 	// A block cut by the top or the foot of the view keeps its controls within
 	// it, rather than over what is above the editor, as long as they are
 	// beside some of the block.
-	target := selected.Top + (blockLineHeight(c, selected.Style)-24)/2
+	target := selected.Top + (blockLineHeight(selected.Style, state.fontSize(c, doc), state.lineHeight(doc))-24)/2
 	if selected.Top < 0 {
 		target = max(target, 0)
 	}
@@ -232,15 +232,14 @@ func blockHandleButton(c *ui.Context, text, label, tip string) ui.Element {
 	return button
 }
 
-func blockLineHeight(c *ui.Context, style richtext.ParagraphStyle) float32 {
-	size := c.Theme().FontSize + 1
+func blockLineHeight(style richtext.ParagraphStyle, size, lineHeight float32) float32 {
 	switch {
 	case style.Heading > 0:
 		size *= [...]float32{1.8, 1.45, 1.2, 1.1, 1, 0.9}[min(style.Heading, 6)-1]
 	case style.CodeBlock:
 		size *= 0.92
 	}
-	_, height := ui.ShapeText("Ag", ui.Font{Size: size, LineHeight: 1.5}, 0).Size()
+	_, height := ui.ShapeText("Ag", ui.Font{Size: size, LineHeight: lineHeight}, 0).Size()
 	return height
 }
 

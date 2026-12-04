@@ -55,7 +55,7 @@ func TestBlockHandlesShareSizeAndFirstLinePosition(t *testing.T) {
 		boxes = doc.VisibleParagraphs()
 		for _, box := range boxes {
 			if box.Index == 0 {
-				lineHeight = blockLineHeight(c, doc.Text().ParagraphStyleAt(box.Start))
+				lineHeight = blockLineHeight(doc.Text().ParagraphStyleAt(box.Start), c.Theme().FontSize+1, 1.5)
 				break
 			}
 		}

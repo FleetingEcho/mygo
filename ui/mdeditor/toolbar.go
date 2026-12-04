@@ -48,7 +48,7 @@ func toolbarRow(c *ui.Context, doc *Document, rich *richtext.Document, config *T
 	m := state.m()
 	icons := toolbarIcons()
 	ui.Row(c).MinWidth(0).AlignItems(ui.Center).Children(func() {
-		ui.Toolbar(c, func() { toolbarItems(c, doc, rich, config, state, readOnly) }).Label(m.Formatting).Grow(1)
+		ui.Toolbar(c, func() { toolbarItems(c, doc, rich, config, state, readOnly) }).Label(m.Formatting).Grow(1).Width(0).MinWidth(0)
 		ui.Toolbar(c, func() {
 			if state.sourceEnabled {
 				label, tip, on := m.Source, m.SourceTip, state.inSource()
@@ -115,6 +115,9 @@ func toolbarItems(c *ui.Context, doc *Document, rich *richtext.Document, config 
 	history(icons.undo, m.Undo, readOnly || !doc.CanUndo(), doc.Undo)
 	history(icons.redo, m.Redo, readOnly || !doc.CanRedo(), doc.Redo)
 	if config.Minimal {
+		if config.FontSize {
+			fontSizeControl(c, doc, state)
+		}
 		if config.LineHeight {
 			lineHeightControl(c, doc, state)
 		}
@@ -200,6 +203,9 @@ func toolbarItems(c *ui.Context, doc *Document, rich *richtext.Document, config 
 		ui.Text(c, m.Add).SingleLine()
 	})
 
+	if config.FontSize {
+		fontSizeControl(c, doc, state)
+	}
 	if config.LineHeight {
 		lineHeightControl(c, doc, state)
 	}

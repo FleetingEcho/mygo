@@ -160,6 +160,10 @@ document engines.
   toolbar copy or download the whole document as Markdown. Configure
   `Options.DownloadMarkdown` with the app's save action to enable downloads. The example offers `document.md`
   through the native save picker or the browser's download flow.
+- Font size: likewise a number between **−** and **+**, in steps of 1 DIP
+  within 10 and 32, with `FontSize`, `OnFontSize` and
+  `ToolbarOptions{FontSize: true}`. Headings and code follow the text's size;
+  the number returns it to the theme's.
 - `Bubble`: shows formats above a non-empty selection.
 - `Slash`: nil selects the preset's items; an empty non-nil slice disables the
   menu. `DefaultSlashItems` returns editable defaults.

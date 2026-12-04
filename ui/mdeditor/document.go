@@ -26,6 +26,8 @@ type Document struct {
 	// lineHeight is what the user chose in the toolbar, zero for none. The
 	// UI thread's.
 	lineHeight float32
+	// fontSize is likewise the size of text the user chose.
+	fontSize float32
 	// mdx tells that the document's Markdown is MDX.
 	mdx bool
 	// settingsAsked is a request, from outside the editor, to open its settings.

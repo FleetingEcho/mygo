@@ -34,6 +34,9 @@ type ToolbarOptions struct {
 	// the lines (see Options.LineHeight); the number returns it to 1.5. The
 	// presets' toolbars have it.
 	LineHeight bool
+	// FontSize adds the like for the size of the text (see Options.FontSize);
+	// the number returns it to the theme's. The presets' toolbars have it.
+	FontSize bool
 	// Minimal selects only undo and redo, besides the buttons of the whole
 	// document: the Notion preset's top bar.
 	Minimal bool
@@ -143,6 +146,12 @@ type Options struct {
 	// the toolbar: the app keeps it, and gives it back as LineHeight. Nil
 	// keeps it with the Document.
 	OnLineHeight func(lineHeight float32)
+	// FontSize is the size of the document's text in DIPs, the theme's plus
+	// one when zero, within 10 and 32 and whole. Headings and code follow it.
+	FontSize float32
+	// OnFontSize receives, on the UI thread, the size the user chose with the
+	// toolbar, as OnLineHeight does the height of lines.
+	OnFontSize func(size float32)
 	// Dark optionally scopes the editor to light or dark. Nil follows the
 	// window theme.
 	Dark               *bool
@@ -234,9 +243,9 @@ func (o Options) toolbar() (*ToolbarOptions, bool) {
 	}
 	switch o.Preset {
 	case Notion:
-		return &ToolbarOptions{Minimal: true, LineHeight: true}, true
+		return &ToolbarOptions{Minimal: true, FontSize: true, LineHeight: true}, true
 	default:
-		return &ToolbarOptions{LineHeight: true}, true
+		return &ToolbarOptions{FontSize: true, LineHeight: true}, true
 	}
 }
 

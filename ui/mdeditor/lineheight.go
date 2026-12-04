@@ -47,22 +47,40 @@ func (s *editorState) setLineHeight(c *ui.Context, doc *Document, h float32) {
 	c.Invalidate()
 }
 
-// lineHeightControl is the toolbar's number with the buttons that step it. The
-// number itself returns to the default.
+// lineHeightControl is the toolbar's height of lines. The number itself
+// returns to the default.
 func lineHeightControl(c *ui.Context, doc *Document, state *editorState) {
 	m := state.m()
 	h := state.lineHeight(doc)
+	stepper(c, stepperControl{
+		text: fmt.Sprintf("↕ %.1f", h), label: m.LineHeight, less: m.DecreaseLineHeight, more: m.IncreaseLineHeight,
+		atLeast: h <= minLineHeight, atMost: h >= maxLineHeight,
+		step:  func(by int) { state.setLineHeight(c, doc, h+float32(by)*lineHeightStep) },
+		reset: func() { state.setLineHeight(c, doc, defaultLineHeight) },
+	})
+}
+
+// stepperControl is a number of the toolbar between the buttons that step it,
+// itself a button that returns it to its default.
+type stepperControl struct {
+	text, label, less, more string
+	atLeast, atMost         bool
+	step                    func(by int)
+	reset                   func()
+}
+
+func stepper(c *ui.Context, s stepperControl) {
 	button := func(text, label string, disabled bool) bool {
 		return ui.Button(c, text).KeepFocus().Label(label).Tooltip(label).Padding(3, 7).MinWidth(28).Disabled(disabled).Clicked()
 	}
 	ui.Box(c).Width(1).Height(20).Background(c.Theme().Border)
-	if button("−", m.DecreaseLineHeight, h <= minLineHeight) {
-		state.setLineHeight(c, doc, h-lineHeightStep)
+	if button("−", s.less, s.atLeast) {
+		s.step(-1)
 	}
-	if button(fmt.Sprintf("↕ %.1f", h), m.LineHeight, false) {
-		state.setLineHeight(c, doc, defaultLineHeight)
+	if button(s.text, s.label, false) {
+		s.reset()
 	}
-	if button("+", m.IncreaseLineHeight, h >= maxLineHeight) {
-		state.setLineHeight(c, doc, h+lineHeightStep)
+	if button("+", s.more, s.atMost) {
+		s.step(1)
 	}
 }
