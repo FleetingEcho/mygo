@@ -103,3 +103,15 @@ func (rt *engine) focusTakesText() bool {
 	}
 	return s.editor == nil && s.input != nil && s.takesText
 }
+
+// FocusSelectsText reports whether the element with the keyboard focus is text
+// the user can select but not edit, as a press on it leaves the focus there:
+// Copy and Select All are its own. An app that moves the focus after a click,
+// as to the control nearest to it, leaves it where this is true.
+func (c *context) FocusSelectsText() bool {
+	s := c.rt.states[c.rt.focused]
+	if s == nil || s.flags&flagDisabled != 0 {
+		return false
+	}
+	return s.textScope != 0 || s.flags&flagSelectable != 0 && s.editor != nil && s.editor.readOnly
+}

@@ -386,6 +386,18 @@ func (_handle *Context) DisableAnimations() {
 	_ctx.DisableAnimations()
 }
 
+// FocusSelectsText reports whether the element with the keyboard focus is text
+// the user can select but not edit, as a press on it leaves the focus there:
+// Copy and Select All are its own. An app that moves the focus after a click,
+// as to the control nearest to it, leaves it where this is true.
+func (_handle *Context) FocusSelectsText() bool {
+	_ctx := _handle.build()
+	if _ctx == nil {
+		return false
+	}
+	return _ctx.FocusSelectsText()
+}
+
 // FocusTakesText reports whether the element with the keyboard focus takes
 // text, typed or composed: a text input or text area, or an editor of
 // rich text or code, that is not read only, or an element that takes text
