@@ -873,12 +873,42 @@ func isWordRune(r rune) bool {
 	return r != utf8.RuneError && (unicode.IsLetter(r) || unicode.IsDigit(r))
 }
 
+// isEntityStart reports whether rest, the text after an "&", starts like an
+// entity's name or number and a ";".
+func isEntityStart(rest string) bool {
+	i := 0
+	if i < len(rest) && rest[i] == '#' {
+		i++
+	}
+	n := i
+	for i < len(rest) && (rest[i] >= '0' && rest[i] <= '9' || rest[i] >= 'a' && rest[i] <= 'z' || rest[i] >= 'A' && rest[i] <= 'Z') {
+		i++
+	}
+	if i == n {
+		return false
+	}
+	return i < len(rest) && rest[i] == ';'
+}
+
+// isTagStart reports whether c, after "<", can start an HTML tag, a closing
+// tag, a comment, a declaration or an instruction.
+func isTagStart(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '/' || c == '!' || c == '?'
+}
+
 // escapeMarkdown escapes what Markdown would read as marks.
 func escapeMarkdown(s string) string {
 	var b strings.Builder
 	for i, r := range s {
 		switch r {
-		case '\\', '*', '`', '[', ']', '<', '~':
+		case '<':
+			// Only a tag, a comment or a declaration starts with "<" and one of
+			// these. "x < 100" is text, written as the author wrote it. At the
+			// end of s the next run may continue it: escaped.
+			if i+1 >= len(s) || isTagStart(s[i+1]) {
+				b.WriteByte('\\')
+			}
+		case '\\', '*', '`', '[', ']', '~':
 			b.WriteByte('\\')
 		case '_':
 			// Between letters or digits it opens no emphasis, as in
@@ -889,8 +919,9 @@ func escapeMarkdown(s string) string {
 				b.WriteByte('\\')
 			}
 		case '&':
-			// Not the start of an entity, as &amp; or &#38;.
-			if i+1 < len(s) && (s[i+1] == '#' || unicode.IsLetter(rune(s[i+1]))) {
+			// Only an entity, as &amp; or &#38;, is read as one: "R&D" and
+			// "&T" are text.
+			if isEntityStart(s[i+1:]) {
 				b.WriteByte('\\')
 			}
 		}
@@ -900,17 +931,49 @@ func escapeMarkdown(s string) string {
 }
 
 // escapeBlockStart escapes the start of a body paragraph that Markdown
-// would read as a heading, a list, a quotation or a rule.
+// would read as a heading, a list, a quotation or a rule. Only what it would
+// read so: "1.3 Setup" and "#tag" are text, and are written as they are, as
+// the author wrote them. A marker at the end of s may be followed by the next
+// run's text, which could be a space: it is escaped.
 func escapeBlockStart(s string) string {
-	switch {
-	case strings.HasPrefix(s, "#"), strings.HasPrefix(s, ">"), strings.HasPrefix(s, "-"), strings.HasPrefix(s, "+"), strings.HasPrefix(s, "="):
+	// blank reports whether s is at its end or at a space or a tab.
+	blank := func(i int) bool { return i >= len(s) || s[i] == ' ' || s[i] == '\t' }
+	// only reports whether s from i is made of c and spaces alone.
+	only := func(i int, c byte) bool {
+		for ; i < len(s); i++ {
+			if s[i] != c && s[i] != ' ' && s[i] != '\t' {
+				return false
+			}
+		}
+		return true
+	}
+	switch s[0:min(1, len(s))] {
+	case "":
+		return s
+	case ">":
 		return "\\" + s
+	case "#":
+		i := 0
+		for i < len(s) && s[i] == '#' {
+			i++
+		}
+		if i <= 6 && blank(i) {
+			return "\\" + s
+		}
+	case "-", "+":
+		if blank(1) || s[0] == '-' && only(1, '-') {
+			return "\\" + s
+		}
+	case "=":
+		if only(0, '=') {
+			return "\\" + s
+		}
 	}
 	i := 0
 	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
 		i++
 	}
-	if i > 0 && i < len(s) && (s[i] == '.' || s[i] == ')') {
+	if i > 0 && i < len(s) && (s[i] == '.' || s[i] == ')') && blank(i+1) {
 		return s[:i] + "\\" + s[i:]
 	}
 	return s

@@ -505,7 +505,9 @@ func (s *MarkdownSource) keepUnchangedLines(first, last parser.SourceChunk, rich
 	old := strings.Split(source, "\n")
 	was := strings.Split(strings.Trim(before, "\r\n"), "\n")
 	now := strings.Split(strings.Trim(after, "\r\n"), "\n")
-	blank := func(line string) bool { return strings.TrimSpace(line) == "" }
+	// An empty line of a quotation, ">", separates the paragraphs inside it as a
+	// blank line does outside.
+	blank := func(line string) bool { return strings.Trim(line, "> \t") == "" }
 	nonBlank := func(lines []string) (at []int) {
 		for i, line := range lines {
 			if !blank(line) {
@@ -563,7 +565,7 @@ func (s *MarkdownSource) keepUnchangedLines(first, last parser.SourceChunk, rich
 			middle = middle[1:]
 		}
 		if blank(rawMiddle[0]) {
-			middle = slices.Insert(middle, 0, "")
+			middle = slices.Insert(middle, 0, rawMiddle[0])
 		}
 	}
 	if tail > 0 && len(rawMiddle) > 0 {
@@ -571,14 +573,78 @@ func (s *MarkdownSource) keepUnchangedLines(first, last parser.SourceChunk, rich
 			middle = middle[:len(middle)-1]
 		}
 		if blank(rawMiddle[len(rawMiddle)-1]) {
-			middle = append(middle, "")
+			middle = append(middle, rawMiddle[len(rawMiddle)-1])
 		}
 	}
-	merged := strings.Join(slices.Concat(old[:keepHead], middle, old[keepTail:]), "\n")
+	join := func(middle []string) string {
+		return strings.Join(slices.Concat(old[:keepHead], middle, old[keepTail:]), "\n")
+	}
+	// A list item that was edited keeps its own indentation: the export writes
+	// four spaces a level where the author may have written two.
+	if kept := keepListIndent(middle, rawMiddle); kept != nil {
+		if merged := join(kept); merged != strings.Trim(after, "\r\n") && s.representable(rich, merged) {
+			return merged
+		}
+	}
+	merged := join(middle)
 	if merged == strings.Trim(after, "\r\n") || !s.representable(rich, merged) {
 		return after
 	}
 	return merged
+}
+
+// listIndent splits a list item's line into its indentation and the rest. ok
+// is false for a line that is not the start of an item.
+func listIndent(line string) (indent, rest string, ok bool) {
+	rest = strings.TrimLeft(line, " ")
+	indent = line[:len(line)-len(rest)]
+	switch {
+	case strings.HasPrefix(rest, "- "), strings.HasPrefix(rest, "* "), strings.HasPrefix(rest, "+ "):
+		return indent, rest, true
+	}
+	i := 0
+	for i < len(rest) && rest[i] >= '0' && rest[i] <= '9' {
+		i++
+	}
+	if i > 0 && i+1 < len(rest) && (rest[i] == '.' || rest[i] == ')') && rest[i+1] == ' ' {
+		return indent, rest, true
+	}
+	return "", "", false
+}
+
+// keepListIndent is middle with the indentation of the source's list items,
+// when its lines and the source's, those with text, are items one for one. It
+// is nil if nothing changes.
+func keepListIndent(middle, rawMiddle []string) []string {
+	var at, rawAt []int
+	for i, line := range middle {
+		if strings.TrimSpace(line) != "" {
+			at = append(at, i)
+		}
+	}
+	for i, line := range rawMiddle {
+		if strings.TrimSpace(line) != "" {
+			rawAt = append(rawAt, i)
+		}
+	}
+	if len(at) == 0 || len(at) != len(rawAt) {
+		return nil
+	}
+	var out []string
+	for k := range at {
+		indent, rest, ok := listIndent(middle[at[k]])
+		rawIndent, _, rawOK := listIndent(rawMiddle[rawAt[k]])
+		if !ok || !rawOK {
+			return nil
+		}
+		if indent != rawIndent {
+			if out == nil {
+				out = slices.Clone(middle)
+			}
+			out[at[k]] = rawIndent + rest
+		}
+	}
+	return out
 }
 
 func (s *MarkdownSource) exportWholeWithoutFlatteningHistory(version uint64) (MarkdownSync, error) {
@@ -669,6 +735,12 @@ func (s *MarkdownSource) decodeLazyChunks(chunks []parser.LazyChunkSnapshot, cur
 	// Whether a paragraph lies before the first chunk. The characters before it
 	// cannot tell: an empty paragraph, such as an empty heading, has none.
 	paragraphBefore := base > 0 || len(chunks) > 0 && hasParagraphBefore(chunks[0].Chunk)
+	// The first chunk's text starts after the separator that ends the paragraph
+	// before it, which the chunk's measure holds: one past base.
+	start := base
+	if start > 0 {
+		start++
+	}
 	for _, chunk := range chunks {
 		fragment := s.decodeChunk(chunk.Chunk)
 		previous := joined.Len()
@@ -686,7 +758,7 @@ func (s *MarkdownSource) decodeLazyChunks(chunks []parser.LazyChunkSnapshot, cur
 			}
 			// Slice reads an empty range as no paragraph at all. Keep the parsed
 			// empty paragraph, which is one.
-			if sliced := current.Slice(base+leading, base+joined.Len()); sliced.paras != nil || fragment.text.Len() > 0 {
+			if sliced := current.Slice(start+leading, start+joined.Len()); sliced.paras != nil || fragment.text.Len() > 0 {
 				fragment.text = sliced
 			}
 			measure = fragment.text.Len()
@@ -700,11 +772,7 @@ func (s *MarkdownSource) decodeLazyChunks(chunks []parser.LazyChunkSnapshot, cur
 		chunk.Chunk.SetMeasure(measure)
 	}
 	if preserve {
-		actualStart := base
-		if actualStart > 0 {
-			actualStart++
-		}
-		actual := current.Slice(actualStart, actualStart+joined.Len())
+		actual := current.Slice(start, start+joined.Len())
 		if actual.ParagraphCount() != joined.ParagraphCount() || actual.String() != joined.String() {
 			return Text{}, fmt.Errorf("%w at rich offset %d: got %q, want %q", ErrMarkdownSourceMismatch, base, actual.String(), joined.String())
 		}
