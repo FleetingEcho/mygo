@@ -447,8 +447,8 @@ func plainOf(p Paragraph) string {
 // strikethrough, underline, highlight, superscript or subscript, from the
 // outside in. Code is a span of each run, fenced as its backticks need.
 type mark struct {
-	kind byte // 'a', 'b', 'i', 's', 'u', 'h', 'x', 'y'
-	url  string
+	kind byte   // 'a', 'b', 'i', 's', 'u', 'h', 'c', 'x', 'y'
+	url  string // a link's URL, a highlight's or a text color's CSS color
 }
 
 func highlightOf(a Attributes) mark {
@@ -478,6 +478,10 @@ func marksOf(a Attributes) []mark {
 	}
 	if a.Background.A > 0 {
 		m = append(m, highlightOf(a))
+	}
+	if a.Color.A > 0 {
+		// Markdown has no color: HTML's span keeps it, as Notion's export.
+		m = append(m, mark{kind: 'c', url: cssColor(a.Color)})
 	}
 	switch a.Script {
 	case ScriptSuper:
@@ -516,6 +520,8 @@ func (m mark) open(html bool) string {
 			return `<mark style="background-color:` + m.url + `">`
 		}
 		return "<mark>"
+	case 'c':
+		return `<span style="color:` + m.url + `">`
 	case 'x':
 		return "<sup>"
 	case 'y':
@@ -532,6 +538,8 @@ func (m mark) close(html bool) string {
 		return "</u>"
 	case 'h':
 		return "</mark>"
+	case 'c':
+		return "</span>"
 	case 'x':
 		return "</sup>"
 	case 'y':
@@ -780,7 +788,7 @@ func readsAs(s string, runs []Run) bool {
 type runMarks struct {
 	bold, italic, strike, under, code bool
 	script                            Script
-	background                        ui.Color
+	background, color                 ui.Color
 	link, atName, atURL               string
 	atKind                            ObjectKind
 	atSource                          string
@@ -836,7 +844,7 @@ func (s *markScanner) next() (rune, runMarks, bool) {
 		}
 		if s.bi == 0 {
 			a := r.Attributes
-			s.cur = runMarks{bold: a.Bold(), italic: a.Italic, strike: a.Strikethrough, under: a.Underline, code: a.Code, script: a.Script, background: a.Background, link: a.Link}
+			s.cur = runMarks{bold: a.Bold(), italic: a.Italic, strike: a.Strikethrough, under: a.Underline, code: a.Code, script: a.Script, background: a.Background, color: a.Color, link: a.Link}
 			if a.Attachment != nil {
 				s.cur.atName, s.cur.atURL = a.Attachment.Name, a.Attachment.URL
 				s.cur.atKind, s.cur.atSource = a.Attachment.Kind, a.Attachment.Source

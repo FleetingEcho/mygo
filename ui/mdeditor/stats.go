@@ -128,13 +128,17 @@ func updateStats(rich *richtext.Document, state *editorState) {
 	}
 }
 
-// buildStatusBar shows the counts at the foot of the editor.
-func buildStatusBar(c *ui.Context, state *editorState) {
+// buildStatusBar shows the width of the text and the counts at the foot of
+// the editor.
+func buildStatusBar(c *ui.Context, doc *Document, state *editorState, opts Options) {
 	m := state.m()
 	s := &state.stats
 	t := c.Theme()
 	ui.Box(c).Height(1).FillWidth().Background(t.Border)
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(14).Padding(4, 14).Justify(ui.End).Children(func() {
+		if state.source == nil && !state.sourceLoading {
+			contentWidthControl(c, doc, state, opts)
+		}
 		var words, chars string
 		if s.selValid {
 			words = fmt.Sprintf(m.WordsOf, s.selected.Words, s.all.Words)

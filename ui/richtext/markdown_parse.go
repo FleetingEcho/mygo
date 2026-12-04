@@ -84,6 +84,15 @@ type mdReader struct {
 	// on: <u>, <s>, <b>, <i>, <sup> and <sub> and their synonyms.
 	html  [6]int
 	marks []ui.Color // the background colors of open <mark> tags
+	// spans are the <span>s open: the color of one with a style's color,
+	// none for another, which is kept as its source.
+	spans []spanColor
+}
+
+// spanColor is an open <span>: its text color, when it has one.
+type spanColor struct {
+	color ui.Color
+	ok    bool
 }
 
 func (m *mdReader) start(st ParagraphStyle, sourceOffset int) {
@@ -298,10 +307,16 @@ func (m *mdReader) block(i int, st ParagraphStyle, depth int) {
 			return
 		}
 		for _, p := range ParseHTML(m.d.Lines(i)).Paragraphs() {
-			depth := p.Style.quoteDepth() + st.quoteDepth()
+			own := p.Style.quoteDepth()
+			depth := own + st.quoteDepth()
 			p.Style.Quote = depth > 0
 			if depth > 1 {
 				p.Style.QuoteDepth = depth
+			}
+			if own == 0 && p.Style.Callout == "" {
+				// In an alert, as its empty paragraph <p></p> is: the
+				// alert's kind is the paragraph's, as for its text.
+				p.Style.Callout = st.Callout
 			}
 			p.Style.Indent += st.Indent
 			m.start(p.Style, b.Start)
@@ -362,7 +377,7 @@ func (m *mdReader) block(i int, st ParagraphStyle, depth int) {
 					m.b.add(string(CellSeparator), Attributes{})
 				}
 				k++
-				m.html, m.marks = [6]int{}, nil
+				m.html, m.marks, m.spans = [6]int{}, nil, nil
 				in := m.d.Inlines(c)
 				m.inlines(in, 0, len(in), Attributes{}, " ", cell)
 			}
@@ -601,7 +616,7 @@ const softLine = "\x00soft"
 // own.
 func (m *mdReader) inlinePara(st ParagraphStyle, in []parser.Inline, sourceOffset int) {
 	m.start(st, sourceOffset)
-	m.html, m.marks = [6]int{}, nil
+	m.html, m.marks, m.spans = [6]int{}, nil, nil
 	m.lineBreak = ""
 	if m.extended {
 		m.lineBreak = string(CellLineBreak)
@@ -652,6 +667,12 @@ func (m *mdReader) inlines(in []parser.Inline, from, to int, a Attributes, softB
 		}
 		if len(m.marks) > 0 {
 			a.Background = m.marks[len(m.marks)-1]
+		}
+		for i := len(m.spans) - 1; i >= 0; i-- {
+			if m.spans[i].ok {
+				a.Color = m.spans[i].color
+				break
+			}
 		}
 		emit(s, a)
 	}
@@ -760,6 +781,27 @@ func (m *mdReader) tag(s string, a Attributes, emit func(string, Attributes)) {
 	s = strings.TrimPrefix(s, "/")
 	s = strings.TrimSuffix(s, "/")
 	name, rest, _ := strings.Cut(strings.Join(strings.Fields(s), " "), " ")
+	if name == "span" {
+		// A span with a style's color colors its text, as the editor
+		// writes it; another is kept as its source, its closing tag too.
+		if closing {
+			if n := len(m.spans); n > 0 {
+				open := m.spans[n-1]
+				m.spans = m.spans[:n-1]
+				if open.ok {
+					return
+				}
+			}
+			keep()
+			return
+		}
+		color, ok := spanTextColor(rest)
+		m.spans = append(m.spans, spanColor{color, ok})
+		if !ok {
+			keep()
+		}
+		return
+	}
 	if name == "mark" {
 		if closing {
 			if len(m.marks) > 0 {
@@ -810,4 +852,28 @@ func (m *mdReader) tag(s string, a Attributes, emit func(string, Attributes)) {
 	} else {
 		m.html[which]++
 	}
+}
+
+// spanTextColor is the color a span's style gives its text: the value of
+// "color:", not of "background-color:".
+func spanTextColor(attrs string) (ui.Color, bool) {
+	for at := 0; at < len(attrs); {
+		i := strings.Index(attrs[at:], "color:")
+		if i < 0 {
+			break
+		}
+		i += at
+		at = i + len("color:")
+		if i > 0 {
+			if c := attrs[i-1]; c == '-' || c >= 'a' && c <= 'z' {
+				continue // background-color:, or another property's name
+			}
+		}
+		value := strings.TrimLeft(attrs[at:], " \t\"")
+		if end := strings.IndexAny(value, ";\"' "); end >= 0 {
+			value = value[:end]
+		}
+		return parseCSSColor(value)
+	}
+	return ui.Color{}, false
 }

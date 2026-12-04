@@ -327,3 +327,78 @@ func TestRulePaints(t *testing.T) {
 		t.Fatalf("rule pixel = %v at %d,%d, box %+v", pixel, x, y, box)
 	}
 }
+
+// A text color is written as a span with its color, as Notion exports one,
+// and read back from it; a span without a color stays its source.
+func TestTextColorCodec(t *testing.T) {
+	red, green := ui.RGB(224, 62, 62), ui.RGBA(15, 123, 15, 0.25)
+	in := TextOf(
+		Paragraph{Runs: []Run{{Text: "a "}, {Text: "red", Attributes: Attributes{Color: red}}, {Text: " word"}}},
+		Paragraph{Runs: []Run{{Text: "both", Attributes: Attributes{Color: red, Background: green, Weight: 700}}}},
+	)
+	want := "a <span style=\"color:#e03e3e\">red</span> word\n\n" +
+		"**<mark style=\"background-color:rgba(15,123,15,0.251)\"><span style=\"color:#e03e3e\">both</span></mark>**"
+	if got := in.Markdown(); got != want {
+		t.Fatalf("Markdown:\n%s\nwant:\n%s", got, want)
+	}
+	if out := ParseMarkdown(want); !out.Equal(in) {
+		t.Fatalf("round trip:\n%s\nwant:\n%s", runsOf(out), runsOf(in))
+	}
+	for source, color := range map[string]ui.Color{
+		`<span style="color: #e03e3e;">x</span>`:                      red,
+		`<span style="background-color:#000; color:#e03e3e">x</span>`: red,
+		`<span style="background-color:#e03e3e">x</span>`:             {},
+	} {
+		if got := ParseMarkdown(source).AttributesAt(0).Color; got != color {
+			t.Errorf("%s: color %v, want %v", source, got, color)
+		}
+	}
+}
+
+// A color the user chose for text keeps on a highlight that it has little
+// contrast with, as red on green; the default color still turns legible,
+// and a chosen color that could not be seen there is changed too.
+func TestChosenTextColorKeepsOnAHighlight(t *testing.T) {
+	look := &look{background: ui.RGB(245, 240, 230), Text: ui.RGB(40, 40, 40)}
+	green := ui.RGBA(15, 123, 15, 0.25)
+	red := ui.RGB(224, 62, 62)
+	dark := ui.RGBA(20, 20, 20, 0.9)
+	spans := look.contrastSpans([]ui.Span{
+		{Text: "red", Color: red, Background: green},
+		{Text: "default", Background: dark},
+		{Text: "unseen", Color: ui.RGB(30, 30, 30), Background: dark},
+	}, ParagraphStyle{})
+	if spans[0].Color != red {
+		t.Fatalf("red on green became %v", spans[0].Color)
+	}
+	if spans[1].Color == (ui.Color{}) || spans[1].Color == look.Text {
+		t.Fatalf("the default color on a dark highlight stayed %v", spans[1].Color)
+	}
+	if spans[2].Color == ui.RGB(30, 30, 30) {
+		t.Fatal("near-black text on a near-black highlight was kept")
+	}
+}
+
+// An alert with an empty paragraph, as the editor writes one the user has just
+// made (<p></p>), reads back as that alert: read again, as when the file
+// keeps its final newline, it was a plain quotation, and the text typed in it
+// next was no longer the alert's.
+func TestEmptyAlertReadsBack(t *testing.T) {
+	for _, source := range []string{"> [!NOTE]\n> <p></p>\n", "- [ ] a\n\n> [!TIP]\n> <p></p>"} {
+		var last Paragraph
+		for _, p := range ParseMarkdownWith(source, MarkdownOptions{Extensions: true}).Paragraphs() {
+			last = p
+		}
+		if !last.Style.Quote || last.Style.Callout == "" || len(last.Runs) != 0 {
+			t.Errorf("%q read as %+v %q", source, last.Style, plainOf(last))
+		}
+	}
+	// A quotation inside the HTML keeps its own depth and no alert.
+	var nested Paragraph
+	for _, p := range ParseMarkdown("> [!NOTE]\n> <blockquote>deep</blockquote>\n").Paragraphs() {
+		nested = p
+	}
+	if nested.Style.quoteDepth() < 2 || nested.Style.Callout != "" {
+		t.Errorf("a quotation in the alert's HTML read as %+v", nested.Style)
+	}
+}

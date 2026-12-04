@@ -28,6 +28,9 @@ type Document struct {
 	lineHeight float32
 	// fontSize is likewise the size of text the user chose.
 	fontSize float32
+	// contentWidth is likewise the width of the text the user chose, in
+	// percent of the editor's room.
+	contentWidth float32
 	// mdx tells that the document's Markdown is MDX.
 	mdx bool
 	// settingsAsked is a request, from outside the editor, to open its settings.

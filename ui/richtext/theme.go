@@ -1,13 +1,17 @@
 package richtext
 
 import (
+	"math"
 	"slices"
 
 	"github.com/egoist/mygo/ui"
 )
 
 // contrastSpans adjusts the painted foreground of runs with a background.
-// Color from the document or a span hook wins when it has enough contrast.
+// The default color takes black or white where it is not legible on it, as
+// text on a highlight. A color the document or a span hook gives is the
+// user's choice, as red text on a green highlight: it is kept unless it is
+// all but invisible there (visibleContrast).
 func (look *look) contrastSpans(spans []ui.Span, style ParagraphStyle) []ui.Span {
 	base := look.background
 	if style.Callout != "" {
@@ -27,6 +31,8 @@ func (look *look) contrastSpans(spans []ui.Span, style ParagraphStyle) []ui.Span
 		foreground := s.Color
 		if foreground.A == 0 {
 			foreground = look.Text
+		} else if back := s.Background.Over(base); contrast(foreground.Over(back), back) >= visibleContrast {
+			continue
 		}
 		if legible := s.Background.Over(base).LegibleText(foreground); legible != foreground {
 			if !cloned {
@@ -265,4 +271,26 @@ func resolve(th *Theme, def *Theme) Theme {
 	f(&out.Padding[0], def.Padding[0])
 	f(&out.Padding[1], def.Padding[1])
 	return out
+}
+
+// visibleContrast is the contrast below which a chosen color of text is
+// changed for one legible on its background: its letters could not be told
+// from it.
+const visibleContrast = 1.5
+
+// contrast is WCAG's contrast ratio of two opaque colors.
+func contrast(a, b ui.Color) float64 {
+	l1, l2 := luminance(a), luminance(b)
+	return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+}
+
+func luminance(c ui.Color) float64 {
+	ch := func(v uint8) float64 {
+		s := float64(v) / 255
+		if s <= 0.04045 {
+			return s / 12.92
+		}
+		return math.Pow((s+0.055)/1.055, 2.4)
+	}
+	return 0.2126*ch(c.R) + 0.7152*ch(c.G) + 0.0722*ch(c.B)
 }

@@ -63,6 +63,7 @@ func buildBubbleMenu(c *ui.Context, doc *Document, state *editorState, text ui.E
 	}
 	rects, ok := doc.SelectionRects()
 	if !ok || len(rects) == 0 {
+		caretLink(c, doc, state)
 		return
 	}
 	top := rects[0]
@@ -78,4 +79,20 @@ func buildBubbleMenu(c *ui.Context, doc *Document, state *editorState, text ui.E
 			Label(state.m().SelectionFormatting)
 		panel.Children(func() { bubbleButtons(c, doc, state) })
 	})
+}
+
+// caretLink shows the link field, which Mod-K opens, at the caret, when
+// nothing selected and no toolbar holds it: in an editor without its
+// toolbar, the caret in a link is how the link is edited, as SetLink edits
+// the whole of it.
+func caretLink(c *ui.Context, doc *Document, state *editorState) {
+	if !state.linkOpen || state.linkAnchored {
+		return
+	}
+	r, ok := doc.CaretRect()
+	if !ok {
+		return
+	}
+	anchor := ui.Box(c).Absolute().Left(r.X).Top(r.Y).Size(max(r.W, 1), r.H).PassThrough()
+	buildLinkPopover(c, doc, state, anchor, false)
 }

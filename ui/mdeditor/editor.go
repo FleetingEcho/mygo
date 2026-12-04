@@ -34,8 +34,11 @@ func (v View) Changed() bool {
 }
 
 type editorState struct {
-	linkOpen     bool
-	linkURL      string
+	linkOpen bool
+	linkURL  string
+	// linkAnchored says a link field was built in this frame, by the toolbar
+	// or the formats over the selection; else the caret holds it.
+	linkAnchored bool
 	savedVersion uint64
 	zoom         float32
 	// optionLineHeight and onLineHeight are the options of the same names.
@@ -43,6 +46,12 @@ type editorState struct {
 	onLineHeight     func(float32)
 	optionFontSize   float32
 	onFontSize       func(float32)
+	// optionContentWidth and onContentWidth are Options.ContentWidth and
+	// OnContentWidth; room is the width the text's column had to grow in on
+	// the last frame.
+	optionContentWidth float32
+	onContentWidth     func(float32)
+	room               float32
 
 	slashOpen       bool
 	slashAnchor     int
@@ -140,6 +149,8 @@ func Editor(c *ui.Context, doc *Document, options ...Options) View {
 	state.downloadImage = opts.DownloadImage
 	state.optionLineHeight, state.onLineHeight = opts.LineHeight, opts.OnLineHeight
 	state.optionFontSize, state.onFontSize = opts.FontSize, opts.OnFontSize
+	state.optionContentWidth, state.onContentWidth = opts.ContentWidth, opts.OnContentWidth
+	state.linkAnchored = false
 	state.onError = opts.OnError
 	state.readOnly = opts.ReadOnly
 	state.settingsEnabled = true
@@ -180,7 +191,7 @@ func Editor(c *ui.Context, doc *Document, options ...Options) View {
 		if opts.StatusBar {
 			defer func() {
 				updateStats(rich, state)
-				buildStatusBar(c, state)
+				buildStatusBar(c, doc, state, opts)
 			}()
 		}
 		if state.source != nil {
@@ -195,8 +206,11 @@ func Editor(c *ui.Context, doc *Document, options ...Options) View {
 		viewport := ui.Box(c).Grow(1).MinWidth(0)
 		viewport.Children(func() {
 			var outlineBoxes []richtext.ParagraphBox
-			ui.Row(c).Fill().MinWidth(0).AlignItems(ui.Stretch).Justify(ui.Center).HandleInput(documentScroll(doc)).Children(func() {
-				column := ui.Column(c).Width(opts.width()).MaxWidth(opts.width()).Grow(1).MinWidth(0)
+			room := ui.Row(c).Fill().MinWidth(0).AlignItems(ui.Stretch).Justify(ui.Center).HandleInput(documentScroll(doc))
+			state.room = room.LayoutBounds().W
+			room.Children(func() {
+				width := state.columnWidth(doc, opts, state.room)
+				column := ui.Column(c).Width(width).MaxWidth(width).Grow(1).MinWidth(0)
 				if opts.Preset == Notion {
 					column = column.Padding(32, 56, 24, 64)
 				} else {
@@ -247,7 +261,9 @@ func Editor(c *ui.Context, doc *Document, options ...Options) View {
 					}
 					richOptions.SpansVersion = int(rich.Version()) + state.imageLayoutVersion + state.find.rev
 					ui.Box(c).Grow(1).MinWidth(0).Children(func() {
-						text = richtext.EditorBase(c, rich, richOptions).Grow(1)
+						// The caret shows where the keyboard is: a ring around
+						// the whole document, as after a key, would only frame it.
+						text = richtext.EditorBase(c, rich, richOptions).Grow(1).FocusRing(false)
 						// What floats over the text would float over a dialog too.
 						covered := state.dialogOpen()
 						if items, enabled := opts.slash(state.m()); enabled && !richOptions.ReadOnly && !covered {

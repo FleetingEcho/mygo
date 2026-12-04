@@ -152,6 +152,15 @@ type Options struct {
 	// OnFontSize receives, on the UI thread, the size the user chose with the
 	// toolbar, as OnLineHeight does the height of lines.
 	OnFontSize func(size float32)
+	// ContentWidth is the width of the text in percent of the editor's room,
+	// within 40 and 100 and whole, never narrower than 480 DIPs where the
+	// room allows; zero keeps it at Width. The status bar (StatusBar) has a
+	// slider for it.
+	ContentWidth float32
+	// OnContentWidth receives, on the UI thread, the width the user chose with
+	// the slider, zero for the default, as OnLineHeight does the height of
+	// lines.
+	OnContentWidth func(percent float32)
 	// Dark optionally scopes the editor to light or dark. Nil follows the
 	// window theme.
 	Dark               *bool

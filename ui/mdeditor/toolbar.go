@@ -227,6 +227,7 @@ func toolbarItems(c *ui.Context, doc *Document, rich *richtext.Document, config 
 }
 
 func buildLinkPopover(c *ui.Context, doc *Document, state *editorState, anchor ui.Element, readOnly bool) {
+	state.linkAnchored = true
 	m := state.m()
 	ui.Popover(c, anchor, &state.linkOpen, func() {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {

@@ -50,3 +50,31 @@ func TestLocalLinksAreTheAppsToOpen(t *testing.T) {
 		t.Errorf("a click on the picture opened %q", opened)
 	}
 }
+
+// Without a toolbar, as an app with its own has, Mod-K with the caret in a
+// link opens its field at the caret, and what is applied there is the whole
+// link's: the formats over the selection, which hold the field otherwise,
+// show only for a selection.
+func TestModKEditsTheLinkAtTheCaret(t *testing.T) {
+	doc := NewDocument("See [the site](https://e.com/p) for more.\n")
+	tt, view := emojiTester(doc, Options{Preset: Notion, Toolbar: &ToolbarOptions{}})
+	doc.SetSelection(6, 6)
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyK)
+	tt.Frame()
+	if _, ok := tt.Find("Remove"); !ok {
+		t.Fatalf("Mod-K showed no link field: %q", tt.Texts())
+	}
+	if got := view.state.linkURL; got != "https://e.com/p" {
+		t.Fatalf("the field holds %q", got)
+	}
+	view.state.linkURL = "docs.example.org/x"
+	tt.Frame()
+	if err := tt.Click("Apply"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got, want := doc.Markdown(), "See [the site](https://docs.example.org/x) for more."; got != want {
+		t.Fatalf("applied as %q, want %q", got, want)
+	}
+}

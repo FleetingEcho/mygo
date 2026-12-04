@@ -80,6 +80,10 @@ type Messages struct {
 	LineHeight, DecreaseLineHeight, IncreaseLineHeight string
 	// The toolbar's size of text.
 	FontSize, DecreaseFontSize, IncreaseFontSize string
+	// ContentWidth names the status bar's slider of the text's width;
+	// ContentWidthDefault is shown beside it for the default width, and
+	// ResetContentWidth names the button that returns to it.
+	ContentWidth, ContentWidthDefault, ResetContentWidth string
 
 	// The link popover.
 	LinkURL string
@@ -228,6 +232,7 @@ func DefaultMessages() Messages {
 		ZoomOut: "Zoom out", ZoomLevel: "Zoom level", ResetZoom: "Reset zoom", ZoomIn: "Zoom in",
 		LineHeight: "Line height", DecreaseLineHeight: "Decrease line height", IncreaseLineHeight: "Increase line height",
 		FontSize: "Font size", DecreaseFontSize: "Decrease font size", IncreaseFontSize: "Increase font size",
+		ContentWidth: "Text width", ContentWidthDefault: "Auto", ResetContentWidth: "Default text width",
 
 		LinkURL: "URL", Apply: "Apply", Open: "Open", Remove: "Remove", Cancel: "Cancel",
 

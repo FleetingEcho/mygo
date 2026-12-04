@@ -403,6 +403,13 @@ until a picture arrives or if it cannot load.
 - **Counts**: `StatusBar` shows words and characters at the foot, of the
   selection too. Each ideograph, kana and hangul syllable is a word. A document
   over 200,000 characters is counted off the UI thread.
+- **Width of the text**: the status bar has a slider of the text's width, in
+  percent of the editor's room, within 40% and 100% in steps of 5, never
+  narrower than 480 DIPs where the room allows. **Auto**, beside it, is the
+  default width (`Width`, 720 when zero); the percent returns to it.
+  `ContentWidth` sets the percent the document starts with; to keep the
+  user's choice longer than the `Document`, set `OnContentWidth` and give
+  back what it receives, as for the line height.
 
 ## What it keeps
 
