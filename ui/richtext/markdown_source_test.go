@@ -697,3 +697,44 @@ func TestMarkdownSourceEditAtTheEdgeOfABlockStaysLocal(t *testing.T) {
 		t.Fatalf("typing at the end of a heading rewrote more:\n got %q\nwant %q", got, want)
 	}
 }
+
+// Spaces typed at the edge of a paragraph wait while the caret is in them:
+// Markdown could only spell them as entities for the moment before the next
+// word, so the source stays as it was and the word brings them in whole.
+func TestMarkdownSourceWaitsWhileTheCaretIsInEdgeSpaces(t *testing.T) {
+	const source = "# Title\n\nFirst paragraph.\n\nLast.\n"
+	doc := NewDocument(Text{})
+	src, err := NewMarkdownSourceWithOptions(doc, nil, MarkdownSourceOptions{PreserveSoftBreaks: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src.Raw().Set(source)
+	if _, err := src.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	text := doc.Text().String()
+	at := len([]rune(text[:strings.Index(text, "paragraph.")])) + len("paragraph.")
+	typeAt := func(at int, s string) {
+		doc.Edit(func(e *Edit) { e.ReplaceString(at, at, s, Attributes{}) })
+		doc.SetSelection(at+len([]rune(s)), at+len([]rune(s)))
+		if _, err := src.Sync(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	typeAt(at, "   ")
+	if got := src.Raw().String(); got != source {
+		t.Fatalf("spaces at the end of a paragraph reached the source: %q", got)
+	}
+	typeAt(at+3, "next")
+	// The source's final newline is the application's to keep.
+	if want := strings.Replace(source, "paragraph.", "paragraph.   next", 1); strings.TrimRight(src.Raw().String(), "\n") != strings.TrimRight(want, "\n") {
+		t.Fatalf("source after the word = %q, want %q", src.Raw().String(), want)
+	}
+	// A line of nothing but spaces is not written either.
+	end := doc.Text().Len()
+	typeAt(end, "\n")
+	typeAt(end+1, "  ")
+	if strings.Contains(src.Raw().String(), "&#32;") || strings.Contains(src.Raw().String(), "<p></p>") {
+		t.Fatalf("a blank line of spaces was spelled out: %q", src.Raw().String())
+	}
+}

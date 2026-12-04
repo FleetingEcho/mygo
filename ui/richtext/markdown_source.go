@@ -385,6 +385,14 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 		// everything that is pending at once.
 		return MarkdownSync{}, nil
 	}
+	if s.caretInEdgeSpaces(cleanRichStart, newRichEnd) {
+		// The caret waits in spaces at the edge of a paragraph, as while typing
+		// the space between two words, or spaces on a line that is still blank.
+		// Markdown can only spell those as entities, for a moment: leave the
+		// source as it is and write everything at once when text follows or the
+		// caret leaves, as for an empty paragraph.
+		return MarkdownSync{}, nil
+	}
 	if !s.representable(newRich, after) {
 		// Markdown cannot spell this state, such as an empty paragraph between
 		// two others, which a visual Enter creates before the text follows.
@@ -752,6 +760,42 @@ func (s *MarkdownSource) representable(rich Text, markdown string) bool {
 	got, gotParas := trim(back)
 	want, wantParas := trim(rich)
 	return got == want && gotParas == wantParas
+}
+
+// caretInEdgeSpaces reports whether the rich selection is a caret within [start,
+// end] that stands in the spaces at a paragraph's start or end, or in a
+// paragraph of nothing else.
+func (s *MarkdownSource) caretInEdgeSpaces(start, end int) bool {
+	anchor, caret := s.doc.Selection()
+	if anchor != caret || caret < start || caret > end {
+		return false
+	}
+	text := s.doc.Text()
+	from, to := text.ParagraphRange(caret)
+	paragraph := []rune(text.Slice(from, to).String())
+	if len(paragraph) == 0 {
+		return false
+	}
+	space := func(r rune) bool { return r == ' ' || r == '\t' }
+	at := caret - from
+	if at < 0 || at > len(paragraph) {
+		return false
+	}
+	leading := 0
+	for leading < len(paragraph) && space(paragraph[leading]) {
+		leading++
+	}
+	if leading == len(paragraph) {
+		return true // nothing but spaces
+	}
+	if leading > 0 && at <= leading {
+		return true // typing the leading spaces
+	}
+	trailing := 0
+	for trailing < len(paragraph) && space(paragraph[len(paragraph)-1-trailing]) {
+		trailing++
+	}
+	return trailing > 0 && at >= len(paragraph)-trailing
 }
 
 // caretInEmptyParagraph reports whether the rich selection is a caret in an
