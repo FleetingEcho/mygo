@@ -105,3 +105,29 @@ func TestSlashTableAndRuleAreOneUndoStep(t *testing.T) {
 		})
 	}
 }
+
+// What was typed after the slash comes first: Enter takes it, not an earlier
+// item whose letters merely contain the query in order.
+func TestSlashRanksTheBestMatchFirst(t *testing.T) {
+	for query, want := range map[string]string{
+		"math":  "Math",
+		"table": "Table",
+		"code":  "Code",
+		"quote": "Quote",
+		"toc":   "Table of contents",
+		"h2":    "Heading 2",
+	} {
+		best, bestRank := "", 99
+		for _, item := range englishMessages.Blocks {
+			if rank := slashRank(query, item); rank >= 0 && rank < bestRank {
+				best, bestRank = item.Title, rank
+			}
+		}
+		if best != want {
+			t.Errorf("/%s ranks %q first, want %q", query, best, want)
+		}
+	}
+	if slashRank("math", SlashItem{Title: "Heading 3", Description: "Small section heading"}) != 2 {
+		t.Error("letters in order only should rank last")
+	}
+}

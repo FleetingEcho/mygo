@@ -26,35 +26,41 @@ func buildTableDialog(c *ui.Context, doc *Document, state *editorState, editor u
 		return
 	}
 	ui.Modal(c, &dialog.open, func() {
+		insert := func() {
+			doc.Edit(func(e *richtext.Edit) {
+				if !e.Text().Same(dialog.snapshot) {
+					return
+				}
+				anchor, caret := dialog.anchor, dialog.caret
+				if dialog.below != nil {
+					anchor = insertBlankAfter(e, *dialog.below)
+					caret = anchor
+				}
+				insertTable(e, anchor, caret, int(dialog.rows), int(dialog.columns))
+			})
+			dialog.open = false
+			editor.Focus(ui.FocusOptions{PreventScroll: true})
+		}
+		inFields := false
 		ui.Text(c, state.m().TableSize).FontSize(18).Bold()
 		ui.Row(c).Gap(12).Children(func() {
 			ui.Column(c).Gap(4).Children(func() {
 				ui.Text(c, state.m().Rows)
-				ui.NumberInput(c, &dialog.rows, 1, 100, 1).Label(state.m().NumberOfRows).Width(112).AutoFocus()
+				inFields = ui.NumberInput(c, &dialog.rows, 1, 100, 1).Label(state.m().NumberOfRows).Width(112).AutoFocus().FocusWithin() || inFields
 			})
 			ui.Column(c).Gap(4).Children(func() {
 				ui.Text(c, state.m().Columns)
-				ui.NumberInput(c, &dialog.columns, 1, 32, 1).Label(state.m().NumberOfColumns).Width(112)
+				inFields = ui.NumberInput(c, &dialog.columns, 1, 32, 1).Label(state.m().NumberOfColumns).Width(112).FocusWithin() || inFields
 			})
 		})
 		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
 			if ui.Button(c, state.m().Cancel).Clicked() {
 				dialog.open = false
 			}
-			if ui.PrimaryButton(c, state.m().InsertTable).Clicked() {
-				doc.Edit(func(e *richtext.Edit) {
-					if !e.Text().Same(dialog.snapshot) {
-						return
-					}
-					anchor, caret := dialog.anchor, dialog.caret
-					if dialog.below != nil {
-						anchor = insertBlankAfter(e, *dialog.below)
-						caret = anchor
-					}
-					insertTable(e, anchor, caret, int(dialog.rows), int(dialog.columns))
-				})
-				dialog.open = false
-				editor.Focus(ui.FocusOptions{PreventScroll: true})
+			// Enter in either field inserts, as in any small form.
+			enter := inFields && c.Shortcut(0, ui.KeyEnter)
+			if ui.PrimaryButton(c, state.m().InsertTable).Clicked() || enter {
+				insert()
 			}
 		})
 	})

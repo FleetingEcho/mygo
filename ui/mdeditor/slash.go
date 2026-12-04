@@ -1,6 +1,7 @@
 package mdeditor
 
 import (
+	"sort"
 	"strings"
 	"unicode"
 
@@ -61,10 +62,22 @@ func updateSlash(doc *Document, state *editorState, items []SlashItem) {
 	}
 	state.slashAnchor = at
 	state.slashQuery = query
+	type ranked struct {
+		item SlashItem
+		rank int
+	}
+	var found []ranked
 	for _, item := range items {
-		if fuzzySlash(query, item) {
-			state.slashVisible = append(state.slashVisible, item)
+		if rank := slashRank(query, item); rank >= 0 {
+			found = append(found, ranked{item, rank})
 		}
+	}
+	// The best match is first, so Enter takes what was typed: "math" is Math,
+	// not the heading whose letters it also spells. The list keeps its order
+	// within a rank.
+	sort.SliceStable(found, func(i, j int) bool { return found[i].rank < found[j].rank })
+	for _, f := range found {
+		state.slashVisible = append(state.slashVisible, f.item)
 	}
 	state.slashSelected = max(0, min(state.slashSelected, len(state.slashVisible)-1))
 	state.slashOpen = len(state.slashVisible) > 0
@@ -94,28 +107,38 @@ func slashAt(text richtext.Text, caret int) (int, string) {
 	return -1, ""
 }
 
-func fuzzySlash(query string, item SlashItem) bool {
+func fuzzySlash(query string, item SlashItem) bool { return slashRank(query, item) >= 0 }
+
+// slashRank tells how well query matches item: 0 when the title, or a word of
+// it, starts with it, 1 for a word of the keywords or the description, 2 for
+// letters that appear in order, and -1 for no match.
+func slashRank(query string, item SlashItem) int {
 	query = strings.ToLower(strings.TrimSpace(query))
 	if query == "" {
-		return true
+		return 0
+	}
+	for _, word := range strings.Fields(strings.ToLower(item.Title)) {
+		if strings.HasPrefix(word, query) {
+			return 0
+		}
 	}
 	haystack := strings.ToLower(item.Title + " " + item.Keywords + " " + item.Description)
 	// Word-prefix matching keeps the common cases obvious; subsequence
 	// matching handles abbreviations such as "h2" and "todo".
 	for _, word := range strings.Fields(haystack) {
 		if strings.HasPrefix(word, query) {
-			return true
+			return 1
 		}
 	}
 	at := 0
 	for _, r := range query {
 		i := strings.IndexRune(haystack[at:], r)
 		if i < 0 {
-			return false
+			return -1
 		}
 		at += i + 1
 	}
-	return true
+	return 2
 }
 
 func chooseSlash(doc *Document, state *editorState, item SlashItem) {

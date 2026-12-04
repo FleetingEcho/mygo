@@ -176,3 +176,22 @@ func TestDeletingLastTableColumnKeepsFollowingParagraph(t *testing.T) {
 		t.Fatal("one Undo did not restore the one-column table")
 	}
 }
+
+// Enter in the size dialog inserts the table, as in any small form.
+func TestTableDialogInsertsOnEnter(t *testing.T) {
+	doc := NewDocument("")
+	tt := ui.NewTester(func(c *ui.Context) { Editor(c, doc, Options{Preset: Notion}) }, 900, 600)
+	tt.ClickAt(320, 130)
+	tt.Type("/table")
+	tt.Key(0, ui.KeyEnter)
+	if _, ok := tt.Find("Number of rows"); !ok {
+		t.Fatal("the dialog did not open")
+	}
+	tt.Key(0, ui.KeyEnter)
+	if got := strings.Split(doc.Text().String(), "\n"); len(got) != 2 {
+		t.Fatalf("Enter in the dialog left %q, want a table of two rows", got)
+	}
+	if _, ok := tt.Find("Number of rows"); ok {
+		t.Fatal("the dialog stayed open")
+	}
+}

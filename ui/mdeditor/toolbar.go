@@ -235,7 +235,7 @@ func buildLinkPopover(c *ui.Context, doc *Document, state *editorState, anchor u
 				if readOnly {
 					return
 				}
-				doc.SetLink(strings.TrimSpace(state.linkURL))
+				doc.SetLink(normalizeLinkURL(state.linkURL))
 				state.linkOpen = false
 			}
 			if input.Submitted() {
@@ -259,4 +259,69 @@ func buildLinkPopover(c *ui.Context, doc *Document, state *editorState, anchor u
 			}
 		})
 	})
+}
+
+// fileExtensions are the endings that make "name.ext" a file beside the
+// document, not a web address, when a link is typed without a scheme.
+var fileExtensions = map[string]bool{
+	"md": true, "mdx": true, "markdown": true, "txt": true, "png": true, "jpg": true, "jpeg": true,
+	"gif": true, "svg": true, "webp": true, "pdf": true, "go": true, "js": true, "ts": true,
+	"json": true, "yml": true, "yaml": true, "html": true, "htm": true, "css": true, "csv": true,
+	"zip": true, "py": true, "rs": true, "toml": true, "xml": true, "log": true, "sh": true,
+}
+
+// normalizeLinkURL is the link as the user meant it: what they typed, trimmed,
+// with https:// before a web address written without a scheme and mailto:
+// before an email address. Anchors, paths and files stay as typed.
+func normalizeLinkURL(typed string) string {
+	link := strings.TrimSpace(typed)
+	if link == "" || strings.ContainsAny(link, " \t") {
+		return link
+	}
+	switch link[0] {
+	case '#', '/', '.', '?', '~':
+		return link
+	}
+	if i := strings.IndexByte(link, ':'); i > 0 {
+		scheme := link[:i]
+		isScheme := true
+		for j, r := range scheme {
+			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || j > 0 && (r >= '0' && r <= '9' || r == '+' || r == '-' || r == '.')) {
+				isScheme = false
+				break
+			}
+		}
+		// "localhost:3000" and "example.com:8080" have a port, not a scheme.
+		if isScheme && !strings.Contains(scheme, ".") && !(i+1 < len(link) && link[i+1] >= '0' && link[i+1] <= '9') {
+			return link
+		}
+	}
+	host := link
+	if i := strings.IndexAny(host, "/?#"); i >= 0 {
+		host = host[:i]
+	}
+	if at := strings.IndexByte(host, '@'); at > 0 && !strings.Contains(link, "/") && strings.Contains(host[at:], ".") {
+		return "mailto:" + link
+	}
+	if strings.HasPrefix(strings.ToLower(host), "www.") || host == "localhost" || strings.HasPrefix(host, "localhost:") {
+		return "https://" + link
+	}
+	dot := strings.LastIndexByte(host, '.')
+	if i := strings.IndexByte(host, ':'); i >= 0 {
+		dot = strings.LastIndexByte(host[:i], '.')
+		host = host[:i]
+	}
+	if dot <= 0 || dot == len(host)-1 {
+		return link
+	}
+	tld := strings.ToLower(host[dot+1:])
+	for _, r := range tld {
+		if r < 'a' || r > 'z' {
+			return link
+		}
+	}
+	if len(tld) < 2 || fileExtensions[tld] && !strings.ContainsAny(link, "/?#") {
+		return link
+	}
+	return "https://" + link
 }
