@@ -29,6 +29,12 @@ func (d *Document) ImageSettings() (ImageSettings, bool) {
 	return ImageSettings{CopyDropped: choice.copy, Folder: choice.folder, NameByContent: choice.byContent, AddWithoutAsking: choice.remember}, choice.answered
 }
 
+// OpenSettings asks the document's editor to open its settings, for an app
+// whose toolbar is its own: the editor's own toolbar has a button for it. The
+// dialog opens when the editor is next built, and not at all for an editor
+// that is not shown. Call it on the UI thread.
+func (d *Document) OpenSettings() { d.settingsAsked = true }
+
 // SetImageSettings gives the document the settings of images the app kept. It
 // does not call Options.OnImageSettings. Call it on the UI thread.
 func (d *Document) SetImageSettings(s ImageSettings) {

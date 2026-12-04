@@ -193,3 +193,31 @@ func TestDialogsHideTheBlockHandles(t *testing.T) {
 		t.Fatal("the handles did not come back")
 	}
 }
+
+func TestOpenSettingsFromOutsideTheEditor(t *testing.T) {
+	doc := NewDocument("# Title\n\n![one](assets/one.png)")
+	tt := ui.NewTester(func(c *ui.Context) {
+		// An app with its own toolbar: the editor has none.
+		Editor(c, doc, Options{ImageBase: "/notes", ImageStore: func(context.Context, []ImageFile, string) ([]Image, error) { return nil, nil }})
+	}, 900, 700)
+	has := func(text string) bool { _, ok := tt.Find(text); return ok }
+	if has("Images in this document (1)") {
+		t.Fatal("the settings are open before they were asked for")
+	}
+	doc.OpenSettings()
+	tt.Frame()
+	tt.Frame()
+	if !has("Images in this document (1)") || !has("assets/one.png") {
+		t.Fatalf("the settings did not open: %q", tt.Texts())
+	}
+	if doc.settingsAsked {
+		t.Fatal("the request stays after it was answered")
+	}
+	if err := tt.Click("Done"); err != nil {
+		t.Fatal(err, tt.Texts())
+	}
+	tt.Frame()
+	if has("Images in this document (1)") {
+		t.Fatal("the settings stay open after Done")
+	}
+}

@@ -137,6 +137,12 @@ func Editor(c *ui.Context, doc *Document, options ...Options) View {
 	state.readOnly = opts.ReadOnly
 	state.settingsEnabled = true
 	state.onImageSettings = opts.OnImageSettings
+	if doc.settingsAsked {
+		doc.settingsAsked = false
+		if !state.settings.open {
+			openSettings(doc, state)
+		}
+	}
 	drainImageResults(doc, state)
 	drainSourceResult(doc, state)
 	state.sourceEnabled = opts.SourceMode && !opts.ReadOnly

@@ -23,6 +23,8 @@ type Document struct {
 	// images is what the user last answered about where images go, kept with
 	// the document however its editor is rebuilt. The UI thread's.
 	images imageChoice
+	// settingsAsked is a request, from outside the editor, to open its settings.
+	settingsAsked bool
 }
 
 // NewDocument parses markdown and returns a document with no undo history.
