@@ -36,6 +36,12 @@ type MarkdownSource struct {
 	options     MarkdownSourceOptions
 	rawVersion  uint64
 	richVersion uint64
+	// detached is set while the source cannot be mapped block by block onto
+	// the document, which holds something Markdown does not read back; written
+	// is the document as the source last had it.
+	detached bool
+	// written is the document as the source last had it.
+	written Text
 }
 
 type markdownSourceChunk struct {
@@ -82,6 +88,7 @@ func NewMarkdownSourceWithOptions(doc *Document, raw *ui.TextBuffer, options Mar
 	}
 	s.rawVersion = raw.Version()
 	s.richVersion = doc.Version()
+	s.written = doc.Text()
 	raw.ChangesSince(s.rawVersion) // opt into exact journals before edits
 	return s, nil
 }
@@ -230,6 +237,14 @@ func (s *MarkdownSource) sourceParagraph(raw ui.TextSnapshot, text Text, paragra
 // localized edit. Raw noncanonical text is not normalized merely because rich
 // attributes unavailable in Markdown changed.
 func (s *MarkdownSource) Sync() (MarkdownSync, error) {
+	changes, err := s.sync()
+	if err == nil && s.richVersion == s.doc.Version() {
+		s.written = s.doc.Text()
+	}
+	return changes, err
+}
+
+func (s *MarkdownSource) sync() (MarkdownSync, error) {
 	rawChanges, rawOK := s.raw.ChangesSince(s.rawVersion)
 	s.doc.lock()
 	richRegion, richParts, richOK := s.doc.since(s.richVersion)
@@ -239,7 +254,8 @@ func (s *MarkdownSource) Sync() (MarkdownSync, error) {
 	richChanged := richVersion != s.richVersion
 
 	switch {
-	case !rawOK || rawChanges.Reset || rawChanged && richChanged:
+	case !rawOK || rawChanges.Reset || rawChanged && (richChanged || s.detached):
+		s.detached = false
 		return s.rebuildFromRaw()
 	case rawChanged:
 		if len(rawChanges.Edits) == 0 {
@@ -259,6 +275,11 @@ func (s *MarkdownSource) Sync() (MarkdownSync, error) {
 		s.rawVersion = rawChanges.To
 		s.richVersion = s.doc.Version()
 		return MarkdownSync{RichChanged: s.richVersion != beforeVersion}, nil
+	case richChanged && s.detached:
+		if s.caretInEdgeSpaces(0, s.doc.Text().Len()) && withoutSpaces(s.written) == withoutSpaces(s.doc.Text()) {
+			return MarkdownSync{}, nil
+		}
+		return s.writeDetached(richVersion), nil
 	case richChanged:
 		if !richOK {
 			return s.rebuildFromRich()
@@ -405,6 +426,12 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 		return MarkdownSync{}, nil
 	}
 	if !s.representable(newRich, after) {
+		if !s.caretAtDifference(cleanRichStart, newRichEnd, newRich, after) {
+			// The caret has gone on, and the state stays one Markdown reads
+			// back otherwise: waiting for it would keep everything typed from
+			// now on out of the source. Write it as well as Markdown can.
+			return s.writeDetached(version), nil
+		}
 		// Markdown cannot spell this state, such as an empty paragraph between
 		// two others, which a visual Enter creates before the text follows.
 		// Leave the raw source, its chunks and the consumed rich version
@@ -766,14 +793,12 @@ func (s *MarkdownSource) rebuildFromRaw() (MarkdownSync, error) {
 }
 
 func (s *MarkdownSource) rebuildFromRich() (MarkdownSync, error) {
-	markdown := s.doc.Text().markdown(true)
-	s.lazy.Set(markdown)
-	if err := mapInitialMarkdown(s, s.doc.Text()); err != nil {
-		return MarkdownSync{}, err
-	}
-	s.raw.Set(markdown)
-	s.rawVersion, s.richVersion = s.raw.Version(), s.doc.Version()
-	return MarkdownSync{RawChanged: true, Reset: true}, nil
+	// The whole document, with the author's spelling of the lines that stand.
+	// A document Markdown does not read back exactly is written all the same:
+	// to give up would leave what was typed out of the source.
+	changes := s.writeDetached(s.doc.Version())
+	changes.Reset = true
+	return changes, nil
 }
 
 func mapInitialMarkdown(s *MarkdownSource, current Text) error {
