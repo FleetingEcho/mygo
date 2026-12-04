@@ -320,7 +320,15 @@ func (s *MarkdownSource) importLazyChange(change parser.LazyChange) error {
 func (s *MarkdownSource) exportRichChange(region change, parts []change, version uint64) (MarkdownSync, error) {
 	_ = parts // The composed region is the range coverage; metadata retains before values.
 	total := s.lazy.MeasureLen()
-	first, ok := s.lazy.MeasureChunkAt(region.start)
+	// An edit at the edge of a block (typing at the end of a heading, at the
+	// start of the next paragraph) belongs to the block on either side of it:
+	// the range runs from the chunk of the rune before the change to the chunk
+	// of the one after it, so it is never empty or reversed.
+	before0 := region.start
+	if before0 > 0 {
+		before0--
+	}
+	first, ok := s.lazy.MeasureChunkAt(before0)
 	if !ok {
 		first, ok = s.lazy.LastMeasuredChunk()
 	}
@@ -343,7 +351,7 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 		}
 		first = previous
 	}
-	last, found := s.lazy.MeasureChunkAt(max(region.start, region.oldEnd-1))
+	last, found := s.lazy.MeasureChunkAt(max(region.start, region.oldEnd))
 	if !found {
 		last, _ = s.lazy.LastMeasuredChunk()
 	}

@@ -685,3 +685,15 @@ func TestMarkdownSourceKeepsSoftBreaksAndBlankGaps(t *testing.T) {
 		t.Fatalf("the edit changed more than its word:\n got %q\nwant %q", got, want)
 	}
 }
+
+// Typing at the very end of a block, where its chunk meets the next, is an
+// edit of that block: the exported range is never reversed, so the source is
+// not rebuilt whole when a table or a long block sits beside it.
+func TestMarkdownSourceEditAtTheEdgeOfABlockStaysLocal(t *testing.T) {
+	const source = "| a | b |\n|:-:|---|\n| 1 | 2 |\n\n## Heading\n\nParagraph below.\n\n| c | d |\n|:-:|---|\n| 3 | 4 |\n"
+	got := markdownSourceEditSample(t, source, "Heading", "X")
+	want := strings.Replace(source, "Heading", "HeadingX", 1)
+	if got != want {
+		t.Fatalf("typing at the end of a heading rewrote more:\n got %q\nwant %q", got, want)
+	}
+}
