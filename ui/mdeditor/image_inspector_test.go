@@ -10,6 +10,14 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 )
 
+// focusText gives the editor the keyboard, as a click in it does, and puts
+// the caret back at the start, next to the picture there.
+func focusText(tt *ui.Tester, doc *Document) {
+	tt.ClickAt(450, 450)
+	doc.SetSelection(0, 0)
+	tt.Frame()
+}
+
 func TestScrollFromTheMarginBesideAnImage(t *testing.T) {
 	doc := NewDocument(strings.Repeat("A paragraph to scroll through.\n\n", 60))
 	doc.SetSelection(0, 0)
@@ -19,6 +27,7 @@ func TestScrollFromTheMarginBesideAnImage(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
 		bounds = Editor(c, doc, Options{Preset: Notion}).Bounds()
 	}, 900, 600)
+	focusText(tt, doc)
 	handle, ok := tt.Find("Resize image left")
 	if !ok {
 		t.Fatal("image resize handle is not visible")
@@ -48,6 +57,7 @@ func newImageInspectorTester(t *testing.T, picker ImagePicker, painted ...*ui.Re
 	tt := ui.NewTester(func(c *ui.Context) {
 		view = Editor(c, doc, Options{Preset: Notion, ImagePicker: picker})
 	}, 900, 600)
+	focusText(tt, doc)
 	return doc, tt, view
 }
 
@@ -187,6 +197,7 @@ func TestImageDownloadGivesTheImageToTheApp(t *testing.T) {
 		}
 		Editor(c, doc, options)
 	}, 900, 600)
+	focusText(tt, doc)
 	if err := tt.Click("Download image"); err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +224,7 @@ func TestSelectedImageFrameStaysInTheText(t *testing.T) {
 		view = Editor(c, doc, Options{Preset: Notion})
 		text = view.Bounds()
 	}, 900, 600)
-	tt.Frame()
+	focusText(tt, doc)
 	r, ok := doc.AttachmentRect(0)
 	if !ok {
 		t.Fatal("no picture")
@@ -235,5 +246,25 @@ func TestSelectedImageFrameStaysInTheText(t *testing.T) {
 	}
 	if got := tt.Image().At(x, y); got != before {
 		t.Fatalf("the frame shows above the text: %v over %v", got, before)
+	}
+}
+
+// A document that opens with a picture first shows no frame and toolbar on it
+// before the user has touched the editor: the caret at the start is not a
+// choice of the picture.
+func TestImageToolbarWaitsForTheUser(t *testing.T) {
+	doc := NewDocument("")
+	insertBlockImage(doc, &richtext.Attachment{Name: "old.png", Width: 200, Height: 100, Draw: func(p *ui.Painter, r ui.Rect) {
+		p.Fill(r, ui.RGB(80, 120, 180), 4)
+	}})
+	doc.SetSelection(0, 0)
+	tt := ui.NewTester(func(c *ui.Context) { Editor(c, doc, Options{Preset: Notion}) }, 900, 600)
+	tt.Frame()
+	if _, ok := tt.Find("Align image center"); ok {
+		t.Fatal("the toolbar shows on a picture nobody chose")
+	}
+	focusText(tt, doc)
+	if _, ok := tt.Find("Align image center"); !ok {
+		t.Fatal("the toolbar is gone with the caret next to the picture in the editor")
 	}
 }

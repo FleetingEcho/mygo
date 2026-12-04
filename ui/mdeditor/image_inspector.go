@@ -20,7 +20,10 @@ type imageResizeState struct {
 	delta                          float32
 }
 
-func currentImage(doc *Document) (imageSelection, bool) {
+// currentImage is the image the selection is on: one selected, or, while the
+// editor has the keyboard, one the caret is next to. A caret nobody put there,
+// as at the start of a document just opened, selects nothing.
+func currentImage(doc *Document, focused bool) (imageSelection, bool) {
 	anchor, caret := doc.Selection()
 	if anchor > caret {
 		anchor, caret = caret, anchor
@@ -30,7 +33,7 @@ func currentImage(doc *Document) (imageSelection, bool) {
 		if doc.Text().AttributesAt(anchor).Attachment != nil {
 			at = anchor
 		}
-	} else if anchor == caret {
+	} else if anchor == caret && focused {
 		// A caret next to an image selects it as a node without rewriting the
 		// user's selection. Prefer the object to its right, then its left.
 		if doc.Text().AttributesAt(caret).Attachment != nil {
@@ -47,7 +50,7 @@ func currentImage(doc *Document) (imageSelection, bool) {
 }
 
 func buildImageInspector(c *ui.Context, doc *Document, state *editorState, text ui.Element) {
-	image, ok := currentImage(doc)
+	image, ok := currentImage(doc, text.FocusWithin())
 	if state.readOnly || !ok || state.imageResize != nil && state.imageResize.attachment != image.at {
 		if state.imageResize != nil {
 			state.finishImagePreview()
