@@ -503,6 +503,86 @@ func ParseHTML(s string) Text {
 	return TextOf(paras...)
 }
 
+// table adds an HTML table as a table of the text: a row a paragraph, its
+// cells apart by tabs, what a cell holds in lines of its own joined by line
+// breaks. The first row is the table's header, as a table of the text has
+// one. It reports false for a table with no cells, which is read as text.
+func (b *htmlBuilder) table(n *xhtml.Node, a Attributes) bool {
+	var rows [][]*xhtml.Node
+	var th []bool
+	var walk func(*xhtml.Node)
+	walk = func(p *xhtml.Node) {
+		for c := p.FirstChild; c != nil; c = c.NextSibling {
+			if c.Type != xhtml.ElementNode {
+				continue
+			}
+			switch c.DataAtom {
+			case atom.Thead, atom.Tbody, atom.Tfoot:
+				walk(c)
+			case atom.Tr:
+				var cells []*xhtml.Node
+				header := true
+				for d := c.FirstChild; d != nil; d = d.NextSibling {
+					if d.Type == xhtml.ElementNode && (d.DataAtom == atom.Td || d.DataAtom == atom.Th) {
+						cells = append(cells, d)
+						header = header && d.DataAtom == atom.Th
+					}
+				}
+				if len(cells) > 0 {
+					rows, th = append(rows, cells), append(th, header)
+				}
+			}
+		}
+	}
+	walk(n)
+	if len(rows) == 0 {
+		return false
+	}
+	columns := 0
+	for _, cells := range rows {
+		columns = max(columns, len(cells))
+	}
+	b.flush()
+	saved := b.style
+	for i, cells := range rows {
+		st := saved
+		st.Heading, st.List, st.Checked, st.CodeBlock, st.Rule = 0, NoList, false, false, false
+		st.Row, st.Columns = BodyRow, strings.Repeat("-", columns)
+		if i == 0 {
+			st.Row = HeaderRow
+		}
+		b.style = st
+		b.begin()
+		for k := range columns {
+			if k > 0 {
+				b.cur.Runs = append(b.cur.Runs, Run{Text: string(CellSeparator)})
+			}
+			if k >= len(cells) {
+				continue
+			}
+			cell := htmlBuilder{space: true}
+			for c := cells[k].FirstChild; c != nil; c = c.NextSibling {
+				cell.node(c, a)
+			}
+			cell.flush()
+			first := true
+			for _, p := range cell.paras {
+				if len(p.Runs) == 0 {
+					continue
+				}
+				if !first {
+					b.cur.Runs = append(b.cur.Runs, Run{Text: string(CellLineBreak)})
+				}
+				first = false
+				b.cur.Runs = append(b.cur.Runs, p.Runs...)
+			}
+		}
+		b.flush()
+	}
+	b.style = saved
+	return true
+}
+
 // flush ends the paragraph being built.
 func (b *htmlBuilder) flush() {
 	b.br = false
@@ -637,6 +717,10 @@ func (b *htmlBuilder) node(n *xhtml.Node, a Attributes) {
 		b.cur.Runs = append(b.cur.Runs, Run{Text: string(ObjectReplacement), Attributes: x})
 		b.space = false
 		return
+	case atom.Table:
+		if b.table(n, a) {
+			return
+		}
 	case atom.Input:
 		if strings.EqualFold(attr(n, "type"), "checkbox") {
 			b.begin()
