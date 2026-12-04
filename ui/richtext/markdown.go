@@ -109,7 +109,11 @@ func (t Text) markdown(emptyParagraphs bool) string {
 		case st.Row != NoRow:
 			end := tableEnd(paras, i)
 			// quote holds the item's column when it is under one.
-			writeMarkdownTable(&b, paras[i:end], quote)
+			if st.HTMLTable != NotHTMLTable {
+				writeHTMLTable(&b, paras[i:end], quote)
+			} else {
+				writeMarkdownTable(&b, paras[i:end], quote)
+			}
 			i = end - 1
 			prevList = false
 			continue

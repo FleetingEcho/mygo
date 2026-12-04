@@ -2,6 +2,7 @@ package richtext
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -36,5 +37,20 @@ func TestParseHTMLTableIsATable(t *testing.T) {
 	}
 	if n := len(splitCells(paras[0].Runs)); n != 2 {
 		t.Errorf("first row has %d cells, want 2", n)
+	}
+}
+
+// A table the document has as HTML stays HTML when its text is edited: the
+// pictures side by side are not made a table of pipes.
+func TestHTMLTableIsWrittenAsHTML(t *testing.T) {
+	const src = "<table>\n  <tr>\n    <td><img src=\"a.png\" alt=\"A\"><br><sub>One</sub></td>\n    <td><sub>Two</sub></td>\n  </tr>\n</table>"
+	got := ParseMarkdownWith(src, MarkdownOptions{Extensions: true}).Markdown()
+	for _, want := range []string{"<table>", `<img src="a.png" alt="A">`, "<br><sub>One</sub></td>", "<td><sub>Two</sub></td>", "</table>"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Markdown lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "| ---") {
+		t.Errorf("written as pipes:\n%s", got)
 	}
 }

@@ -40,7 +40,13 @@ func writeHTMLParagraph(b *strings.Builder, p Paragraph) {
 	}
 	tag := blockTag(st)
 	b.WriteString("<" + tag + align + ">")
-	runs := slices.Clone(p.Runs)
+	writeHTMLRuns(b, p.Runs)
+	b.WriteString("</" + tag + ">")
+}
+
+// writeHTMLRuns writes runs as the HTML of a block of the Markdown.
+func writeHTMLRuns(b *strings.Builder, in []Run) {
+	runs := slices.Clone(in)
 	for i := range runs {
 		// A line's end in the block would read as a space: a break is <br>.
 		runs[i].Attributes.SoftBreak = false
@@ -63,7 +69,6 @@ func writeHTMLParagraph(b *strings.Builder, p Paragraph) {
 		writeRuns(b, runs[i:j])
 		i = j
 	}
-	b.WriteString("</" + tag + ">")
 }
 
 func writeHTMLImage(b *strings.Builder, at *Attachment, link string) {

@@ -288,6 +288,10 @@ type ParagraphStyle struct {
 	// paragraphs of code next to each other are one block. The header's
 	// text shows bold without being bold.
 	Row TableRow `json:"row,omitempty"`
+	// HTMLTable marks the rows of a table that is HTML's, as a README lays
+	// out its pictures, which Markdown writes as <table> again, not as a
+	// table of pipes that has no pictures side by side.
+	HTMLTable HTMLTableKind `json:"htmlTable,omitempty"`
 	// Columns aligns a row's table's columns, a letter each, as a
 	// Markdown table's delimiter row: 'l', 'c', 'r', or '-' for none. Its
 	// length is how many columns the table has. Every row holds it.

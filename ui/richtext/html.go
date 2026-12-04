@@ -547,9 +547,12 @@ func (b *htmlBuilder) table(n *xhtml.Node, a Attributes) bool {
 	for i, cells := range rows {
 		st := saved
 		st.Heading, st.List, st.Checked, st.CodeBlock, st.Rule = 0, NoList, false, false, false
-		st.Row, st.Columns = BodyRow, strings.Repeat("-", columns)
+		st.Row, st.Columns, st.HTMLTable = BodyRow, strings.Repeat("-", columns), HTMLCells
 		if i == 0 {
 			st.Row = HeaderRow
+			if th[0] {
+				st.HTMLTable = HTMLHeaderCells
+			}
 		}
 		b.style = st
 		b.begin()
