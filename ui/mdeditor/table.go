@@ -118,6 +118,9 @@ func buildTableActions(c *ui.Context, doc *Document, state *editorState, opts Op
 			if m.Item(msg.AddRowBelow).Chosen() {
 				doc.AddTableRow(false)
 			}
+			if m.Item(msg.AddColumnLeft).Chosen() {
+				doc.AddTableColumnBefore()
+			}
 			if m.Item(msg.AddColumnRight).Chosen() {
 				doc.AddTableColumnAfter()
 			}

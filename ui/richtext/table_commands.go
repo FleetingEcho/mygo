@@ -74,6 +74,38 @@ func (d *Document) AddTableColumnAfter() {
 	})
 }
 
+// AddTableColumnBefore inserts an empty column to the left of the caret's
+// cell, preserving the contents and alignment of the other columns.
+func (d *Document) AddTableColumnBefore() {
+	d.Edit(func(e *Edit) {
+		text := e.Text()
+		p := text.paraAt(d.caret)
+		if seqAt(text.seq(), p).style.Row == NoRow {
+			return
+		}
+		a, z := tableRows(text, p)
+		cols := tableColumns(text, a, z)
+		column := strings.Count(text.Slice(text.paraStart(p), d.caret).String(), "\t")
+		updated := cols[:column] + "-" + cols[column:]
+		for i := z; i >= a; i-- {
+			start := text.paraStart(i)
+			line := rope.TextOf(text.text).Line(i)
+			cells := strings.Count(line, "\t") + 1
+			if cells < len(cols) {
+				end := start + seqAt(text.seq(), i).n
+				e.ReplaceString(end, end, strings.Repeat("\t", len(cols)-cells), Attributes{})
+				line += strings.Repeat("\t", len(cols)-cells)
+			}
+			at := start + cellStart(line, column)
+			e.ReplaceString(at, at, "\t", Attributes{})
+			e.FormatParagraphs(start, start, func(s *ParagraphStyle) { s.Columns = updated })
+		}
+		text = e.Text()
+		caret := text.paraStart(p) + cellStart(rope.TextOf(text.text).Line(p), column)
+		e.Select(caret, caret)
+	})
+}
+
 // DeleteTableRow removes the caret's row. The next row becomes the header
 // when the original header is removed.
 func (d *Document) DeleteTableRow() {

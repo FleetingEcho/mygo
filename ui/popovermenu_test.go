@@ -974,3 +974,40 @@ func TestPopoverMenuSameLetterAgain(t *testing.T) {
 		}
 	}
 }
+
+// FocusInOverlay is true while an open menu has the focus, and false on the
+// button that opened it before and after: an app that moves the focus after
+// a click must leave it in the menu the click opened.
+func TestFocusInOverlayWhileAMenuIsOpen(t *testing.T) {
+	a := &buttonMenuApp{}
+	inOverlay := false
+	tt := coreNewTester(func(c *context) {
+		a.view(c)
+		inOverlay = c.FocusInOverlay()
+	}, 400, 300)
+	tt.Frame()
+	if err := tt.Click("Edit"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if inOverlay {
+		t.Fatal("a button's focus is in an overlay")
+	}
+	if err := tt.Click("Actions"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find("Open"); !ok {
+		t.Fatalf("the menu did not open: %q", tt.Texts())
+	}
+	if !inOverlay {
+		t.Fatal("the open menu's focus is not in an overlay")
+	}
+	tt.Key(0, KeyEscape)
+	tt.Frame()
+	tt.Frame()
+	if inOverlay {
+		t.Fatal("the focus is in an overlay after the menu closed")
+	}
+}

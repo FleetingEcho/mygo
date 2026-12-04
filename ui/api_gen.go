@@ -386,6 +386,19 @@ func (_handle *Context) DisableAnimations() {
 	_ctx.DisableAnimations()
 }
 
+// FocusInOverlay reports whether the element with the keyboard focus is in an
+// overlay that is open: a menu, a popover or a dialog, which takes the focus as
+// it opens and gives it back as it closes. An app that moves the focus after a
+// click, as to the control nearest to it, leaves it where this is true: the
+// click opened what has it.
+func (_handle *Context) FocusInOverlay() bool {
+	_ctx := _handle.build()
+	if _ctx == nil {
+		return false
+	}
+	return _ctx.FocusInOverlay()
+}
+
 // FocusSelectsText reports whether the element with the keyboard focus is text
 // the user can select but not edit, as a press on it leaves the focus there:
 // Copy and Select All are its own. An app that moves the focus after a click,

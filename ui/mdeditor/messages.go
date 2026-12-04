@@ -143,6 +143,7 @@ type Messages struct {
 	TableActions      string
 	AddRowAbove       string
 	AddRowBelow       string
+	AddColumnLeft     string
 	AddColumnRight    string
 	DeleteRow         string
 	AlignColumnLeft   string
@@ -251,7 +252,7 @@ func DefaultMessages() Messages {
 		TableSize: "Table size", Rows: "Rows", Columns: "Columns",
 		NumberOfRows: "Number of rows", NumberOfColumns: "Number of columns", InsertTable: "Insert table",
 		TableActions: "Table actions", AddRowAbove: "Add row above", AddRowBelow: "Add row below",
-		AddColumnRight: "Add column to the right", AlignColumnLeft: "Align column left", AlignColumnCenter: "Center column", AlignColumnRight: "Align column right", DeleteRow: "Delete row", DeleteColumn: "Delete column",
+		AddColumnLeft: "Add column to the left", AddColumnRight: "Add column to the right", AlignColumnLeft: "Align column left", AlignColumnCenter: "Center column", AlignColumnRight: "Align column right", DeleteRow: "Delete row", DeleteColumn: "Delete column",
 		DeleteTable: "Delete table",
 
 		AlignImageLeft: "Align image left", AlignImageCenter: "Align image center", AlignImageRight: "Align image right",

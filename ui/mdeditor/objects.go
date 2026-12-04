@@ -296,6 +296,11 @@ func buildObjectPanel(c *ui.Context, doc *Document, state *editorState, text ui.
 		return
 	}
 	m := state.m()
+	if math && o.editing == nil && !text.Focused() {
+		// The caret came beside the formula while the keyboard was elsewhere,
+		// as when the editor is opened: the field waits for the editor.
+		return
+	}
 	if math && o.editing == nil {
 		o.editing, o.at, o.draft, o.focus = object, at, object.Source, object.Source == ""
 	}
@@ -327,10 +332,11 @@ func buildObjectPanel(c *ui.Context, doc *Document, state *editorState, text ui.
 				apply := ui.PrimaryButton(c, m.Apply).KeepFocus().Clicked()
 				if input.Submitted() || apply {
 					source := strings.TrimSpace(o.draft)
-					if source != object.Source {
-						replaceObject(doc, at, object, source)
-					} else {
-						o.closed = object
+					o.closed = object
+					if source != object.Source && replaceObject(doc, at, object, source) {
+						// The formula is a new object now: it stays closed,
+						// as the one it replaces would have.
+						o.closed = doc.Text().AttributesAt(at).Attachment
 					}
 					o.editing = nil
 					text.Focus(ui.FocusOptions{PreventScroll: true})

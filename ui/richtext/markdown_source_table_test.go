@@ -101,6 +101,7 @@ func TestMarkdownSourceTableRowsAndColumnsComeAndGo(t *testing.T) {
 		do, back func(*Document)
 	}{
 		{"column", (*Document).AddTableColumnAfter, (*Document).DeleteTableColumn},
+		{"column before", (*Document).AddTableColumnBefore, (*Document).DeleteTableColumn},
 		{"row", func(d *Document) { d.AddTableRow(false) }, (*Document).DeleteTableRow},
 	} {
 		failed := 0
@@ -123,5 +124,36 @@ func TestMarkdownSourceTableRowsAndColumnsComeAndGo(t *testing.T) {
 		if failed > 0 {
 			t.Errorf("%s: %d of %d places", op.name, failed, len(places))
 		}
+	}
+}
+
+// A column added before the caret's cell comes to its left, and the caret
+// goes into it; the other cells keep their text and alignment.
+func TestMarkdownSourceTableColumnBefore(t *testing.T) {
+	const source = "| a | b |\n|---|--:|\n| c | d |\n"
+	doc := NewDocument(Text{})
+	src, err := NewMarkdownSourceWithOptions(doc, nil, MarkdownSourceOptions{PreserveSoftBreaks: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src.Raw().Set(source)
+	if _, err := src.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	at := strings.Index(doc.Text().String(), "b")
+	doc.SetSelection(at, at)
+	doc.AddTableColumnBefore()
+	if _, err := src.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	got := src.Raw().String()
+	lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
+	if len(lines) != 3 || !strings.HasPrefix(lines[0], "| a |") || !strings.HasSuffix(lines[0], "| b |") ||
+		strings.Count(lines[0], "|") != 4 || !strings.HasSuffix(lines[1], "--:|") || !strings.HasSuffix(lines[2], "| d |") {
+		t.Fatalf("column before b:\n%s", got)
+	}
+	caret, _ := doc.Selection()
+	if doc.Text().Slice(caret, caret+2).String() != "\tb" {
+		t.Fatalf("caret at %d in %q", caret, doc.Text().String())
 	}
 }

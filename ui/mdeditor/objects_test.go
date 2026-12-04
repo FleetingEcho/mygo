@@ -87,6 +87,15 @@ func TestFormulaPanelEditsTheTeX(t *testing.T) {
 	var view View
 	tt := ui.NewTester(func(c *ui.Context) { view = Editor(c, doc) }, 900, 500)
 	tt.Frame()
+	// Beside the formula while the keyboard is elsewhere: no field yet.
+	doc.SetSelection(2, 3)
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find("Formula"); ok {
+		t.Fatal("the field opened while the editor had no focus")
+	}
+	tt.Press(450, 300)
+	tt.Release(450, 300)
 	doc.SetSelection(2, 3)
 	tt.Frame()
 	tt.Frame()
@@ -102,7 +111,15 @@ func TestFormulaPanelEditsTheTeX(t *testing.T) {
 	if got := doc.Markdown(); got != `a $\frac{1}{2}$ b` {
 		t.Fatalf("applied as %q", got)
 	}
+	// Applied, the field closes, though the caret is still beside it.
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find("Formula"); ok || view.state.objects.editing != nil {
+		t.Fatal("the field opened again after Enter")
+	}
 	// What is typed is kept when the caret leaves.
+	doc.SetSelection(0, 0)
+	tt.Frame()
 	doc.SetSelection(2, 3)
 	tt.Frame()
 	tt.Frame()

@@ -104,6 +104,24 @@ func (rt *engine) focusTakesText() bool {
 	return s.editor == nil && s.input != nil && s.takesText
 }
 
+// FocusInOverlay reports whether the element with the keyboard focus is in an
+// overlay that is open: a menu, a popover or a dialog, which takes the focus as
+// it opens and gives it back as it closes. An app that moves the focus after a
+// click, as to the control nearest to it, leaves it where this is true: the
+// click opened what has it.
+func (c *context) FocusInOverlay() bool {
+	rt := c.rt
+	if rt.focused == 0 {
+		return false
+	}
+	for id := range rt.openers {
+		if rt.states[id] != nil && rt.within(rt.focused, id) {
+			return true
+		}
+	}
+	return false
+}
+
 // FocusSelectsText reports whether the element with the keyboard focus is text
 // the user can select but not edit, as a press on it leaves the focus there:
 // Copy and Select All are its own. An app that moves the focus after a click,
