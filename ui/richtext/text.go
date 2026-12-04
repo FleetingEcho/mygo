@@ -204,7 +204,7 @@ func (s ParagraphStyle) normalized() ParagraphStyle {
 	if !s.CodeBlock {
 		s.CodeLanguage = ""
 	}
-	if !s.CodeBlock || s.Verbatim > TOMLFrontMatter {
+	if !s.CodeBlock || s.Verbatim > MDXSource {
 		s.Verbatim = NoVerbatim
 	}
 	if s.Rule {
@@ -240,6 +240,9 @@ const (
 	// a document, between --- lines or +++ lines.
 	YAMLFrontMatter
 	TOMLFrontMatter
+	// MDXSource is source of an MDX document: statements, the tags of
+	// components and expressions (see MarkdownOptions.MDX).
+	MDXSource
 )
 
 // ParagraphStyle is the style of a paragraph of an Text: what it

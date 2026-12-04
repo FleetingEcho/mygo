@@ -23,6 +23,8 @@ type Document struct {
 	// images is what the user last answered about where images go, kept with
 	// the document however its editor is rebuilt. The UI thread's.
 	images imageChoice
+	// mdx tells that the document's Markdown is MDX.
+	mdx bool
 	// settingsAsked is a request, from outside the editor, to open its settings.
 	settingsAsked bool
 }
@@ -32,6 +34,21 @@ type Document struct {
 // (richtext.Attachment.Kind), which the editor draws.
 func NewDocument(markdown string) *Document {
 	return &Document{Document: richtext.NewDocument(richtext.ParseMarkdownWith(markdown, markdownOptions))}
+}
+
+// NewMDXDocument is NewDocument for MDX. Its statements, the tags of
+// components and expressions are shown as blocks of their source, and the
+// Markdown between the tags as text: components are not run.
+func NewMDXDocument(mdx string) *Document {
+	d := &Document{mdx: true}
+	d.Document = richtext.NewDocument(richtext.ParseMarkdownWith(mdx, d.options()))
+	return d
+}
+
+func (d *Document) options() richtext.MarkdownOptions {
+	o := markdownOptions
+	o.MDX = d.mdx
+	return o
 }
 
 // NewRichDocument returns a document of an existing immutable richtext value.
@@ -57,7 +74,7 @@ func (d *Document) Markdown() string {
 
 // SetMarkdown replaces the document with parsed markdown and clears undo.
 func (d *Document) SetMarkdown(markdown string) {
-	d.ensure().SetText(richtext.ParseMarkdownWith(markdown, markdownOptions))
+	d.ensure().SetText(richtext.ParseMarkdownWith(markdown, d.options()))
 }
 
 // Rich returns the underlying rich document, for formats and commands that

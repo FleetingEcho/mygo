@@ -279,6 +279,24 @@ func writeVerbatim(b *strings.Builder, paras []Paragraph, prefix string, atStart
 		}
 		b.WriteString(fence + "\n" + source + fence)
 		return true
+	case MDXSource:
+		var back []string
+		for _, p := range readMarkdown(source, MarkdownOptions{Extensions: true, MDX: true}).Paragraphs() {
+			if p.Style.Verbatim != MDXSource || p.Style.Quote || p.Style.Indent != 0 {
+				return false
+			}
+			back = append(back, plainOf(p))
+		}
+		if strings.Join(back, "\n") != source {
+			return false
+		}
+		for i, line := range lines {
+			if i > 0 {
+				b.WriteByte('\n')
+			}
+			b.WriteString(prefix + line)
+		}
+		return true
 	default:
 		var back []string
 		for _, p := range readMarkdown(source, MarkdownOptions{Extensions: true}).Paragraphs() {

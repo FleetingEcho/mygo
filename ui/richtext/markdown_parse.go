@@ -41,6 +41,9 @@ func readMarkdown(s string, o MarkdownOptions) Text {
 	if o.Extensions {
 		pool = &extendedParserPool
 	}
+	if o.MDX {
+		pool = &mdxParserPool
+	}
 	d, _ := pool.Get().(*parser.Document)
 	if d == nil {
 		d = parser.New(o.extensions())
@@ -54,7 +57,7 @@ func readMarkdown(s string, o MarkdownOptions) Text {
 
 const markdownExtensions = parser.GFM | parser.ExtFootnotes | parser.ExtAlerts
 
-var parserPool, extendedParserPool sync.Pool
+var parserPool, extendedParserPool, mdxParserPool sync.Pool
 
 // parseMarkdownDocument projects an already parsed chunk, retaining the
 // parser's shared cross-chunk reference scope.
@@ -283,6 +286,10 @@ func (m *mdReader) block(i int, st ParagraphStyle, depth int) {
 			kind, language = TOMLFrontMatter, "toml"
 		}
 		m.source(i, ParagraphStyle{CodeBlock: true, CodeLanguage: language, Verbatim: kind})
+	case parser.MDXBlock:
+		st.CodeBlock, st.CodeLanguage, st.Verbatim, st.Heading = true, b.Info(), MDXSource, 0
+		st.List, st.Checked = NoList, false
+		m.source(i, st)
 	case parser.HTMLBlock:
 		if m.extended && needsSource(m.d.Lines(i)) {
 			st.CodeBlock, st.CodeLanguage, st.Verbatim, st.Heading = true, "html", RawHTML, 0

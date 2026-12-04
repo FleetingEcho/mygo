@@ -36,7 +36,7 @@ func (a *app) openMarkdownOption() func(string) { return a.openMarkdown }
 func (a *app) dropMarkdown(files []string) {
 	for _, file := range files {
 		switch strings.ToLower(filepath.Ext(file)) {
-		case ".md", ".markdown", ".mdown", ".mkd":
+		case ".md", ".markdown", ".mdown", ".mkd", ".mdx":
 			a.openMarkdown(file)
 			return
 		}
@@ -113,7 +113,11 @@ func readMarkdown(path string) (*mdeditor.Document, *mdeditor.Binding, error) {
 	case !utf8.Valid(data):
 		return nil, nil, errors.New("not UTF-8 text")
 	}
-	doc := mdeditor.NewDocument(strings.TrimPrefix(string(data), "\ufeff"))
+	newDocument := mdeditor.NewDocument
+	if strings.EqualFold(filepath.Ext(path), ".mdx") {
+		newDocument = mdeditor.NewMDXDocument
+	}
+	doc := newDocument(strings.TrimPrefix(string(data), "\ufeff"))
 	binding, err := mdeditor.NewBinding(doc)
 	if err != nil {
 		return nil, nil, fmt.Errorf("bind the document: %w", err)

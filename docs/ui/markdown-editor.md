@@ -34,8 +34,22 @@ Try all three presets with `go run ./examples/markdown-editor`.
 formatting and undo APIs are available directly. Its additional methods are:
 
 - `Markdown()` and `SetMarkdown(s)` for import/export;
+- `NewMDXDocument(s)` for [MDX](#mdx);
 - `Rich()` for the wrapped document;
 - `NewRichDocument(text)` and `WrapDocument(doc)` for existing rich text.
+
+### MDX
+
+`NewMDXDocument` reads MDX. The editor shows its Markdown, between the tags
+of components too, and keeps the rest of its source as blocks of code:
+`import` and `export` statements, lines that are only tags of components
+(capitalized or dotted names, and fragments), and expressions and comments in
+braces on lines of their own. Components are not run or drawn. As in MDX,
+indented lines are not code. A paragraph that holds a component or an
+expression within its text stays a paragraph; its marks, as the `*` of an
+inline comment, may be escaped if the paragraph is edited. A paragraph edited
+in a bound source is written anew, without the indentation it had within a
+component.
 
 Use **`richtext.Text` JSON as the source of truth and persistence format**.
 Markdown loses application paragraph IDs, fonts and colors, and the alignment
@@ -190,8 +204,8 @@ document engines.
   links, relative when under the document's folder, and take back what they
   wrote when one file of a drop fails. A link to a file is shown in its folder,
   not opened.
-- `OpenMarkdown`: a Markdown file (`.md`, `.markdown`, `.mdown`, `.mkd`)
-  dropped on the editor, its source included, read-only or not. The app gets
+- `OpenMarkdown`: a Markdown file (`.md`, `.markdown`, `.mdown`, `.mkd`,
+  or `.mdx`, which `NewMDXDocument` reads) dropped on the editor, its source included, read-only or not. The app gets
   its path, reads it off the main thread and shows it, usually in a new
   `Document` with an editor keyed by it. Nil takes no Markdown files. The
   example opens it in the editor in front, or when dropped anywhere else in

@@ -185,7 +185,7 @@ type Options struct {
 	// back with Document.SetImageSettings.
 	OnImageSettings func(ImageSettings)
 	// OpenMarkdown receives the path of a Markdown file (.md, .markdown,
-	// .mdown or .mkd) dropped on the editor, on the UI thread: the app reads it,
+	// .mdown, .mkd or .mdx, which NewMDXDocument reads) dropped on the editor, on the UI thread: the app reads it,
 	// off that thread, and shows it, as in a new Document. Of several the first
 	// is given, and what else was dropped with it is left. It is called in a
 	// read-only editor too. Nil takes no Markdown files.

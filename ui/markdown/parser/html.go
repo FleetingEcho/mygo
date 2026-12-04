@@ -183,6 +183,8 @@ func (w *htmlWriter) block(i int) {
 		w.b.WriteString("</table>\n")
 	case FootnoteDefinition:
 		// Listed at the end, in the order of their references.
+	case MDXBlock:
+		// Source for the caller: HTML has no components.
 	case Frontmatter:
 		// Metadata for the caller: no HTML renderer shows it.
 	}

@@ -52,6 +52,7 @@ type blockState struct {
 	// holds: the quote is an alert if a block follows it (see
 	// alertQuote).
 	alert Alert
+	mdx   mdxState
 }
 
 func (s *blockState) mathClose() string {
@@ -1016,7 +1017,7 @@ func (p *blockParser) checkOpenBlocks(allMatched *bool) (int, bool) {
 				}
 			} else {
 				n := 0
-				if p.indent <= 3 && p.peek(p.firstNonspace) == b.parse.fenceChar {
+				if (p.indent <= 3 || p.ext&ExtMDX != 0 && p.indent <= int(b.parse.fenceOffset)+3) && p.peek(p.firstNonspace) == b.parse.fenceChar {
 					n = scanCloseFence(p.ln, p.firstNonspace)
 				}
 				if n >= int(b.parse.fenceLength) {
@@ -1042,6 +1043,9 @@ func (p *blockParser) checkOpenBlocks(allMatched *bool) (int, bool) {
 			}
 		case Paragraph:
 			matched = !p.blank
+		case MDXBlock:
+			// A blank line ends what is unfinished, but a comment's.
+			matched = !p.blank || b.parse.mdx.comment || b.parse.mdx.kind == mdxESM && b.parse.mdx.open()
 		case Table:
 			matched = !p.blank && rowHasCells(p.ln[p.firstNonspace:])
 		}
@@ -1054,7 +1058,7 @@ func (p *blockParser) checkOpenBlocks(allMatched *bool) (int, bool) {
 }
 
 func (p *blockParser) blockQuotePrefix() bool {
-	if p.indent <= 3 && p.peek(p.firstNonspace) == '>' {
+	if (p.indent <= 3 || p.ext&ExtMDX != 0) && p.peek(p.firstNonspace) == '>' {
 		p.advanceOffset(p.indent+1, true)
 		if isSpaceOrTab(p.peek(p.offset)) {
 			p.advanceOffset(1, true)
@@ -1072,11 +1076,12 @@ func (p *blockParser) openNewBlocks(container *int, allMatched bool) {
 	for p.takesBlocks(*container) {
 		depth++
 		p.findFirstNonspace()
-		indented := p.indent >= codeIndent
+		indented := p.indent >= codeIndent && p.ext&ExtMDX == 0
 		c := p.peek(p.firstNonspace)
 		cont := *container
 		contKind := d.blocks[cont].Kind
 		var n int
+		var mdx mdxState
 		switch {
 		case !indented && c == '>' && depth < maxDepth:
 			start := p.lineStart + p.firstNonspace
@@ -1107,6 +1112,18 @@ func (p *blockParser) openNewBlocks(container *int, allMatched bool) {
 			b.info = unescapeString(strings.Trim(p.ln[p.firstNonspace+n:], " \t"))
 			b.End = p.lineStart + len(p.ln)
 			p.advanceOffset(len(p.ln)-p.offset, false)
+
+		case p.ext&ExtMDX != 0 && !p.blank && func() bool {
+			var ok bool
+			mdx, ok = p.mdxStart(cont, contKind == Paragraph || !allMatched && d.blocks[p.current].Kind == Paragraph)
+			return ok
+		}():
+			*container = p.addChild(cont, MDXBlock, p.lineStart+p.firstNonspace)
+			d.blocks[*container].parse.mdx = mdx
+			d.blocks[*container].info = "jsx"
+			if mdx.kind == mdxESM {
+				d.blocks[*container].info = "js"
+			}
 
 		case !indented && c == '<' && func() bool {
 			n = scanHTMLBlockStart(p.ln, p.firstNonspace)
@@ -1145,7 +1162,7 @@ func (p *blockParser) openNewBlocks(container *int, allMatched bool) {
 				d.notes[key] = *container
 			}
 
-		case (!indented || contKind == List) && p.indent < 4 && depth < maxDepth && p.listItemStart(container):
+		case (!indented || contKind == List) && (p.indent < 4 || p.ext&ExtMDX != 0) && depth < maxDepth && p.listItemStart(container):
 
 		case indented && !maybeLazy && !p.blank:
 			p.advanceOffset(codeIndent, true)
@@ -1172,7 +1189,7 @@ func (p *blockParser) openNewBlocks(container *int, allMatched bool) {
 func (p *blockParser) takesBlocks(i int) bool {
 	b := &p.d.blocks[i]
 	switch b.Kind {
-	case CodeBlock, HTMLBlock:
+	case CodeBlock, HTMLBlock, MDXBlock:
 		return false
 	case MathBlock:
 		return b.parse.mathDone
@@ -1499,6 +1516,16 @@ func (p *blockParser) addTextToContainer(container int) {
 			} else {
 				p.addLine(container)
 			}
+		}
+	case cb.Kind == MDXBlock:
+		if p.blank && cb.parse.mdx.kind == mdxESM && !cb.parse.mdx.open() {
+			break
+		}
+		p.addLine(container)
+		cb = &d.blocks[container]
+		cb.parse.mdx.scan(p.ln[p.offset:])
+		if cb.parse.mdx.kind != mdxESM && !cb.parse.mdx.open() {
+			container = p.finalize(container)
 		}
 	case cb.Kind == HTMLBlock:
 		p.addLine(container)

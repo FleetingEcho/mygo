@@ -420,6 +420,11 @@ if d.Len() > 1 && d.Block(1).Kind == parser.Frontmatter {
 }
 ```
 
+MDX is read with the `ExtMDX` extension of the parser, whose statements,
+tags of components and expressions on lines of their own are `MDXBlock`s, for
+editors that keep them ([rich text](rich-text-editor.md)). HTML written from
+such a document leaves them out.
+
 `Stream` shows the lines as CommonMark does until the closing fence's line
 is complete, so front matter streaming in shows for a moment as a thematic
 break and a heading.

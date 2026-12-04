@@ -671,7 +671,10 @@ edited and written back: math, footnotes and `[TOC]` as objects, front matter
 and HTML the text can't show as their source (`ParagraphStyle.Verbatim`,
 `HTMLObject`), and hard line breaks, and with `PreserveSoftBreaks` soft ones,
 as line separators (U+2028) in their paragraph
-(`Attributes.SoftBreak` marks a soft one).
+(`Attributes.SoftBreak` marks a soft one). `MarkdownOptions.MDX`, and
+`MarkdownSourceOptions.MDX`, read MDX so: its statements, tags of components
+and expressions on lines of their own are source (`MDXSource`), and the
+Markdown between the tags is text.
 
 ## Incremental Markdown source
 

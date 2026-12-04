@@ -67,6 +67,10 @@ const (
 	// footnote of its label is defined, as in a document being written, or
 	// a part of one read alone.
 	ExtLooseFootnotes
+	// ExtMDX reads MDX: its statements, the tags of components and
+	// expressions on lines of their own are MDXBlocks, what is between the
+	// tags is Markdown, and indented lines are not code.
+	ExtMDX
 
 	// GFM is GitHub Flavored Markdown, as its spec has it.
 	GFM = ExtTables | ExtTaskLists | ExtStrikethrough | ExtAutolinks | ExtTagFilter
@@ -115,9 +119,12 @@ const (
 	// its format, "yaml" or "toml". It is the first block, and holds no
 	// inlines: reading the metadata is up to the caller.
 	Frontmatter
+	// MDXBlock is source of MDX (see ExtMDX), whose lines are it as
+	// written. Its Info is "js" for statements and "jsx" for the rest.
+	MDXBlock
 )
 
-var kindNames = [...]string{"root", "paragraph", "heading", "thematic break", "code block", "HTML block", "quote", "list", "item", "table", "table row", "table cell", "footnote definition", "math block", "front matter"}
+var kindNames = [...]string{"root", "paragraph", "heading", "thematic break", "code block", "HTML block", "quote", "list", "item", "table", "table row", "table cell", "footnote definition", "math block", "front matter", "MDX block"}
 
 func (k Kind) String() string {
 	if int(k) < len(kindNames) {
@@ -258,7 +265,7 @@ type seg struct {
 // language first (see Language), or the format of front matter: "yaml" or
 // "toml".
 func (b *Block) Info() string {
-	if b.Kind != CodeBlock && b.Kind != Frontmatter {
+	if b.Kind != CodeBlock && b.Kind != Frontmatter && b.Kind != MDXBlock {
 		return ""
 	}
 	return b.info

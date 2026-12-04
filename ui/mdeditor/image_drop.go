@@ -23,7 +23,7 @@ var imageExtensions = map[string]bool{
 }
 
 // markdownExtensions are the files a drop opens, with Options.OpenMarkdown.
-var markdownExtensions = map[string]bool{".md": true, ".markdown": true, ".mdown": true, ".mkd": true}
+var markdownExtensions = map[string]bool{".md": true, ".markdown": true, ".mdown": true, ".mkd": true, ".mdx": true}
 
 func isMarkdownFile(path string) bool {
 	return markdownExtensions[strings.ToLower(filepath.Ext(path))]

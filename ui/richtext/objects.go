@@ -121,6 +121,10 @@ type MarkdownOptions struct {
 	// footnote's marks are text, a hard break starts a paragraph and tags
 	// that style nothing are left out.
 	Extensions bool
+	// MDX reads MDX, with all Extensions reads: statements, the tags of
+	// components and expressions are kept as their source (MDXSource), and
+	// what is between the tags is Markdown. Components are not shown.
+	MDX bool
 }
 
 // ParseMarkdownWith is ParseMarkdown with options.
@@ -131,6 +135,9 @@ func ParseMarkdownWith(s string, o MarkdownOptions) Text {
 const extendedExtensions = markdownExtensions | parser.ExtMath | parser.ExtDollarMath | parser.ExtDollarsOnly | parser.ExtLooseFootnotes | parser.ExtFrontmatter
 
 func (o MarkdownOptions) extensions() parser.Extensions {
+	if o.MDX {
+		return extendedExtensions | parser.ExtMDX
+	}
 	if o.Extensions {
 		return extendedExtensions
 	}

@@ -57,10 +57,13 @@ type MarkdownSourceOptions struct {
 	// Extensions reads math, footnotes and [TOC] as objects, as
 	// MarkdownOptions.Extensions does. The document should be read so too.
 	Extensions bool
+	// MDX reads MDX, as MarkdownOptions.MDX does. The document should be
+	// read so too.
+	MDX bool
 }
 
 func (o MarkdownSourceOptions) markdown() MarkdownOptions {
-	return MarkdownOptions{PreserveSoftBreaks: o.PreserveSoftBreaks, Extensions: o.Extensions}
+	return MarkdownOptions{PreserveSoftBreaks: o.PreserveSoftBreaks, Extensions: o.Extensions, MDX: o.MDX}
 }
 
 // NewMarkdownSource binds an existing rich document and raw buffer. A nil raw
@@ -264,6 +267,10 @@ func (s *MarkdownSource) sync() (MarkdownSync, error) {
 		}
 		beforeVersion := s.doc.Version()
 		for _, edit := range rawChanges.Edits {
+			if edit.ByteStart == edit.ByteEnd && edit.Replacement == "" {
+				// The parser has no change for it, and would give the last again.
+				continue
+			}
 			s.lazy.Edit(edit.ByteStart, edit.ByteEnd, edit.Replacement)
 			if change := s.lazy.LastChange(); change.DefinitionsChanged || change.Reset {
 				return s.rebuildFromRaw()

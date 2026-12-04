@@ -18,7 +18,7 @@ func pasteParser(doc *Document, opts Options) func(string) (richtext.Text, bool)
 			// Not the start of the document, where front matter is.
 			s = "\n" + s
 		}
-		text := richtext.ParseMarkdownWith(s, markdownOptions)
+		text := richtext.ParseMarkdownWith(s, doc.options())
 		return text, looksLikeMarkdown(s, text)
 	}
 }
