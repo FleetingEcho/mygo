@@ -61,7 +61,7 @@ on the screen. Sizes and positions are in device-independent pixels.
 | `BackgroundColor` | fills the window until the page paints, in CSS syntax such as `"#1e1e1e"`, or `"light-dark(#f5f5f7, #1e1e1e)"` to follow the appearance |
 | `Opacity` | between 0 and 1 |
 | `IgnoreMouseEvents` | creates the window letting the mouse through to what is behind it, as `SetIgnoreMouseEvents(true)` does later (see [click-through windows](#click-through-windows)) |
-| `DisableResize`, `DisableMove`, `DisableMinimize`, `DisableMaximize`, `DisableClose`, `DisableFullScreen`, `DisableShadow` | take abilities away. On Linux under Wayland, `DisableShadow` keeps a frameless window or a hidden title bar without the shadow and border GTK draws around them. On Windows, a frameless window with `DisableShadow` and `DisableResize`, and no `CornerRadius`, shows nothing of the system's: it takes any size, below the 136 by 39 pixels Windows keeps windows with a caption at, and a panel keeps square corners |
+| `DisableResize`, `DisableMove`, `DisableMinimize`, `DisableMaximize`, `DisableClose`, `DisableFocus`, `DisableFullScreen`, `DisableShadow` | take abilities away. `DisableFocus` keeps the window from taking focus or activating the app when shown or clicked — useful for HUDs and edge sensors; because it never takes keyboard focus, it cannot receive text input (desktop only; flyouts use `FlyoutOptions.Focusable`). On Linux under Wayland, `DisableShadow` keeps a frameless window or a hidden title bar without the shadow and border GTK draws around them. On Windows, a frameless window with `DisableShadow` and `DisableResize`, and no `CornerRadius`, shows nothing of the system's: it takes any size, below the 136 by 39 pixels Windows keeps windows with a caption at, and a panel keeps square corners |
 | `AlwaysOnTop` | keeps the window above others; under Wayland only a frameless one out of the taskbar, see [click-through windows](#click-through-windows) |
 | `SkipTaskbar` | leaves the window out of the taskbar (Linux, Windows) |
 | `AutoHideMenuBar` | shows the menu bar only while the keyboard is in it, from Alt or F10 (Linux, Windows), see [the menu bar](menus.md#the-menu-bar) |
@@ -391,7 +391,7 @@ flyout too: see [a dialog over a flyout](#a-dialog-over-a-flyout).
 
 ## Flyouts
 
-A flyout is a window without a frame, a background or a taskbar button,
+A flyout is a window without a frame or a taskbar button,
 owned by its parent and placed next to a rectangle of it, its anchor: the
 list of a combo box, a hover card, a popover with a form. Unlike an
 [overlay](ui/overlays.md) of native UI or a popover of the page, it may
@@ -410,6 +410,10 @@ fl := mygo.NewFlyout(mygo.FlyoutOptions{
 	Content:   ui.View(app.suggestions),
 })
 ```
+
+`BackgroundColor` fills the flyout behind its page or native UI, in the
+syntax of `WindowOptions.BackgroundColor`, and makes it opaque instead of
+transparent.
 
 The anchor is in DIPs relative to the parent's content area, which is
 what `ui.Element.Bounds` gives for the element that opens the flyout; a
@@ -459,7 +463,9 @@ on the side `Placement` names, or the opposite one; the rest of the
 placement, and `Gap`, do not apply. As AppKit's popovers do, it has the
 keyboard while it shows, and with `Focusable` it closes as the user clicks
 elsewhere. Its content draws no background over the material: in native
-UI, `c.Vibrancy()` reports it, so a view draws its own panel elsewhere:
+UI, `c.Vibrancy()` reports it, so a view draws its own panel elsewhere.
+`BackgroundColor` replaces the material with that color, arrow included
+(macOS 14), and `c.Vibrancy()` then reports none:
 
 ```go
 func (app *App) about(c *ui.Context) {

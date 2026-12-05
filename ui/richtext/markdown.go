@@ -73,9 +73,9 @@ func (t Text) markdown(emptyParagraphs bool) string {
 			// A quoted blank line keeps the following paragraph in this
 			// alert; an unquoted one would start a new ordinary quotation.
 			b.WriteString("\n" + strings.TrimRight(quote, " ") + "\n")
-		case i > 0 && under != "" && (st.CodeBlock || len(quote) > len(listQuote)) && prevList && prevEmpty:
-			// An item that starts with code or a quotation: a blank line
-			// would end the empty item before it.
+		case i > 0 && under != "" && (st.CodeBlock || st.Row != NoRow || len(quote) > len(listQuote)) && prevList && prevEmpty:
+			// An item that starts with code, a table or a quotation: a blank
+			// line would end the empty item before it.
 			b.WriteByte('\n')
 		case i > 0 && under != "" && listQuote != "":
 			// The line between goes on with the item's quotation, which a

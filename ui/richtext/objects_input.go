@@ -5,8 +5,8 @@ import (
 	"unicode"
 )
 
-// objects reports whether typing makes the objects of Markdown's extensions.
-func (v *view) objects() bool { return v.opts.Object != nil && !v.opts.NoMarkdown && !v.opts.ReadOnly }
+// typesObjects reports whether typing makes the objects of Markdown's extensions.
+func (v *view) typesObjects() bool { return v.opts.Object != nil && !v.opts.NoMarkdown && !v.opts.ReadOnly }
 
 // replaceWithObject replaces the runes from start to end with an object, as a
 // step of undo of its own, and leaves the caret after it.
@@ -35,7 +35,7 @@ func (v *view) plainRunes(start, end int) bool {
 // rules that keep amounts of money text, and $$x$$.
 func (v *view) mathShortcut(ps int, before []rune) {
 	n := len(before)
-	if !v.objects() || n < 3 || before[n-1] != '$' {
+	if !v.typesObjects() || n < 3 || before[n-1] != '$' {
 		return
 	}
 	marks := 1
@@ -77,7 +77,7 @@ func (v *view) mathShortcut(ps int, before []rune) {
 // footnoteShortcut turns [^label] typed into a reference to the footnote.
 func (v *view) footnoteShortcut(ps int, before []rune) {
 	n := len(before)
-	if !v.objects() || n < 4 || before[n-1] != ']' {
+	if !v.typesObjects() || n < 4 || before[n-1] != ']' {
 		return
 	}
 	for i := n - 2; i > 0; i-- {
@@ -98,7 +98,7 @@ func (v *view) footnoteShortcut(ps int, before []rune) {
 // defineFootnote turns a reference that starts a paragraph, followed by a
 // colon and the space just typed, into the footnote's definition.
 func (v *view) defineFootnote(ps int, prefix string) bool {
-	if !v.objects() || prefix != string(ObjectReplacement)+":" {
+	if !v.typesObjects() || prefix != string(ObjectReplacement)+":" {
 		return false
 	}
 	at := v.shown.AttributesAt(ps).Attachment
@@ -113,7 +113,7 @@ func (v *view) defineFootnote(ps int, prefix string) bool {
 // pressed, into empty display math or a table of contents, followed by a new
 // paragraph where the caret goes.
 func (v *view) objectLine(p int) bool {
-	if !v.objects() {
+	if !v.typesObjects() {
 		return false
 	}
 	st := v.para(p).style

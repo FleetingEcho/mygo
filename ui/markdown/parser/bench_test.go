@@ -32,6 +32,19 @@ func BenchmarkParse(b *testing.B) {
 	}
 }
 
+// BenchmarkParseTable parses a GFM table with eight columns and a
+// thousand body rows, including their inline content.
+func BenchmarkParseTable(b *testing.B) {
+	src := "|" + strings.Repeat(" Column |", 8) + "\n" +
+		"|" + strings.Repeat(" --- |", 8) + "\n" +
+		strings.Repeat("|"+strings.Repeat(" Cell |", 8)+"\n", 1000)
+	b.SetBytes(int64(len(src)))
+	b.ReportAllocs()
+	for b.Loop() {
+		inlinesAll(Parse(src))
+	}
+}
+
 // BenchmarkPathological parses the inputs of TestLinearTime, which
 // counts the parser's steps; this times them.
 func BenchmarkPathological(b *testing.B) {
