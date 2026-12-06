@@ -700,25 +700,22 @@ func (b *htmlBuilder) node(n *xhtml.Node, a Attributes) {
 		b.cur.Style.Rule = true
 		b.flush()
 		return
-	case atom.Img:
-		src, alt := attr(n, "src"), attr(n, "alt")
-		at := &Attachment{Name: alt, URL: src, Title: attr(n, "title")}
-		imageSizes(at, n)
-		if data, ok := strings.CutPrefix(src, "data:"); ok {
-			if _, enc, ok := strings.Cut(data, ";base64,"); ok {
-				if raw, err := base64.StdEncoding.DecodeString(enc); err == nil && smallImage(raw) {
-					if bm, err := ui.DecodeBitmap(raw); err == nil {
-						at.Image = bm
-						at.URL = ""
-					}
-				}
-			}
+	case atom.Picture:
+		// The image inside shows; the element is kept to be written back,
+		// with the <source> of each color scheme that the text has no use for.
+		img := findImg(n)
+		if img == nil {
+			break
 		}
-		b.begin()
-		x := a.extending()
-		x.Link, x.Attachment = a.Link, at
-		b.cur.Runs = append(b.cur.Runs, Run{Text: string(ObjectReplacement), Attributes: x})
-		b.space = false
+		var raw strings.Builder
+		if xhtml.Render(&raw, n) == nil {
+			b.image(img, a, raw.String())
+			return
+		}
+		b.image(img, a, "")
+		return
+	case atom.Img:
+		b.image(n, a, "")
 		return
 	case atom.Table:
 		if b.table(n, a) {
@@ -735,7 +732,7 @@ func (b *htmlBuilder) node(n *xhtml.Node, a Attributes) {
 		return
 	case atom.B, atom.Strong:
 		a.Weight = 700
-	case atom.I, atom.Em, atom.Cite, atom.Dfn:
+	case atom.I, atom.Em, atom.Cite, atom.Dfn, atom.Var:
 		a.Italic = true
 	case atom.U, atom.Ins:
 		a.Underline = true
@@ -942,4 +939,43 @@ func boldRuns(runs []Run) []Run {
 		}
 	}
 	return out
+}
+
+// findImg returns the first <img> within n.
+func findImg(n *xhtml.Node) *xhtml.Node {
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type != xhtml.ElementNode {
+			continue
+		}
+		if c.DataAtom == atom.Img {
+			return c
+		}
+		if f := findImg(c); f != nil {
+			return f
+		}
+	}
+	return nil
+}
+
+// image adds the <img> n as an image attachment in attributes a; html is the
+// element it is kept as when it is within a <picture>.
+func (b *htmlBuilder) image(n *xhtml.Node, a Attributes, html string) {
+	src, alt := attr(n, "src"), attr(n, "alt")
+	at := &Attachment{Name: alt, URL: src, Title: attr(n, "title"), HTML: html}
+	imageSizes(at, n)
+	if data, ok := strings.CutPrefix(src, "data:"); ok {
+		if _, enc, ok := strings.Cut(data, ";base64,"); ok {
+			if raw, err := base64.StdEncoding.DecodeString(enc); err == nil && smallImage(raw) {
+				if bm, err := ui.DecodeBitmap(raw); err == nil {
+					at.Image = bm
+					at.URL = ""
+				}
+			}
+		}
+	}
+	b.begin()
+	x := a.extending()
+	x.Link, x.Attachment = a.Link, at
+	b.cur.Runs = append(b.cur.Runs, Run{Text: string(ObjectReplacement), Attributes: x})
+	b.space = false
 }

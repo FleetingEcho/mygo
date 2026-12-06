@@ -441,7 +441,19 @@ var shownTags = map[string]bool{
 	"li": true, "mark": true, "ol": true, "p": true, "pre": true, "s": true, "small": true, "big": true,
 	"span": true, "strike": true, "strong": true, "sub": true, "sup": true, "table": true, "tbody": true,
 	"td": true, "th": true, "thead": true, "tr": true, "u": true, "ul": true,
+	// Elements the text reads as it reads their neighbors: the containers of
+	// a page's sections, and the phrases that a style stands for.
+	"address": true, "article": true, "aside": true, "cite": true, "dd": true, "dfn": true, "dl": true,
+	"dt": true, "footer": true, "header": true, "kbd": true, "main": true, "nav": true, "samp": true,
+	"section": true, "tfoot": true, "tt": true, "var": true, "wbr": true,
+	// A picture shows the image within it and keeps the element to write back
+	// (see Attachment.HTML); its <source> is not shown, and is not lost.
+	"picture": true, "source": true,
 }
+
+// plainTags are elements the text shows only without attributes, which would
+// otherwise be lost: an abbreviation's title, a time's date.
+var plainTags = map[string]bool{"abbr": true, "bdi": true, "bdo": true, "data": true, "q": true, "time": true}
 
 // needsSource reports whether reading the block of HTML s as text would lose
 // some of it altogether: a comment, an element the text does not show, or a
@@ -464,8 +476,10 @@ func needsSource(s string) bool {
 		for n < len(name) && (isASCIIAlnum(name[n]) || n > 0 && name[n] == '-') {
 			n++
 		}
-		if n > 0 && !shownTags[strings.ToLower(name[:n])] {
-			return true
+		if tag := strings.ToLower(name[:n]); n > 0 && !shownTags[tag] {
+			if !plainTags[tag] || !bareTag(name[n:]) {
+				return true
+			}
 		}
 	}
 	// <p></p> is how the live source writes an empty paragraph.
@@ -479,6 +493,13 @@ func needsSource(s string) bool {
 		}
 	}
 	return true
+}
+
+// bareTag reports whether the tag whose name was just read, at rest, has no
+// attributes.
+func bareTag(rest string) bool {
+	rest = strings.TrimLeft(rest, " \t\r\n")
+	return rest == "" || rest[0] == '>' || rest[0] == '/' && strings.TrimLeft(rest[1:], " \t\r\n") != "" && strings.TrimLeft(rest[1:], " \t\r\n")[0] == '>'
 }
 
 func isASCIIAlnum(c byte) bool {

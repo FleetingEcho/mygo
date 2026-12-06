@@ -76,6 +76,13 @@ func writeHTMLImage(b *strings.Builder, at *Attachment, link string) {
 	if link != "" {
 		b.WriteString(`<a href="` + html.EscapeString(link) + `">`)
 	}
+	if at.HTML != "" {
+		b.WriteString(at.HTML)
+		if link != "" {
+			b.WriteString("</a>")
+		}
+		return
+	}
 	b.WriteString(`<img src="` + html.EscapeString(at.URL) + `" alt="` + html.EscapeString(at.Name) + `"`)
 	if at.Title != "" {
 		b.WriteString(` title="` + html.EscapeString(at.Title) + `"`)

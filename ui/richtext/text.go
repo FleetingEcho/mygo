@@ -148,6 +148,11 @@ type Attachment struct {
 	// TeX or the label of. See NewObject.
 	Kind   ObjectKind
 	Source string
+	// HTML is the element an image was read from when it is more than an
+	// <img>, such as a <picture> with a <source> for each color scheme: the
+	// image shows the <img> inside it, and HTML and Markdown write the element
+	// back as it was, so that what the editor cannot show is not lost.
+	HTML string
 }
 
 // size returns the size of the box of the attachment.
@@ -181,7 +186,7 @@ func (a *Attachment) size() (w, h float32) {
 // asHTML reports whether Markdown writes the image a as HTML, which keeps the
 // size or the zoom the document gives it.
 func (a *Attachment) asHTML() bool {
-	return a.Kind == ImageObject && (a.Zoom > 0 || a.Sized && (a.Width > 0 || a.Height > 0))
+	return a.Kind == ImageObject && (a.HTML != "" || a.Zoom > 0 || a.Sized && (a.Width > 0 || a.Height > 0))
 }
 
 // ObjectReplacement is the character an Attachment takes in a text.
