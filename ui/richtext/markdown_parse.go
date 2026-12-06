@@ -449,6 +449,8 @@ var shownTags = map[string]bool{
 	// A picture shows the image within it and keeps the element to write back
 	// (see Attachment.HTML); its <source> is not shown, and is not lost.
 	"picture": true, "source": true,
+	// A player shows as a box with its file's name, and is kept as written.
+	"video": true, "audio": true, "track": true,
 }
 
 // plainTags are elements the text shows only without attributes, which would

@@ -84,8 +84,6 @@ func TestHTMLThatWouldBeLostStaysSource(t *testing.T) {
 		`<abbr title="HyperText Markup Language">HTML</abbr>`,
 		`<time datetime="2026-01-01">New Year</time>`,
 		`<details><summary>More</summary>hidden</details>`,
-		`<video src="a.mp4" controls></video>`,
-		`<audio src="a.mp3" controls></audio>`,
 		`<iframe src="https://example.com"></iframe>`,
 		`<svg width="10" height="10"><circle r="4"/></svg>`,
 		`<!-- a comment -->`,
@@ -94,6 +92,36 @@ func TestHTMLThatWouldBeLostStaysSource(t *testing.T) {
 	} {
 		if !needsSource(s) {
 			t.Errorf("%q is shown, and would be lost", s)
+		}
+	}
+}
+
+// A video or an audio the text cannot play is a box that names its file, and
+// the element is written back as it was, controls and sources included.
+func TestPlayersShowTheirFileAndAreWrittenBack(t *testing.T) {
+	for _, tc := range []struct{ md, name, keep string }{
+		{"<video src=\"docs/demo.mp4\" controls width=\"400\">\n</video>", "Video: demo.mp4", `controls`},
+		{"<video controls>\n<source src=\"clip.webm?raw=1\" type=\"video/webm\">\n</video>", "Video: clip.webm", `type="video/webm"`},
+		{"<audio controls>\n<source src=\"a.mp3\">\n</audio>", "Audio: a.mp3", `<audio`},
+	} {
+		if needsSource(tc.md) {
+			t.Errorf("%q is shown as source", tc.md)
+			continue
+		}
+		text := ParseMarkdownWith(tc.md, MarkdownOptions{Extensions: true})
+		var name string
+		for _, p := range text.Paragraphs() {
+			for _, r := range p.Runs {
+				if at := r.Attributes.Attachment; at != nil {
+					name = at.Name
+				}
+			}
+		}
+		if name != tc.name {
+			t.Errorf("%q shows %q, want %q", tc.md, name, tc.name)
+		}
+		if got := text.Markdown(); !strings.Contains(got, tc.keep) {
+			t.Errorf("%q written back as %q, which lost %q", tc.md, got, tc.keep)
 		}
 	}
 }

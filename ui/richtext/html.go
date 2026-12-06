@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"image"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -714,6 +715,11 @@ func (b *htmlBuilder) node(n *xhtml.Node, a Attributes) {
 		}
 		b.image(img, a, "")
 		return
+	case atom.Video, atom.Audio:
+		// A player the text cannot play: a box with its name, and the element
+		// kept to be written back, with its sources and controls.
+		b.player(n, a)
+		return
 	case atom.Img:
 		b.image(n, a, "")
 		return
@@ -973,6 +979,41 @@ func (b *htmlBuilder) image(n *xhtml.Node, a Attributes, html string) {
 			}
 		}
 	}
+	b.begin()
+	x := a.extending()
+	x.Link, x.Attachment = a.Link, at
+	b.cur.Runs = append(b.cur.Runs, Run{Text: string(ObjectReplacement), Attributes: x})
+	b.space = false
+}
+
+// player adds a <video> or <audio> as a box that names its file, which the
+// element is kept as, for what Markdown cannot play.
+func (b *htmlBuilder) player(n *xhtml.Node, a Attributes) {
+	src := attr(n, "src")
+	for c := n.FirstChild; src == "" && c != nil; c = c.NextSibling {
+		if c.Type == xhtml.ElementNode && c.DataAtom == atom.Source {
+			src = attr(c, "src")
+		}
+	}
+	kind, w, h := "Audio", float32(320), float32(40)
+	if n.DataAtom == atom.Video {
+		kind, w, h = "Video", 320, 180
+		if v := imageSide(attr(n, "width")); v > 0 {
+			w = v
+		}
+		if v := imageSide(attr(n, "height")); v > 0 {
+			h = v
+		}
+	}
+	name := kind
+	if file := path.Base(strings.SplitN(src, "?", 2)[0]); src != "" && file != "." && file != "/" {
+		name += ": " + file
+	}
+	var raw strings.Builder
+	if xhtml.Render(&raw, n) != nil {
+		raw.Reset()
+	}
+	at := &Attachment{Name: name, Width: w, Height: h, HTML: raw.String()}
 	b.begin()
 	x := a.extending()
 	x.Link, x.Attachment = a.Link, at
