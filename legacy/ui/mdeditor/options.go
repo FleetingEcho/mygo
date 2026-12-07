@@ -1,0 +1,291 @@
+package mdeditor
+
+import (
+	"context"
+	"slices"
+
+	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/legacy/ui/richtext"
+)
+
+// Preset selects an option bundle, not a different document engine.
+type Preset uint8
+
+const (
+	// Simple is a toolbar above a centered reading column (the zero preset).
+	Simple Preset = iota
+	// Notion adds block handles, a slash menu and an outline rail.
+	Notion
+)
+
+// Theme wraps the native controls' theme and richtext's theme. Nil fields
+// follow the window (and Options.Dark when set).
+type Theme struct {
+	Chrome   *ui.Theme
+	RichText *richtext.Theme
+}
+
+// ToolbarOptions configures the shared toolbar. In Options, nil selects the
+// preset's toolbar and a non-nil zero value selects no toolbar. Zoom adds
+// zoom-out, zoom-level and zoom-in controls.
+type ToolbarOptions struct {
+	Zoom bool
+	// LineHeight adds a number with − and + buttons that set the height of
+	// the lines (see Options.LineHeight); the number returns it to 1.5. The
+	// presets' toolbars have it.
+	LineHeight bool
+	// FontSize adds the like for the size of the text (see Options.FontSize);
+	// the number returns it to the theme's. The presets' toolbars have it.
+	FontSize bool
+	// Minimal selects only undo and redo, besides the buttons of the whole
+	// document: the Notion preset's top bar.
+	Minimal bool
+	// Messages are the texts of the standalone Toolbar; Editor uses
+	// Options.Messages. Nil is English.
+	Messages *Messages
+}
+
+// SlashKind identifies a slash-menu block command.
+type SlashKind uint8
+
+const (
+	SlashText SlashKind = iota
+	SlashHeading
+	SlashBullet
+	SlashNumbered
+	SlashTask
+	SlashQuote
+	SlashCode
+	SlashTable
+	SlashRule
+	SlashImage
+	SlashCallout
+	SlashMath     // a formula
+	SlashFootnote // a footnote: its mark, and its text at the end
+	SlashContents // a table of contents
+)
+
+// SlashItem is one block offered by the slash menu. Keywords is an optional
+// space-separated list of additional fuzzy-search terms.
+type SlashItem struct {
+	Title, Description, Keywords string
+	Kind                         SlashKind
+	Level                        int
+	Language, Callout            string
+}
+
+// Image is an image chosen and decoded by the application.
+type Image struct {
+	Name, URL     string
+	Source        ui.ImageSource
+	Width, Height float32
+	// Draw optionally paints instead of Source, for app-generated previews.
+	Draw func(*ui.Painter, ui.Rect)
+	// link marks a File among the images to insert.
+	link bool
+}
+
+// ImagePicker chooses and decodes an image off the main thread. The editor
+// inserts its result as one undo step on the main thread. Returning
+// context.Canceled or an empty Image inserts nothing.
+type ImagePicker func(ctx context.Context) (Image, error)
+
+// ImageFile is an image the user brought into the editor: a file dropped on
+// it, which has a Path, or a picture pasted from the clipboard, which has Data
+// (PNG) and a generated Name: of its content, as "image-1f3a9c0b5d2e4a76.png",
+// or of the time, as "image-20261203-153012.png", when the user turned naming
+// by content off in the dialog.
+type ImageFile struct {
+	Name string
+	Path string
+	Data []byte
+}
+
+// ImageStore takes the images dropped on or pasted into the editor and returns
+// each as an Image to insert, in the order of files. It runs off the main
+// thread. An empty folder, as for dropped files unless the user chose to have
+// them copied (ImageSettings.CopyDropped), leaves each file where it is: the
+// Image names it there, relative to the document's folder when under it.
+// Otherwise the images go in folder, which the user chose in the editor's
+// dialog (once for a document, unless the user asks to be asked each time), as
+// pasted pictures always do. folder is what the user typed, relative to the
+// document's folder unless absolute: the store resolves it, creates it, and
+// says why it cannot (an error is reported to OnError and inserts nothing). The editor only reads the files' names; copying,
+// naming and decoding are the app's, as with ImagePicker.
+type ImageStore func(ctx context.Context, files []ImageFile, folder string) ([]Image, error)
+
+// File is a file other than an image, as the editor links to it: Name is the
+// link's text, URL its address.
+type File struct {
+	Name, URL string
+}
+
+// FileStore takes the files other than images dropped on or pasted into the
+// editor, and returns a link to each, in the order of paths. folder says where
+// they go, as for ImageStore, and when empty they stay where they are. It runs
+// off the main thread.
+type FileStore func(ctx context.Context, paths []string, folder string) ([]File, error)
+
+// Options configure Editor. Zero values choose a Simple editor with its
+// standard toolbar and a 720-DIP maximum reading column.
+type Options struct {
+	Preset  Preset
+	Toolbar *ToolbarOptions
+	Bubble  bool
+	// Slash uses the default block items when nil and disables the menu when
+	// non-nil and empty. Notion enables it by default.
+	Slash   []SlashItem
+	Handles bool
+	Outline bool
+	Theme   *Theme
+	Width   float32
+	// LineHeight is the height of the document's lines in ems, 1.5 when
+	// zero, within 1 and 3 and to a tenth.
+	LineHeight float32
+	// OnLineHeight receives, on the UI thread, the height the user chose with
+	// the toolbar: the app keeps it, and gives it back as LineHeight. Nil
+	// keeps it with the Document.
+	OnLineHeight func(lineHeight float32)
+	// FontSize is the size of the document's text in DIPs, the theme's plus
+	// one when zero, within 10 and 32 and whole. Headings and code follow it.
+	FontSize float32
+	// OnFontSize receives, on the UI thread, the size the user chose with the
+	// toolbar, as OnLineHeight does the height of lines.
+	OnFontSize func(size float32)
+	// ContentWidth is the width of the text in percent of the editor's room,
+	// within 40 and 100 and whole, never narrower than 480 DIPs where the
+	// room allows; zero keeps it at Width. The status bar (StatusBar) has a
+	// slider for it.
+	ContentWidth float32
+	// OnContentWidth receives, on the UI thread, the width the user chose with
+	// the slider, zero for the default, as OnLineHeight does the height of
+	// lines.
+	OnContentWidth func(percent float32)
+	// Dark optionally scopes the editor to light or dark. Nil follows the
+	// window theme.
+	Dark               *bool
+	ReadOnly           bool
+	Label, Placeholder string
+	ImagePicker        ImagePicker
+	// StatusBar shows the number of words and characters of the document at its
+	// foot, and of the selection when there is one. A document of more than
+	// 200,000 characters is counted off the UI thread, and shows the counts of
+	// the version before until it is done.
+	StatusBar bool
+	// NoFind turns off finding and replacing: ⌘F opening a bar under the toolbar
+	// that highlights what it finds, with ⌘G and ⇧⌘G going from one match to
+	// the next, and ⌘⌥F (Ctrl+H) adding replacing, one match or all of them as
+	// one step of undo. The source of SourceMode has the code editor's own.
+	NoFind bool
+	// NoEmoji turns off the completion of emoji: ":smi" listing the emoji
+	// named so under the caret, and ":smile:" typed whole becoming one.
+	NoEmoji bool
+	// NoAutoPair stops the editor from adding the closing mark of a bracket or
+	// quote as the opening one is typed.
+	NoAutoPair bool
+	// NoMarkdownPaste pastes plain text as it is, rather than reading it as
+	// Markdown when it looks like some.
+	NoMarkdownPaste bool
+	// SourceMode adds a Source button at the right of the toolbar that shows the
+	// document's raw Markdown in the editor's place, edited as text, and an
+	// Editor button that returns to it. Edits in the source reach the document
+	// as they are typed. Not in a read-only editor, nor without a toolbar.
+	SourceMode bool
+	// Messages are the texts the editor shows, for the language the app shows
+	// (Context.Locale). Nil is English, and a field left empty is too. Build
+	// them in the view, so that the editor follows a change of language.
+	Messages *Messages
+	// ImageStore enables dropping image files on the editor and pasting
+	// pictures from the clipboard: a dialog asks where to put them, and
+	// ImageStore puts them there. Nil leaves drops to the window and a paste of
+	// a picture does nothing.
+	ImageStore ImageStore
+	// FileStore enables dropping files other than images on the editor, and
+	// pasting files copied in the file manager: each becomes a link. Nil takes
+	// no such files.
+	FileStore FileStore
+	// OpenLocalLink receives, on the UI thread, a link clicked that is not a web
+	// or mail address, as one to a file beside the document. The editor opens
+	// no such link itself: what a document names can run programs, so the app
+	// decides, by showing the file in its folder for instance. Nil leaves them.
+	OpenLocalLink func(link string)
+	// OnImageSettings receives, on the UI thread, the document's settings of
+	// images when the user changed them: the app keeps them, and gives them
+	// back with Document.SetImageSettings.
+	OnImageSettings func(ImageSettings)
+	// OpenMarkdown receives the path of a Markdown file (.md, .markdown,
+	// .mdown, .mkd or .mdx, which NewMDXDocument reads) dropped on the editor, on the UI thread: the app reads it,
+	// off that thread, and shows it, as in a new Document. Of several the first
+	// is given, and what else was dropped with it is left. It is called in a
+	// read-only editor too. Nil takes no Markdown files.
+	OpenMarkdown func(path string)
+	// ImageFolder is the folder the dialog proposes, "assets" when empty.
+	ImageFolder string
+	// ImageBase is the folder of the saved document, which the dialog shows
+	// the folder relative to. Empty when the document is not saved.
+	ImageBase string
+	// DownloadImage receives the selected image when its inspector's Download
+	// button is pressed, on the UI thread: the app saves a copy where the user
+	// chooses, as with DownloadMarkdown. Name, URL and Source are the image's.
+	// A nil callback disables the button.
+	DownloadImage func(image Image)
+	// DownloadMarkdown receives the whole document as Markdown on the UI
+	// thread. A nil callback disables the toolbar's Download Markdown action.
+	DownloadMarkdown func(markdown string)
+	// OnError reports asynchronous image failures. Nil ignores them;
+	// synchronous command errors remain the caller's responsibility.
+	OnError func(error)
+}
+
+func (o Options) width() float32 {
+	if o.Width > 0 {
+		return o.Width
+	}
+	return 720
+}
+
+func (o Options) toolbar() (*ToolbarOptions, bool) {
+	if o.Toolbar != nil {
+		// A non-nil zero config suppresses the toolbar; otherwise it augments
+		// the preset's controls.
+		return o.Toolbar, *o.Toolbar != (ToolbarOptions{})
+	}
+	switch o.Preset {
+	case Notion:
+		return &ToolbarOptions{Minimal: true, FontSize: true, LineHeight: true}, true
+	default:
+		return &ToolbarOptions{FontSize: true, LineHeight: true}, true
+	}
+}
+
+func (o Options) slash(msg *Messages) ([]SlashItem, bool) {
+	if o.Slash != nil {
+		return o.Slash, len(o.Slash) > 0
+	}
+	if o.Preset == Notion {
+		return slices.Clone(msg.Blocks), true
+	}
+	return nil, false
+}
+
+// DefaultSlashItems returns a fresh copy of the standard block menu.
+func DefaultSlashItems() []SlashItem {
+	return []SlashItem{
+		{Title: "Text", Description: "Plain paragraph", Keywords: "plain body", Kind: SlashText},
+		{Title: "Heading 1", Description: "Large section heading", Keywords: "h1 title", Kind: SlashHeading, Level: 1},
+		{Title: "Heading 2", Description: "Medium section heading", Keywords: "h2", Kind: SlashHeading, Level: 2},
+		{Title: "Heading 3", Description: "Small section heading", Keywords: "h3", Kind: SlashHeading, Level: 3},
+		{Title: "Bulleted list", Description: "Unordered list item", Keywords: "unordered bullet", Kind: SlashBullet},
+		{Title: "Numbered list", Description: "Ordered list item", Keywords: "ordered number", Kind: SlashNumbered},
+		{Title: "Task", Description: "Checklist item", Keywords: "todo check", Kind: SlashTask},
+		{Title: "Quote", Description: "Quotation block", Kind: SlashQuote},
+		{Title: "Code", Description: "Fenced code block", Keywords: "pre monospace", Kind: SlashCode},
+		{Title: "Table", Description: "Choose the number of rows and columns", Kind: SlashTable},
+		{Title: "Divider", Description: "Horizontal rule", Keywords: "rule hr separator", Kind: SlashRule},
+		{Title: "Image", Description: "Choose an image", Keywords: "picture photo upload", Kind: SlashImage},
+		{Title: "Callout", Description: "Highlighted note", Keywords: "note alert info", Kind: SlashCallout, Callout: "NOTE"},
+		{Title: "Math", Description: "A formula in TeX", Keywords: "equation latex tex formula", Kind: SlashMath},
+		{Title: "Footnote", Description: "A note at the end of the document", Keywords: "reference note", Kind: SlashFootnote},
+		{Title: "Table of contents", Description: "Links to the headings", Keywords: "toc outline index", Kind: SlashContents},
+	}
+}

@@ -273,13 +273,13 @@ var elementFuncs = set(
 // contextMethods are the methods of *ui.Context.
 var contextMethods = set(
 	"AddToast", "After", "Announce", "Clipboard", "CloseToast", "Direction",
-	"DisableAnimations", "FocusTakesText", "Instant", "KeyDown", "KeysDown", "Locale",
-	"Modifiers", "NativeGlassSupported", "Now", "OpenURL", "OpenURLThen", "Post",
-	"Preferences", "Region", "Root", "SafeArea", "SetMenuPresentation", "SetTheme",
-	"SetThemes", "SetTooltipStyle", "SetZoom", "ShapeRichText", "ShapeText",
-	"ShortcutRepeated", "Size", "TextSystem", "Theme", "TitleBar", "Toast", "ToastAction",
-	"Vibrancy", "WindowActive", "WindowHidden", "WriteClipboard", "WriteClipboardThen",
-	"Zoom",
+	"DisableAnimations", "FocusInOverlay", "FocusSelectsText", "FocusTakesText", "Instant",
+	"KeyDown", "KeysDown", "Locale", "Modifiers", "NativeGlassSupported", "Now", "OpenURL",
+	"OpenURLThen", "Post", "Preferences", "Region", "Root", "SafeArea",
+	"SetMenuPresentation", "SetTheme", "SetThemes", "SetTooltipStyle", "SetZoom",
+	"ShapeRichText", "ShapeText", "ShortcutRepeated", "Size", "TextSystem", "Theme",
+	"TitleBar", "Toast", "ToastAction", "Vibrancy", "WindowActive", "WindowHidden",
+	"WriteClipboard", "WriteClipboardThen", "Zoom",
 )
 
 // stylesElsewhere are 0.x's style methods that some elements of 1.0 have
