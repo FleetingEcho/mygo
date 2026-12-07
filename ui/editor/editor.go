@@ -52,6 +52,7 @@ type options struct {
 	gutterMarks         []GutterMark
 	backgrounds         []LineBackground
 	textBgs             []TextBackground
+	semantic            []SemanticToken
 	diffBase            *Buffer
 	onCompletion        func(CompletionRequest)
 	onHover             func(HoverRequest)
@@ -291,6 +292,8 @@ type editor struct {
 	afterPlace  func()
 	// beforeParts is a diff's, as its side's parts follow its state.
 	beforeParts func()
+	// minimaps are the minimaps mounted of the editor.
+	minimaps []*minimap
 	// barsIn holds the bars in place of the editor's element: a diff's
 	// box over its side, above what it shows over its lines.
 	barsIn    ui.Element
@@ -452,6 +455,7 @@ func (ed *editor) init(buf *Buffer, o options, t *ui.Theme) {
 	ed.theme = o.theme.resolve(t)
 	ed.view.setTheme(ed.theme)
 	ed.view.readOnly = o.readOnly
+	ed.view.semantic = o.semantic
 	if ed.view.buf != nil && ed.view.buf != buf {
 		ed.resetForBuffer()
 	}
