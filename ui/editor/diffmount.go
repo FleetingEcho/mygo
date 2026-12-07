@@ -192,17 +192,19 @@ func (p *diffPlacer) Place(w, h float32) {
 	if w != d.split.width {
 		d.split.width = w
 	}
+	d.split.gap = d.bridgeGap()
 	d.shareWidth()
 	ws := d.split.widths(w)
+	gap := d.split.gapW()
 	d.sideEls[0].Place(0, 0, ws[0], h)
-	d.divider.Place(ws[0], 0, 1, h)
-	d.sideEls[1].Place(ws[0]+1, 0, ws[1], h)
+	d.divider.Place(ws[0], 0, gap, h)
+	d.sideEls[1].Place(ws[0]+gap, 0, ws[1], h)
 	d.over.Place(0, 0, w, h)
 	d.bars[0].Place(0, 0, ws[0], h)
-	d.bars[1].Place(ws[0]+1, 0, ws[1], h)
+	d.bars[1].Place(ws[0]+gap, 0, ws[1], h)
 	d.placeParts()
 	// The handle last, over the separators that span the sides.
-	d.grip.Place(ws[0]-(dividerGrip-1)/2, 0, dividerGrip, h)
+	d.grip.Place(ws[0]+(gap-dividerGrip)/2, 0, dividerGrip, h)
 }
 
 // placing lays the diff out around its side ed, which places its lines
@@ -211,6 +213,7 @@ func (p *diffPlacer) Place(w, h float32) {
 func (d *DiffState) placing(ed *editor, w, h float32) {
 	scale := ed.scaleOr1()
 	d.ensure()
+	d.split.gap = d.bridgeGap()
 	if d.Layout == DiffUnified {
 		d.oldView.setTheme(ed.theme)
 		d.oldView.setBuffer(d.Old)
@@ -269,7 +272,7 @@ func (d *DiffState) placing(ed *editor, w, h float32) {
 // shareWidth shares the split view's width between its sides, as the
 // divider was dragged.
 func (d *DiffState) shareWidth() {
-	room := max(d.split.width-1, 0)
+	room := max(d.split.width-d.split.gapW(), 0)
 	minSide := d.sideMin()
 	fits := d.split.width > 0 && room >= 2*minSide
 	share := min(d.SplitPercent, 100) / 100
@@ -307,7 +310,7 @@ func (d *DiffState) mountDivider() ui.Element {
 	tx := l10n.In(d.c.Locale())
 	const step = 10
 	move := func(dx float32) {
-		room := max(d.split.width-1, 0)
+		room := max(d.split.width-d.split.gapW(), 0)
 		minSide := d.sideMin()
 		if room < 2*minSide {
 			return
@@ -321,13 +324,23 @@ func (d *DiffState) mountDivider() ui.Element {
 	}
 	held := ui.NewSignal(false)
 	div := ui.Box().Role(ui.RoleSplitter).Label(tx.Divider()).Focusable().
-		Style(style.Dynamic(func() style.Attr {
-			bg := style.Palette.Border
-			if held.Get() {
-				bg = style.Palette.Accent
+		Draw(func(p *ui.Painter, r ui.Rect) {
+			t := p.Theme()
+			if !d.unaligned() {
+				line := t.Border
+				if held.Peek() {
+					line = t.Accent
+				}
+				p.Fill(r, line, 0)
+				return
 			}
-			return style.Background(bg)
-		})).
+			if ct := d.eds[1].theme; ct != nil && ct.Background.A > 0 {
+				p.Fill(r, ct.Background, 0)
+			} else {
+				p.Fill(r, t.Background, 0)
+			}
+			d.paintBridge(p, r)
+		}).
 		OnKey(func(k ui.KeyEvent) bool {
 			switch {
 			case k.Key == ui.KeyLeft && k.Mods == 0:
@@ -353,13 +366,22 @@ func (d *DiffState) mountGrip() ui.Element {
 	grip.Children(func() {
 		// The line, over the separators spanning the sides, as the
 		// divider is under them.
-		ui.Box().Style(style.Dynamic(func() style.Attr {
-			bg := style.Palette.Border
-			if held.Get() {
-				bg = style.Palette.Accent
-			}
-			return style.Of(style.Position(style.Absolute), style.Left((dividerGrip-1)/2), style.Top(0), style.Bottom(0), style.Width(1), style.Background(bg))
-		}))
+		line := ui.Box().Style(style.Position(style.Absolute), style.Left((dividerGrip-1)/2), style.Top(0), style.Bottom(0), style.Width(1)).
+			Draw(func(p *ui.Painter, r ui.Rect) {
+				t := p.Theme()
+				switch {
+				case held.Peek():
+					p.Fill(r, t.Accent, 0)
+				case !d.unaligned():
+					p.Fill(r, t.Border, 0)
+				}
+			})
+		d.gripLine = line
+		ui.Effect(func() {
+			held.Get()
+			div.Repaint()
+			line.Repaint()
+		})
 	})
 	return grip.OnPointer(func(ev ui.PointerEvent) {
 		switch ev.Kind {
@@ -400,9 +422,21 @@ func (d *DiffState) placeParts() {
 	}
 	newX := float32(0)
 	if d.Layout != DiffUnified {
-		newX = d.split.widths(d.width)[0] + 1
+		newX = d.split.widths(d.width)[0] + d.split.gapW()
 	}
-	d.placeSeparators(ed, newX)
+	if d.unaligned() {
+		// Each side has its separators at its own heights: the old side's
+		// over its half, and the new side's over the other, as a bar with
+		// no text.
+		w := d.split.widths(d.width)
+		if d.eds[0].c != nil {
+			d.placeSeparators(&d.eds[0], 0, w[0], 0)
+		}
+		d.placeSeparators(ed, newX, max(w[1]-ed.trackWidth(), 0), 1)
+	} else {
+		d.placeSeparators(ed, 0, max(d.width-ed.trackWidth(), 0), -1)
+	}
+	d.placeBridge()
 	if d.Layout != DiffUnified && d.eds[0].c != nil {
 		d.placeAnnotations(&d.eds[0], 0, true)
 	}
@@ -467,8 +501,10 @@ func (d *DiffState) elem(key string, fill func(e ui.Element)) *elemNode {
 	return n
 }
 
-// placeSeparators places the separators in view across the viewer.
-func (d *DiffState) placeSeparators(ed *editor, newX float32) {
+// placeSeparators places the separators in view of ed, from x, width wide:
+// across the viewer, or over the side side of an unaligned split view, -1
+// for neither.
+func (d *DiffState) placeSeparators(ed *editor, x, width float32, side int) {
 	render := d.RenderSeparator
 	if render == nil {
 		render = DefaultSeparator
@@ -481,8 +517,8 @@ func (d *DiffState) placeSeparators(ed *editor, newX float32) {
 	}
 	y0, y1 := ed.viewRange()
 	ed.eachBlock(h.lineAt(y0), min(h.lineAt(y1), h.n-1), func(b *block, top float64) {
-		s := &DiffSeparator{d: d, Step: d.expansionLines(), theme: ct, font: ed.view.font}
-		if d.Layout != DiffUnified {
+		s := &DiffSeparator{d: d, Step: d.expansionLines(), theme: ct, font: ed.view.font, blank: side == 1}
+		if d.Layout != DiffUnified && side < 0 {
 			s.oldWidth = d.split.widths(d.width)[0]
 		}
 		var key string
@@ -498,6 +534,9 @@ func (d *DiffState) placeSeparators(ed *editor, newX float32) {
 			key = fmt.Sprint("header ", b.hunk, " ", s.Header, " ", s.oldWidth)
 		default:
 			return
+		}
+		if side >= 0 {
+			key = fmt.Sprint(key, " side ", side)
 		}
 		label, desc := s.Header, ""
 		if s.Lines > 0 {
@@ -518,7 +557,7 @@ func (d *DiffState) placeSeparators(ed *editor, newX float32) {
 			render(e, s)
 		})
 		y := float32(math.Round((top-ed.scrollY)*float64(ed.scaleOr1()))) / ed.scaleOr1()
-		n.el.Place(0, y, max(d.width-ed.trackWidth(), 0), b.height)
+		n.el.Place(x, y, width, b.height)
 	})
 }
 
