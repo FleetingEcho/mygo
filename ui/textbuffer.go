@@ -3,6 +3,7 @@ package ui
 import (
 	"io"
 	"sync"
+	"sync/atomic"
 
 	"github.com/egoist/mygo/internal/reactive"
 	"github.com/egoist/mygo/internal/rope"
@@ -26,6 +27,20 @@ type TextBuffer struct {
 	version uint64
 	// sig tells the views the version, once one shows the buffer.
 	sig *reactive.Signal[uint64]
+	// journal keeps the edits for ChangesSince, made by its first call,
+	// which sets record, diff and tracking with it.
+	journal  *textJournal
+	record   func(version uint64, edits []TextEdit)
+	diff     func(old, new *rope.Node) []TextEdit
+	tracking atomic.Bool
+}
+
+// noteVersion records the edits that made the buffer's version, nil ones
+// as a reset. b.mu is held.
+func (b *TextBuffer) noteVersion(edits []TextEdit) {
+	if b.record != nil {
+		b.record(b.version, edits)
+	}
 }
 
 // TextSnapshot is a version of a TextBuffer's text, which later edits do
@@ -120,6 +135,7 @@ func (b *TextBuffer) Restore(s TextSnapshot) {
 	b.mu.Lock()
 	b.root = s.root
 	b.version++
+	b.noteVersion(nil)
 	v, sig := b.version, b.sig
 	b.mu.Unlock()
 	b.changed(v, sig)
@@ -129,11 +145,24 @@ func (b *TextBuffer) Restore(s TextSnapshot) {
 // text.
 func (b *TextBuffer) Replace(start, end int, s string) {
 	b.mu.Lock()
-	b.root = rope.Replace(b.root, start, end, s)
-	b.version++
+	n := rope.Sum(b.root).Runes
+	start, end = max(0, min(start, end, n)), max(0, min(max(start, end), n))
+	b.replaceRunes(start, end, s)
 	v, sig := b.version, b.sig
 	b.mu.Unlock()
 	b.changed(v, sig)
+}
+
+// replaceRunes puts s in place of the runes from a to z, which are in the
+// text, as a new version. b.mu is held.
+func (b *TextBuffer) replaceRunes(a, z int, s string) {
+	var edits []TextEdit
+	if b.record != nil {
+		edits = []TextEdit{{Start: a, End: z, ByteStart: rope.ByteOfRune(b.root, a), ByteEnd: rope.ByteOfRune(b.root, z), Replacement: s}}
+	}
+	b.root = rope.Replace(b.root, a, z, s)
+	b.version++
+	b.noteVersion(edits)
 }
 
 // ReplaceUTF16 puts s in place of a range of UTF-16 units, rounded to
@@ -143,8 +172,7 @@ func (b *TextBuffer) ReplaceUTF16(r TextInputRange, s string) TextInputRange {
 	view := TextSnapshot{root: b.root}
 	a, z := view.RuneOffset(min(r.Start, r.End)), view.RuneOffset(max(r.Start, r.End))
 	actual := TextInputRange{Start: view.UTF16Offset(a), End: view.UTF16Offset(z)}
-	b.root = rope.Replace(b.root, a, z, s)
-	b.version++
+	b.replaceRunes(a, z, s)
 	v, sig := b.version, b.sig
 	b.mu.Unlock()
 	b.changed(v, sig)
@@ -153,8 +181,9 @@ func (b *TextBuffer) ReplaceUTF16(r TextInputRange, s string) TextInputRange {
 
 // commit makes root the text, an editor's edit of version ver, and
 // returns the new version; false, and the buffer's version, when the
-// buffer changed since ver, which the editor then takes.
-func (b *TextBuffer) commit(ver uint64, root *rope.Node) (uint64, bool) {
+// buffer changed since ver, which the editor then takes. edits are what
+// the editor did, nil when it does not know.
+func (b *TextBuffer) commit(ver uint64, root *rope.Node, edits []TextEdit) (uint64, bool) {
 	b.mu.Lock()
 	if b.version != ver {
 		v := b.version
@@ -163,6 +192,7 @@ func (b *TextBuffer) commit(ver uint64, root *rope.Node) (uint64, bool) {
 	}
 	b.root = root
 	b.version++
+	b.noteVersion(edits)
 	v, sig := b.version, b.sig
 	b.mu.Unlock()
 	b.changed(v, sig)
