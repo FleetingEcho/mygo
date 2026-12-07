@@ -55,6 +55,7 @@ func (ed *textEdit) scrollBy(dx, dy float32) bool {
 		moved = true
 	}
 	if moved {
+		ed.userScrolled(false)
 		ed.e.mark(ed.id, dirtyPaint)
 	}
 	return moved
@@ -155,6 +156,7 @@ func (ed *textEdit) place(w, h, cw float32) {
 		return
 	}
 	ed.layVisible(h)
+	before := ed.scrollY
 	if ed.reveal {
 		_, cy, ch = ed.caretXY(ed.caret)
 		switch {
@@ -174,6 +176,13 @@ func (ed *textEdit) place(w, h, cw float32) {
 			ed.layVisible(h)
 		}
 		ed.reveal = false
+	}
+	if v := ed.view; v != nil {
+		if ed.scrollY != before {
+			ed.userScrolled(ed.e.focused == ed.id)
+		} else if v.set {
+			v.apply(ed, h)
+		}
 	}
 	// Within the text, as its heights are known now: what comes into
 	// view at its end is measured, which may move the end again.

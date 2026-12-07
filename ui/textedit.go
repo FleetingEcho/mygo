@@ -156,6 +156,9 @@ type textEdit struct {
 	// until asked; geo counts the changes of their places.
 	tracked *Signal[TextLines]
 	geo     uint64
+	// view tracks what a text area scrolls (TrackScrollViewport), nil
+	// until asked.
+	view *textViewport
 	// tr are the TextRanges, nil until given; rangeStyle styles them,
 	// set with them, so that apps without ranges link none of it.
 	tr         *textRanges
