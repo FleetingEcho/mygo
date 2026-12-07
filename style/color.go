@@ -2,6 +2,7 @@ package style
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -298,4 +299,35 @@ var adaptive struct {
 	pairs [adaptiveMax][2]Color
 	index map[[2]Color]uint8
 	n     atomic.Uint32
+}
+
+// LegibleText returns fg when text of it on c, an opaque background, has
+// WCAG's contrast of 4.5:1, and else black or white, whichever has it:
+// for text in a color of a document or of the app's data, over a color of
+// the theme. Both are concrete colors: resolve one of Palette's first
+// (ui.Theme.Resolve).
+func (c Color) LegibleText(fg Color) Color {
+	if contrast(fg.Over(c), c) >= 4.5 {
+		return fg
+	}
+	if black := RGB(0, 0, 0); contrast(black, c) >= 4.5 {
+		return black
+	}
+	return RGB(255, 255, 255)
+}
+
+// contrast returns WCAG's contrast ratio of two opaque colors.
+func contrast(a, b Color) float64 {
+	luminance := func(c Color) float64 {
+		channel := func(v uint8) float64 {
+			s := float64(v) / 255
+			if s <= 0.04045 {
+				return s / 12.92
+			}
+			return math.Pow((s+0.055)/1.055, 2.4)
+		}
+		return 0.2126*channel(c.R) + 0.7152*channel(c.G) + 0.0722*channel(c.B)
+	}
+	x, y := luminance(a), luminance(b)
+	return (max(x, y) + 0.05) / (min(x, y) + 0.05)
 }
