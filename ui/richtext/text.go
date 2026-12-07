@@ -35,6 +35,15 @@ type Text struct {
 	blocks int
 }
 
+// Script is how a run sits relative to the baseline.
+type Script uint8
+
+const (
+	ScriptNone Script = iota
+	ScriptSuper
+	ScriptSub
+)
+
 // Attributes are the attributes of a run of an Text. What
 // they leave zero takes the style of the editor showing the text (its
 // font, size and color), and Italic, Underline, Strikethrough and Code only
@@ -49,6 +58,9 @@ type Attributes struct {
 	Italic        bool
 	Underline     bool
 	Strikethrough bool
+	// Script scales the run to three quarters of its font and raises or
+	// lowers its baseline for superscript or subscript.
+	Script Script `json:"script,omitempty"`
 	// Color colors the text, Background highlights it.
 	Color, Background style.Color
 	// Code shows inline code, in the editor's monospaced font. Typing at
@@ -65,6 +77,11 @@ type Attributes struct {
 	// an image, or a drawing of the app's, inside the line. Only that
 	// character takes it.
 	Attachment *Attachment
+	// SoftBreak makes a line separator (U+2028) within a paragraph the line
+	// ending of its source, which Markdown writes as it is; without it the
+	// separator is a hard break, written with a backslash. No other
+	// character takes it.
+	SoftBreak bool `json:"softBreak,omitempty"`
 }
 
 // Bold reports whether the run is bold: its weight is 600 or more.
@@ -75,7 +92,7 @@ func (a Attributes) Bold() bool { return a.Weight >= 600 }
 // NSTextView and the expand rules of Peritext and Loro leave them; every
 // other attribute carries on to what is typed after it.
 func (a Attributes) extending() Attributes {
-	a.Link, a.Code, a.Tag, a.Attachment = "", false, "", nil
+	a.Link, a.Code, a.Tag, a.Attachment, a.SoftBreak = "", false, "", nil, false
 	return a
 }
 
@@ -95,6 +112,16 @@ type Attachment struct {
 	// URL is where the attachment comes from, as a file's or an image's,
 	// which HTML and Markdown write for it.
 	URL string
+	// Title is an image's title, which HTML and Markdown write for it.
+	Title string
+	// Sized says that Width and Height are the document's own, as an image
+	// resized or one HTML gives a size: Markdown, which has no sizes, then
+	// writes the image as an <img> of HTML. Sizes an app gives to fit a
+	// picture in are not.
+	Sized bool
+	// Zoom scales an image from its picture's own size, as 0.5, when Width and
+	// Height are zero: <img style="zoom:50%">. Zero is no scaling.
+	Zoom float32
 	// Draw draws the attachment in r, instead of Image, as an app's chip
 	// for a mention or a file.
 	Draw func(p *ui.Painter, r ui.Rect)
@@ -117,6 +144,16 @@ type Attachment struct {
 	KeepBuilt bool
 	// Data is the app's.
 	Data any
+	// Kind says what the attachment is when it is not an image or a file:
+	// math, a footnote's mark or a table of contents, which Source holds the
+	// TeX or the label of. See NewObject.
+	Kind   ObjectKind
+	Source string
+	// HTML is the element an image was read from when it is more than an
+	// <img>, such as a <picture> with a <source> for each color scheme: the
+	// image shows the <img> inside it, and HTML and Markdown write the element
+	// back as it was, so that what the editor cannot show is not lost.
+	HTML string
 }
 
 // size returns the size of the box of the attachment.
@@ -127,10 +164,21 @@ func (a *Attachment) size() (w, h float32) {
 		switch {
 		case w <= 0 && h <= 0:
 			w, h = iw, ih
+			if a.Zoom > 0 {
+				w, h = w*a.Zoom, h*a.Zoom
+			}
 		case w <= 0 && ih > 0:
 			w = h * iw / ih
 		case h <= 0 && iw > 0:
 			h = w * ih / iw
+		}
+	}
+	// One side alone of a picture not there is taken for both.
+	if a.Image == nil && a.Sized {
+		if w <= 0 {
+			w = h
+		} else if h <= 0 {
+			h = w
 		}
 	}
 	return max(w, 1), max(h, 1)
@@ -146,6 +194,12 @@ func imageSize(src ui.ImageSource) (float32, float32) {
 		return x.Size()
 	}
 	return 0, 0
+}
+
+// asHTML reports whether Markdown writes the image a as HTML, which keeps the
+// size or the zoom the document gives it.
+func (a *Attachment) asHTML() bool {
+	return a.Kind == ImageObject && (a.HTML != "" || a.Zoom > 0 || a.Sized && (a.Width > 0 || a.Height > 0))
 }
 
 // ObjectReplacement is the character an Attachment takes in a text.
@@ -182,10 +236,32 @@ func (s ParagraphStyle) normalized() ParagraphStyle {
 	if s.Row > BodyRow {
 		s.Row = NoRow
 	}
+	s.Callout = strings.ToUpper(strings.TrimSpace(s.Callout))
+	s.CodeLanguage = cleanCodeLanguage(s.CodeLanguage)
+	if s.Callout != "" {
+		s.Quote = true
+	} else if !s.Quote {
+		s.Callout = ""
+	}
+	if !s.CodeBlock {
+		s.CodeLanguage = ""
+	}
+	if !s.CodeBlock || s.Verbatim > MDXSource {
+		s.Verbatim = NoVerbatim
+	}
+	if s.Rule {
+		// A rule is an empty block, not a heading, item, code line or row.
+		s.Heading, s.List, s.Checked, s.CodeBlock = 0, NoList, false, false
+		s.Row, s.Columns = NoRow, ""
+		s.Align, s.Justify = AlignStart, false
+		s.Callout, s.CodeLanguage, s.Verbatim = "", "", NoVerbatim
+	}
 	if s.Row != NoRow {
 		// A row is a row, nothing else: a heading's or an item's style
 		// goes, as a cell can't be one.
 		s.Heading, s.List, s.Checked, s.CodeBlock = 0, NoList, false, false
+		s.Rule, s.Justify = false, false
+		s.Callout, s.CodeLanguage, s.Verbatim = "", "", NoVerbatim
 	} else {
 		s.Columns = ""
 	}
@@ -199,6 +275,25 @@ const (
 	AlignStart Alignment = iota
 	AlignCenter
 	AlignEnd
+)
+
+// VerbatimKind says what a paragraph of code that is the document's own
+// source holds.
+type VerbatimKind uint8
+
+const (
+	// NoVerbatim is a paragraph that is no such source.
+	NoVerbatim VerbatimKind = iota
+	// RawHTML is a block of HTML kept as written, such as a comment or an
+	// element the editor cannot show.
+	RawHTML
+	// YAMLFrontMatter and TOMLFrontMatter are the metadata at the start of
+	// a document, between --- lines or +++ lines.
+	YAMLFrontMatter
+	TOMLFrontMatter
+	// MDXSource is source of an MDX document: statements, the tags of
+	// components and expressions (see MarkdownOptions.MDX).
+	MDXSource
 )
 
 // ParagraphStyle is the style of a paragraph of an Text: what it
@@ -218,6 +313,10 @@ type ParagraphStyle struct {
 	// Align aligns its lines: AlignStart (the default), AlignCenter or
 	// AlignEnd.
 	Align Alignment `json:"align,omitempty"`
+	// Justify justifies every wrapped line; Align sets the last line's.
+	Justify bool `json:"justify,omitempty"`
+	// Rule makes an empty paragraph a horizontal rule (--- in Markdown).
+	Rule bool `json:"rule,omitempty"`
 	// Quote and CodeBlock show the paragraph as a quotation, or as code in
 	// the monospaced font, its spaces kept.
 	Quote bool `json:"quote,omitempty"`
@@ -226,12 +325,25 @@ type ParagraphStyle struct {
 	// independent of Indent, which remains the nesting level of a list item.
 	QuoteDepth int  `json:"quoteDepth,omitempty"`
 	CodeBlock  bool `json:"codeBlock,omitempty"`
+	// Callout is the kind of a GitHub quotation alert, such as NOTE, TIP
+	// or WARNING. Markdown writes it as a > [!KIND] marker.
+	Callout string `json:"callout,omitempty"`
+	// CodeLanguage is the first word of a fenced code block's info string.
+	CodeLanguage string `json:"codeLanguage,omitempty"`
+	// Verbatim marks code that is source of the Markdown document itself,
+	// front matter or HTML the editor cannot show: Markdown writes it as
+	// it is, without the fences of code.
+	Verbatim VerbatimKind `json:"verbatim,omitempty"`
 	// Row makes the paragraph a row of a table, its cells apart by tabs
 	// (U+0009), a cell's lines by line separators (U+2028): a HeaderRow
 	// starts a table, and the BodyRows right after it are its rows, as
 	// paragraphs of code next to each other are one block. The header's
 	// text shows bold without being bold.
 	Row TableRow `json:"row,omitempty"`
+	// HTMLTable marks the rows of a table that is HTML's, as a README lays
+	// out its pictures, which Markdown writes as <table> again, not as a
+	// table of pipes that has no pictures side by side.
+	HTMLTable HTMLTableKind `json:"htmlTable,omitempty"`
 	// Columns aligns a row's table's columns, a letter each, as a
 	// Markdown table's delimiter row: 'l', 'c', 'r', or '-' for none. Its
 	// length is how many columns the table has. Every row holds it.
@@ -246,6 +358,26 @@ type ParagraphStyle struct {
 	// back with the text, JSON saves it, and the clipboard, Markdown,
 	// HTML and RTF leave it out.
 	ID string `json:"id,omitempty"`
+}
+
+// cleanCodeLanguage keeps a language to one safe, fence- and class-compatible
+// word. Other words of an info string are presentation metadata outside the
+// editor's model.
+var languageStripper = strings.NewReplacer("\\", "", "[", "", "]", "")
+
+func cleanCodeLanguage(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexAny(s, " \t`\"'<>"); i >= 0 {
+		s = s[:i]
+	}
+	s = languageStripper.Replace(s)
+	return s
+}
+
+// sameCallout reports whether two paragraphs belong to one painted/serialized
+// callout block.
+func sameCallout(a, b ParagraphStyle) bool {
+	return a.Callout != "" && a.Callout == b.Callout && a.quoteDepth() == b.quoteDepth() && a.Indent == b.Indent
 }
 
 // quoteDepth is the effective quotation nesting of a paragraph.
@@ -296,6 +428,9 @@ func newPara(style ParagraphStyle, runs []attrRun) richPara {
 		p.n += r.n
 	}
 	p.n--
+	if p.n > 0 {
+		p.style.Rule = false
+	}
 	return p
 }
 
@@ -452,6 +587,34 @@ func (t Text) paraStart(p int) int {
 		return 0
 	}
 	return rope.LineStartRunes(t.text, p)
+}
+
+// splitParagraphs splits before paragraph p, omitting the separating newline.
+// A half with no paragraphs has nil paras, unlike a half with one empty paragraph.
+func (t Text) splitParagraphs(p int) (Text, Text) {
+	if p == 0 {
+		return Text{}, t
+	}
+	if p == t.ParagraphCount() {
+		return t, Text{}
+	}
+	left, right := seqSplit(t.seq(), p)
+	head, tail := rope.Split(t.text, rope.LineStart(t.text, p)-1)
+	_, tail = rope.Split(tail, 1)
+	return Text{text: head, paras: left}, Text{text: tail, paras: right}
+}
+
+func joinParagraphs(left, right Text) Text {
+	if left.paras == nil {
+		return right
+	}
+	if right.paras == nil {
+		return left
+	}
+	return Text{
+		text:  rope.Join(rope.Join(left.text, rope.Build("\n")), right.text),
+		paras: seqJoin(left.paras, right.paras),
+	}
 }
 
 // ParagraphRange returns where the paragraph holding rune i starts and
@@ -687,6 +850,11 @@ func (t Text) Replace(start, end int, with Text) Text {
 		runs = cutRuns(runs, tail, 0, tailN+1)
 		out = append(out, richPara{id: id, style: style, n: f.n + tailN, runs: runs})
 	}
+	for i := range out {
+		if out[i].n > 0 {
+			out[i].style.Rule = false
+		}
+	}
 	left, rest := rope.Split(t.text, rope.ByteOfRune(t.text, start))
 	_, right := rope.Split(rest, rope.ByteOfRune(rest, end-start))
 	return Text{
@@ -789,6 +957,9 @@ func (t Text) formatParas(pa, pz int, fn func(p *ParagraphStyle)) Text {
 		q := *p
 		fn(&q.style)
 		q.style = q.style.normalized()
+		if q.n > 0 {
+			q.style.Rule = false
+		}
 		changed = changed || q.style != p.style
 		out = append(out, q)
 		return i < pz

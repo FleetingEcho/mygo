@@ -18,6 +18,18 @@ const (
 	BodyRow
 )
 
+// HTMLTableKind says a table is HTML's (ParagraphStyle.HTMLTable).
+type HTMLTableKind uint8
+
+const (
+	// NotHTMLTable is a table of the Markdown's pipes.
+	NotHTMLTable HTMLTableKind = iota
+	// HTMLCells is a <table> of <td> cells.
+	HTMLCells
+	// HTMLHeaderCells is a <table> whose first row has <th> cells.
+	HTMLHeaderCells
+)
+
 const (
 	// CellSeparator parts a row's cells.
 	CellSeparator = '\t'
@@ -101,6 +113,43 @@ func tableEnd(paras []Paragraph, i int) int {
 	return j
 }
 
+// writeHTMLTable writes the rows as a <table>, a row and a cell to a line, so
+// that a table the document had as HTML stays one.
+func writeHTMLTable(b *strings.Builder, rows []Paragraph, quote string) {
+	n := len(rows[0].Style.Columns)
+	cells := make([][][]Run, len(rows))
+	for i, r := range rows {
+		cells[i] = splitCells(r.Runs)
+		n = max(n, len(cells[i]))
+	}
+	b.WriteString(quote + "<table>")
+	for i, row := range cells {
+		tag := "td"
+		if i == 0 && rows[0].Style.HTMLTable == HTMLHeaderCells {
+			tag = "th"
+		}
+		b.WriteString("\n" + quote + "  <tr>")
+		for k := range n {
+			b.WriteString("\n" + quote + "    <" + tag)
+			if k < len(rows[0].Style.Columns) {
+				switch rows[0].Style.Columns[k] {
+				case 'c':
+					b.WriteString(` align="center"`)
+				case 'r':
+					b.WriteString(` align="right"`)
+				}
+			}
+			b.WriteString(">")
+			if k < len(row) {
+				writeHTMLRuns(b, row[k])
+			}
+			b.WriteString("</" + tag + ">")
+		}
+		b.WriteString("\n" + quote + "  </tr>")
+	}
+	b.WriteString("\n" + quote + "</table>")
+}
+
 // writeMarkdownTable writes the rows as a GFM table: the first as its
 // header, the delimiter row with the first row's alignments, every row as
 // many cells as the table's widest. Markdown has no table without a
@@ -160,9 +209,27 @@ func cellMarkdown(runs []Run) string {
 	for i, l := range lines {
 		var c strings.Builder
 		writeMarkdownRuns(&c, l)
-		out[i] = strings.ReplaceAll(c.String(), "|", "\\|")
+		out[i] = strings.ReplaceAll(withoutBlockEscape(c.String()), "|", "\\|")
 	}
 	return strings.Join(out, "<br>")
+}
+
+// withoutBlockEscape is s without the backslash that escapeBlockStart put before
+// what would start a block ("#", "1.", "-"): a table's cell is inline text, in
+// which "# Name" is a header cell, not a heading. A backslash of the text is
+// written doubled, and stays.
+func withoutBlockEscape(s string) string {
+	if len(s) >= 2 && s[0] == '\\' && strings.IndexByte("#>-+=", s[1]) >= 0 {
+		return s[1:]
+	}
+	i := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	if i > 0 && i+1 < len(s) && s[i] == '\\' && (s[i+1] == '.' || s[i+1] == ')') {
+		return s[:i] + s[i+1:]
+	}
+	return s
 }
 
 // keepCells returns how to replace the runes from start to end with s and

@@ -94,6 +94,7 @@ func (r *rtfReader) endParagraph(always bool) {
 	}
 	p := r.cur
 	p.Style.Align = r.state.para.Align
+	p.Style.Justify = r.state.para.Justify
 	if r.listed {
 		m := strings.TrimSpace(r.marker.String())
 		p.Style.List = Bullets
@@ -245,12 +246,14 @@ func (r *rtfReader) control(word string, num int, hasNum bool) {
 		}
 	case "pard":
 		st.para = ParagraphStyle{}
-	case "ql", "qj":
-		st.para.Align = AlignStart
+	case "ql":
+		st.para.Align, st.para.Justify = AlignStart, false
+	case "qj":
+		st.para.Align, st.para.Justify = AlignStart, true
 	case "qc":
-		st.para.Align = AlignCenter
+		st.para.Align, st.para.Justify = AlignCenter, false
 	case "qr":
-		st.para.Align = AlignEnd
+		st.para.Align, st.para.Justify = AlignEnd, false
 	case "plain":
 		st.a, st.hide = Attributes{}, false
 	case "b":
@@ -267,6 +270,12 @@ func (r *rtfReader) control(word string, num int, hasNum bool) {
 		st.a.Underline = false
 	case "strike", "striked":
 		st.a.Strikethrough = on
+	case "super":
+		st.a.Script = ScriptSuper
+	case "sub":
+		st.a.Script = ScriptSub
+	case "nosupersub":
+		st.a.Script = ScriptNone
 	case "tab", "cell":
 		r.emit("\t")
 	case "row":

@@ -80,8 +80,9 @@ type paraContext struct {
 	indent       float32
 	// codeFirst and codeLast say it starts or ends a block of code;
 	// quoteAbove and quoteBelow are the depths of quotation around it.
-	codeFirst, codeLast    bool
-	quoteAbove, quoteBelow int
+	codeFirst, codeLast       bool
+	calloutFirst, calloutLast bool
+	quoteAbove, quoteBelow    int
 	// barTop is how far below its top the bars of a quotation it starts
 	// start.
 	barTop float32
@@ -111,6 +112,11 @@ type runLook struct {
 	radius     float32
 	attachment *Attachment
 	ow, oh     float32
+	// box is how an object that is no image draws.
+	box *ObjectBox
+	// own says the color is the document's own, which stays on a
+	// background unless it is all but invisible there.
+	own bool
 }
 
 // paraText is a paragraph laid out: one text layout, or a row's cells
@@ -269,11 +275,14 @@ func (lk *look) paraStyle(st ParagraphStyle) text.Style {
 	return s
 }
 
+// sizeFor returns the size of the text of a paragraph of style st.
+func (lk *look) sizeFor(st ParagraphStyle) float32 { return lk.paraStyle(st).Size }
+
 // body reports whether a paragraph of style st is of the body's text,
 // which Theme.FirstLineIndent and ParagraphSpacing set apart: not a
 // heading, an item of a list, a row or code.
 func body(st ParagraphStyle) bool {
-	return st.Heading == 0 && st.List == NoList && !st.CodeBlock && st.Row == NoRow
+	return st.Heading == 0 && st.List == NoList && !st.CodeBlock && !st.Rule && st.Callout == "" && st.Row == NoRow
 }
 
 // insets returns the room left and right of a paragraph's text: its
@@ -290,6 +299,10 @@ func (lk *look) insets(st ParagraphStyle) (left, right float32) {
 	if st.CodeBlock {
 		left += lk.size * lk.CodeBlockPadding[0]
 		right += lk.size * lk.CodeBlockPadding[0]
+	}
+	if st.Callout != "" {
+		left += lk.size * lk.CalloutPadding[0]
+		right += lk.size * lk.CalloutPadding[0]
 	}
 	return left, right
 }
@@ -308,6 +321,15 @@ func (ed *editor) context(t Text, p int, para *richPara) paraContext {
 	}
 	var c paraContext
 	switch {
+	case st.Callout != "":
+		c.calloutFirst = prev == nil || !sameCallout(prev.style, st)
+		c.calloutLast = next == nil || !sameCallout(st, next.style)
+		if c.calloutFirst {
+			c.above = lk.size * lk.CalloutPadding[1]
+		}
+		if c.calloutLast {
+			c.below = lk.size * lk.CalloutPadding[1]
+		}
 	case body(st):
 		if lk.ParagraphSpacing > 0 && prev != nil && body(prev.style) {
 			c.above = lk.size * lk.ParagraphSpacing
@@ -332,6 +354,9 @@ func (ed *editor) context(t Text, p int, para *richPara) paraContext {
 		c.codeLast = next == nil || !next.style.CodeBlock
 		if c.codeFirst {
 			c.above = lk.size * lk.CodeBlockPadding[1]
+			if st.CodeLanguage != "" && !ed.opts.HideCodeLanguageLabel {
+				c.above += lk.size // room for the language label
+			}
 		}
 		if c.codeLast {
 			c.below = lk.size * lk.CodeBlockPadding[1]
@@ -465,18 +490,36 @@ func romanNumber(n int) string {
 // runLookOf returns how a run with attributes a looks in a paragraph of
 // style st, and its font beside the paragraph's.
 func (lk *look) runLookOf(a Attributes, st ParagraphStyle) (runLook, text.Span) {
-	r := runLook{color: a.Color, bg: a.Background, under: a.Underline, strike: a.Strikethrough}
+	r := runLook{color: a.Color, own: a.Color.IsSet(), bg: a.Background, under: a.Underline, strike: a.Strikethrough}
 	sp := text.Span{Family: a.Font, Size: a.Size, Weight: a.Weight, Italic: a.Italic}
 	if a.Code {
 		r.code = true
 		sp.Family = lk.CodeFont
 		if sp.Size == 0 {
 			sp.Size = lk.size * lk.CodeSize
+			if st.Heading > 0 {
+				sp.Size *= lk.heading(st.Heading).Size
+			}
 		}
 		if !r.bg.IsSet() {
 			r.bg = lk.CodeBackground
 		}
 		r.radius = max(3, sp.Size/4)
+		if !st.CodeBlock {
+			sp.PaddingX = lk.CodePadding
+		}
+	}
+	if a.Script != ScriptNone {
+		base := sp.Size
+		if base <= 0 {
+			base = lk.sizeFor(st)
+		}
+		sp.Size = base * 0.75
+		if a.Script == ScriptSuper {
+			sp.BaselineShift = base * 0.35
+		} else {
+			sp.BaselineShift = -base * 0.35
+		}
 	}
 	if a.Link != "" {
 		if !r.color.IsSet() {
@@ -490,8 +533,14 @@ func (lk *look) runLookOf(a Attributes, st ParagraphStyle) (runLook, text.Span) 
 			r.color = lk.Muted
 		}
 	}
+	if a.Code && !st.CodeBlock && !r.color.IsSet() && lk.InlineCode.IsSet() {
+		r.color = lk.InlineCode
+	}
 	if st.Quote && !r.color.IsSet() {
 		r.color = lk.QuoteText
+	}
+	if st.Callout != "" && !r.color.IsSet() {
+		r.color = lk.CalloutText
 	}
 	if (a.Code || st.CodeBlock) && !r.color.IsSet() {
 		r.color = lk.Code
@@ -505,7 +554,7 @@ func (lk *look) runLookOf(a Attributes, st ParagraphStyle) (runLook, text.Span) 
 	if a.Tag != "" && lk.tags != nil {
 		s := style.Resolve(lk.tags(a.Tag))
 		if c := s.TextColor(); c.IsSet() {
-			r.color = c
+			r.color, r.own = c, true
 		}
 		if c := s.Background(); c.IsSet() {
 			r.bg = c
@@ -557,7 +606,7 @@ func (ed *editor) keyOf(p int, para *richPara, width float32) layKey {
 	runs, nruns := fingerprint(para)
 	k := layKey{runs: runs, nruns: nruns, n: para.n, style: para.style, width: width, gen: ed.lookGen,
 		ctx: ed.context(ed.text, p, para)}
-	if ed.opts.Spans != nil {
+	if ed.opts.Spans != nil || ed.opts.Object != nil {
 		k.spans = ed.spansVer
 	}
 	if ed.compose != "" && ed.caretPara() == p {
@@ -591,7 +640,17 @@ func (ed *editor) layout(pv *paraView, p int, para *richPara, width float32) {
 			return
 		}
 		r, sp := lk.runLookOf(a, st)
-		if r.attachment != nil && r.ow > w {
+		if at := r.attachment; at != nil && at.Kind != ImageObject {
+			box := ed.objectBox(at, lk.sizeFor(st), w)
+			r.box = &box
+			r.ow, r.oh = box.Width, box.Ascent
+			sp.ObjectDescent = box.Descent
+			if r.ow > w && r.ow > 0 {
+				k := w / r.ow
+				r.oh, r.ow, sp.ObjectDescent = r.oh*k, w, sp.ObjectDescent*k
+			}
+			r.ow, r.oh = max(r.ow, 1), max(r.oh, 1)
+		} else if at != nil && r.ow > w {
 			r.oh, r.ow = r.oh*w/r.ow, w
 		}
 		b.WriteString(s)
@@ -647,6 +706,13 @@ func (ed *editor) layout(pv *paraView, p int, para *richPara, width float32) {
 			params.Align = text.Center
 		case AlignEnd:
 			params.Align = text.End
+		}
+		if st.Justify {
+			params.Justify = true
+			ed.ts.UseJustify()
+		}
+		if k, alone := displayAlone(para); alone && k == DisplayMathObject {
+			params.Align, params.Indent, params.Justify = text.Center, 0, false
 		}
 		if len(spans) > 0 {
 			params.Spans = text.EncodeSpans(spans)

@@ -1,6 +1,8 @@
 package richtext
 
 import (
+	"sort"
+
 	"github.com/egoist/mygo/internal/text"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -62,10 +64,12 @@ func (ed *editor) draw(id uint64, p *ui.Painter, r ui.Rect) {
 	if st.Quote {
 		base = lk.QuoteText
 	}
+	colors := ed.paintColors(p, pv, base)
 	pv.t.each(func(l *text.Layout, lx, ly float32, r0 int) {
 		p.TextColored(l, x+lx, y+ly, base, func(c int) (style.Color, bool) {
-			if rl := pv.runAt(r0 + c); rl != nil && rl.color.IsSet() {
-				return rl.color, true
+			k := sort.Search(len(pv.runs), func(k int) bool { return pv.runs[k].end > r0+c })
+			if k < len(pv.runs) && colors[k].IsSet() {
+				return colors[k], true
 			}
 			return style.Color{}, false
 		})
@@ -75,8 +79,8 @@ func (ed *editor) draw(id uint64, p *ui.Painter, r ui.Rect) {
 			a, b := max(start-r0, 0), min(rl.end-r0, len(l.Runes))
 			if (rl.under || rl.strike) && a < b {
 				c := base
-				if rl.color.IsSet() {
-					c = rl.color
+				if colors[k].IsSet() {
+					c = colors[k]
 				}
 				p.Decorate(l, x+lx, y+ly, a, b, c, rl.under, rl.strike)
 			}
@@ -101,6 +105,50 @@ func (ed *editor) draw(id uint64, p *ui.Painter, r ui.Rect) {
 		w := max(1/p.Scale(), 1)
 		p.Fill(ui.Rect{X: x + cx, Y: y + cy, W: w, H: ch}, lk.Caret, 0)
 	}
+}
+
+// paintColors returns the color each run paints its text in: its own, or
+// one legible on its background.
+func (ed *editor) paintColors(p *ui.Painter, pv *paraView, base style.Color) []style.Color {
+	colors := make([]style.Color, len(pv.runs))
+	var under style.Color
+	for k := range pv.runs {
+		rl := &pv.runs[k]
+		colors[k] = rl.color
+		if !rl.bg.IsSet() || rl.attachment != nil {
+			continue
+		}
+		th := p.Theme()
+		if !under.IsSet() {
+			under = ed.backdrop(th, pv.key.style)
+		}
+		back := th.Resolve(rl.bg).Over(under)
+		fg, chosen := rl.color, rl.own
+		if !fg.IsSet() {
+			fg, chosen = base, false
+		}
+		if got := th.Resolve(fg); legible(got, back, chosen) != got {
+			colors[k] = legible(got, back, chosen)
+		}
+	}
+	return colors
+}
+
+// backdrop returns the opaque color behind the text of a paragraph of style
+// st.
+func (ed *editor) backdrop(th *ui.Theme, st ParagraphStyle) style.Color {
+	lk := &ed.look
+	under := th.Resolve(style.Palette.Background)
+	if st.Callout != "" {
+		under = th.Resolve(lk.CalloutBackground).Over(under)
+	}
+	if st.CodeBlock {
+		under = th.Resolve(lk.CodeBlockBackground).Over(under)
+	}
+	if st.Row == HeaderRow {
+		under = th.Resolve(lk.TableHeaderBackground).Over(under)
+	}
+	return under
 }
 
 // paintKeyOf returns what paragraph i paints of the selection, the caret
@@ -130,6 +178,25 @@ func (ed *editor) paintBlock(p *ui.Painter, pv *paraView, r ui.Rect) {
 	st := pv.key.style
 	ctx := &pv.key.ctx
 	indent := float32(st.Indent) * lk.indent
+	if st.Rule {
+		w := max(lk.RuleWidth, 1/p.Scale())
+		p.Fill(ui.Rect{X: r.X + indent, Y: r.Y + (r.H-w)/2, W: r.W - indent, H: w}, lk.RuleColor, w/2)
+	}
+	if st.Callout != "" {
+		// One rounded card for the alert's paragraphs at one quote and
+		// indent level, below the app's margin (Space).
+		radius := lk.size * lk.CalloutRadius
+		m := ctx.margin
+		box := ui.Rect{X: r.X + indent, Y: r.Y + m, W: r.W - indent, H: r.H - m}
+		fill := box
+		if !ctx.calloutFirst {
+			fill.Y, fill.H = fill.Y-2*radius, fill.H+2*radius
+		}
+		if !ctx.calloutLast {
+			fill.H += 2 * radius
+		}
+		p.Clip(box, 0, func() { p.Fill(fill, lk.CalloutBackground, radius) })
+	}
 	if st.CodeBlock {
 		// One block for the paragraphs of code next to each other, rounded
 		// at its ends, below the app's margin (Space).
@@ -144,6 +211,11 @@ func (ed *editor) paintBlock(p *ui.Painter, pv *paraView, r ui.Rect) {
 			fill.H += 2 * radius
 		}
 		p.Clip(box, 0, func() { p.Fill(fill, lk.CodeBlockBackground, radius) })
+		if ctx.codeFirst && st.CodeLanguage != "" && !ed.opts.HideCodeLanguageLabel {
+			label := ed.ts.Layout(text.Params{Text: st.CodeLanguage, Style: text.Style{Family: lk.CodeFont, Size: lk.size * 0.75}})
+			x := box.X + box.W - label.Width - lk.size*lk.CodeBlockPadding[0]
+			p.Text(label, max(x, box.X+4), box.Y+lk.size*0.25, lk.Muted)
+		}
 	}
 	if depth := st.quoteDepth(); depth > 0 {
 		top, h := r.Y, r.H
@@ -219,6 +291,18 @@ func (ed *editor) paintObjects(p *ui.Painter, pv *paraView, l *text.Layout, x, y
 			}
 			at := rl.attachment
 			r := ui.Rect{X: x + g.X, Y: y + line.Baseline - rl.oh, W: rl.ow, H: rl.oh}
+			if box := rl.box; box != nil {
+				if box.Draw == nil {
+					continue
+				}
+				if box.Width > rl.ow+0.5 {
+					// Wider than the line: what does not fit is clipped.
+					p.Clip(r, 0, func() { box.Draw(p, r.X, r.Y+rl.oh, ed.look.Text) })
+					continue
+				}
+				box.Draw(p, r.X, y+line.Baseline, ed.look.Text)
+				continue
+			}
 			switch {
 			case at.Draw != nil:
 				at.Draw(p, r)

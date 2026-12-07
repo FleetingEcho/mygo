@@ -48,18 +48,25 @@ type clipAttributes struct {
 	Italic        bool    `json:"italic,omitempty"`
 	Underline     bool    `json:"underline,omitempty"`
 	Strikethrough bool    `json:"strikethrough,omitempty"`
+	Script        Script  `json:"script,omitempty"`
 	Color         string  `json:"color,omitempty"`
 	Background    string  `json:"background,omitempty"`
 	Code          bool    `json:"code,omitempty"`
 	Link          string  `json:"link,omitempty"`
 	Tag           string  `json:"tag,omitempty"`
+	SoftBreak     bool    `json:"softBreak,omitempty"`
 }
 
 type clipAttachment struct {
-	Name   string  `json:"name,omitempty"`
-	URL    string  `json:"url,omitempty"`
-	Width  float32 `json:"width,omitempty"`
-	Height float32 `json:"height,omitempty"`
+	Title  string     `json:"title,omitempty"`
+	Sized  bool       `json:"sized,omitempty"`
+	Zoom   float32    `json:"zoom,omitempty"`
+	Name   string     `json:"name,omitempty"`
+	URL    string     `json:"url,omitempty"`
+	Width  float32    `json:"width,omitempty"`
+	Height float32    `json:"height,omitempty"`
+	Kind   ObjectKind `json:"kind,omitempty"`
+	Source string     `json:"source,omitempty"`
 }
 
 // copies keeps the last text copied in this process, by the name its
@@ -116,7 +123,7 @@ func clipOf(t Text) clipText {
 			a := r.Attributes
 			cr := clipRun{Text: r.Text, Attributes: clipAttributes{
 				Font: a.Font, Size: a.Size, Weight: a.Weight, Italic: a.Italic, Underline: a.Underline,
-				Strikethrough: a.Strikethrough, Code: a.Code, Link: a.Link, Tag: a.Tag,
+				Strikethrough: a.Strikethrough, Script: a.Script, Code: a.Code, Link: a.Link, Tag: a.Tag, SoftBreak: a.SoftBreak,
 			}}
 			if a.Color.A > 0 {
 				cr.Attributes.Color = cssColor(a.Color)
@@ -126,7 +133,10 @@ func clipOf(t Text) clipText {
 			}
 			if at := a.Attachment; at != nil {
 				w, h := at.size()
-				cr.Attachment = &clipAttachment{Name: at.Name, URL: at.URL, Width: w, Height: h}
+				cr.Attachment = &clipAttachment{Name: at.Name, URL: at.URL, Title: at.Title, Sized: at.Sized, Zoom: at.Zoom, Width: w, Height: h, Kind: at.Kind, Source: at.Source}
+				if at.Kind != ImageObject {
+					cr.Attachment.Width, cr.Attachment.Height = 0, 0
+				}
 			}
 			cp.Runs = append(cp.Runs, cr)
 		}
@@ -157,18 +167,33 @@ func (c clipText) text() Text {
 	var paras []Paragraph
 	for _, cp := range c.Paragraphs {
 		p := Paragraph{Style: cp.Style}
+		cells := 1
 		for _, cr := range cp.Runs {
+			if p.Style.Row != NoRow {
+				cells += strings.Count(cr.Text, "\t")
+			}
 			a := Attributes{
 				Font: cr.Attributes.Font, Size: cr.Attributes.Size, Weight: cr.Attributes.Weight, Italic: cr.Attributes.Italic,
-				Underline: cr.Attributes.Underline, Strikethrough: cr.Attributes.Strikethrough, Code: cr.Attributes.Code,
-				Link: safeLink(cr.Attributes.Link), Tag: cr.Attributes.Tag,
+				Underline: cr.Attributes.Underline, Strikethrough: cr.Attributes.Strikethrough, Script: cr.Attributes.Script, Code: cr.Attributes.Code,
+				Link: safeLink(cr.Attributes.Link), Tag: cr.Attributes.Tag, SoftBreak: cr.Attributes.SoftBreak,
 			}
 			a.Color, _ = parseCSSColor(cr.Attributes.Color)
 			a.Background, _ = parseCSSColor(cr.Attributes.Background)
 			if at := cr.Attachment; at != nil {
-				a.Attachment = &Attachment{Name: at.Name, URL: at.URL, Width: side(at.Width), Height: side(at.Height)}
+				if at.Kind != ImageObject && at.Kind <= HTMLObject {
+					a.Attachment = NewObject(at.Kind, at.Source)
+				} else {
+					a.Attachment = &Attachment{Name: at.Name, URL: at.URL, Title: at.Title, Sized: at.Sized, Zoom: max(0, min(at.Zoom, 100)), Width: side(at.Width), Height: side(at.Height)}
+				}
 			}
 			p.Runs = append(p.Runs, Run{Text: cr.Text, Attributes: a})
+		}
+		if p.Style.Row != NoRow {
+			// Older Markdown editors stored a visible column without a cell.
+			p.Style.Columns = strings.ReplaceAll(p.Style.Columns, "|", "-")
+			if missing := len(p.Style.Columns) - cells; missing > 0 {
+				p.Runs = append(p.Runs, Run{Text: strings.Repeat("\t", missing)})
+			}
 		}
 		paras = append(paras, p)
 	}
@@ -178,9 +203,11 @@ func (c clipText) text() Text {
 	return TextOf(paras...)
 }
 
+var plainReplacer = strings.NewReplacer(string(ObjectReplacement), "", string(CellLineBreak), "\n")
+
 // PlainText returns t as plain text, its attachments left out.
 func (t Text) PlainText() string {
-	return strings.ReplaceAll(t.String(), string(ObjectReplacement), "")
+	return plainReplacer.Replace(t.String())
 }
 
 // clipboardData returns t as the clipboard takes it: in the format of

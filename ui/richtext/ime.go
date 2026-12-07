@@ -166,8 +166,10 @@ func (ed *editor) ReplaceText(r *ui.TextInputRange, s string) {
 	case r == nil && s == "\n":
 		ed.enter()
 	case r == nil:
-		ed.insert(s)
-		ed.typed(s)
+		if !ed.wrapCode(s) {
+			ed.insert(s)
+			ed.typed(s)
+		}
 	default:
 		a, z := ed.virtualRune(r.Start), ed.virtualRune(r.End)
 		if a > z {
