@@ -2,6 +2,7 @@ package richtext
 
 import (
 	"fmt"
+	"github.com/egoist/mygo/style"
 	"strings"
 	"testing"
 
@@ -47,7 +48,7 @@ func TestMarkdown(t *testing.T) {
 		"b := 2",
 		"```",
 		"",
-		"~~<u>mid</u>~~ and `x()`",
+		`<p align="center"><u><s>mid</s></u> and <code>x()</code></p>`,
 	}, "\n")
 	if got := sample().Markdown(); got != want {
 		t.Fatalf("Markdown:\n%s\nwant:\n%s", got, want)
@@ -415,5 +416,29 @@ func TestHTMLUnderItem(t *testing.T) {
 		if got := ParseHTML(html); dump(got) != dump(want) {
 			t.Errorf("%s reads\n%s want\n%s", html, dump(got), dump(want))
 		}
+	}
+}
+
+// OnPaste sees every paste, by key and by menu command, before the text
+// changes, and one it takes changes nothing.
+func TestOnPasteTakesThePaste(t *testing.T) {
+	doc := NewDocument(Text{})
+	var asked int
+	take := true
+	tt := ui.NewTester(func() {
+		EditorBase(doc, EditorOptions{OnPaste: func() bool { asked++; return take }}).Style(style.Grow(1))
+	}, 500, 400)
+	tt.Press(ui.Point{X: 250, Y: 200}, 0)
+	tt.Release(ui.Point{X: 250, Y: 200})
+	tt.SetClipboard("pasted")
+	tt.Key(ui.Cmd, ui.KeyV)
+	tt.Command("paste")
+	if asked != 2 || doc.Text().String() != "" {
+		t.Fatalf("asked %d times, text %q: a paste taken changed the text", asked, doc.Text().String())
+	}
+	take = false
+	tt.Key(ui.Cmd, ui.KeyV)
+	if got := doc.Text().String(); got != "pasted" {
+		t.Fatalf("a paste left alone made %q", got)
 	}
 }

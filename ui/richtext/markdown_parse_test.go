@@ -32,13 +32,6 @@ func dump(t Text) string {
 
 func TestParseMarkdown(t *testing.T) {
 	want := sample()
-	// Markdown has no alignment.
-	var paras []Paragraph
-	for _, p := range want.Paragraphs() {
-		p.Style.Align = AlignStart
-		paras = append(paras, p)
-	}
-	want = TextOf(paras...)
 	if got := ParseMarkdown(sample().Markdown()); dump(got) != dump(want) {
 		t.Errorf("got\n%s\nwant\n%s", dump(got), dump(want))
 	}
@@ -251,9 +244,9 @@ func TestParseMarkdownEdgeCases(t *testing.T) {
 			want: TextOf(
 				para(ParagraphStyle{CodeBlock: true}),
 				para(ParagraphStyle{List: Bullets}),
-				para(ParagraphStyle{Indent: 1, CodeBlock: true}, Run{Text: "a"}),
-				para(ParagraphStyle{Indent: 1, CodeBlock: true}),
-				para(ParagraphStyle{Indent: 1, CodeBlock: true}, Run{Text: "b"}),
+				para(ParagraphStyle{Indent: 1, CodeBlock: true, CodeLanguage: "go"}, Run{Text: "a"}),
+				para(ParagraphStyle{Indent: 1, CodeBlock: true, CodeLanguage: "go"}),
+				para(ParagraphStyle{Indent: 1, CodeBlock: true, CodeLanguage: "go"}, Run{Text: "b"}),
 				para(ParagraphStyle{List: Bullets}),
 			),
 		},

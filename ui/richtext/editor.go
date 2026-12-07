@@ -28,6 +28,34 @@ type EditorOptions struct {
 	// NoMarkdown turns off the Markdown shortcuts: "# " at the start of a
 	// paragraph making a heading, **bold** making bold, and the others.
 	NoMarkdown bool
+	// AutoPair adds the closing mark of a bracket or quote typed, "("
+	// making "()" with the caret between, and goes past one typed over its
+	// twin; a Backspace between an empty pair takes both.
+	AutoPair bool
+	// PictureLinksNeedCommand opens the link of a picture in an editor that
+	// is not read-only only on a ⌘-click (Ctrl), leaving a click to select
+	// it, as to size it.
+	PictureLinksNeedCommand bool
+	// OnPaste is asked before a paste of any kind (Cmd+V, the Edit menu,
+	// the context menu) changes the text. It reports whether it took the
+	// paste, as an app that stores a picture from the clipboard does; a
+	// paste taken changes nothing. It is not asked in a read-only editor.
+	OnPaste func() bool
+	// ParseText turns plain text pasted alone, with no format that says
+	// more, into formatted text, as an editor of Markdown reads the
+	// Markdown copied from a terminal. False pastes the text as it is. It
+	// is not asked when pasting to match the style, nor within code.
+	ParseText func(s string) (Text, bool)
+	// HideCodeLanguageLabel omits the code block's language caption and
+	// its reserved space when the app supplies its own language control.
+	HideCodeLanguageLabel bool
+	// Object draws an attachment that is not an image or a file
+	// (Attachment.Kind): math, a footnote's mark or a table of contents,
+	// which a document read with MarkdownOptions.Extensions holds. Objects
+	// it does not take show as Markdown writes them. With it, the editor
+	// also makes them as they are typed ($x^2$, [^1], [TOC]) unless
+	// NoMarkdown. Change SpansVersion when what it draws changes.
+	Object func(at *Attachment, c ObjectContext) (ObjectBox, bool)
 	// OnChange runs after each edit the user makes in the editor, not
 	// those the app makes through the document: the time to save it.
 	OnChange func()
@@ -202,6 +230,14 @@ type editor struct {
 	// show or not (Attachment.KeepBuilt), by index, of keptOf.
 	kept   []int
 	keptOf Text
+
+	// viewport is what ScrollViewport last found.
+	viewport struct {
+		anchor  ui.TextScrollAnchor
+		version uint64
+		scrolls uint64
+		seen    bool
+	}
 
 	// stats counts the paragraphs laid out and painted, for tests.
 	stats struct{ laid, painted int }

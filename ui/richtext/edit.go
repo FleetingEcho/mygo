@@ -29,8 +29,12 @@ func (ed *editor) replace(start, end int, s string, typing bool) {
 	d := ed.doc
 	d.lock()
 	attrs := typingAttributes(d.text, start, end)
+	code := false
 	if d.typing != nil {
 		attrs = *d.typing
+		// Code turned on at the caret stays on as it is typed: it does not
+		// go on from the text before it, as bold does.
+		code = attrs.Code && s != "" && s != "\n"
 	}
 	caret := start + utf8.RuneCountInString(s)
 	if spans, ins, plain, ok := keepCells(d.text, start, end, s); ok {
@@ -57,7 +61,7 @@ func (ed *editor) replace(start, end int, s string, typing bool) {
 			d.anchor, d.caret = caret, caret
 		})
 	}
-	if s == "" && start < end {
+	if code || s == "" && start < end {
 		// Typing again where text was deleted gets its attributes, until
 		// the caret moves, as in NSTextView.
 		keep := attrs
@@ -138,7 +142,7 @@ func (ed *editor) endCompose() {
 // special reports whether a paragraph of style st is more than a body
 // paragraph, which Backspace at its start makes it before joining.
 func special(st ParagraphStyle) bool {
-	return st.List != NoList || st.Heading > 0 || st.Quote || st.CodeBlock || st.Indent > 0
+	return st.List != NoList || st.Heading > 0 || st.Quote || st.CodeBlock || st.Rule || st.Indent > 0
 }
 
 // unstyle takes away what Backspace at the start of a paragraph takes
@@ -146,6 +150,8 @@ func special(st ParagraphStyle) bool {
 // quotation, a block of code.
 func unstyle(s *ParagraphStyle) {
 	switch {
+	case s.Rule:
+		s.Rule = false
 	case s.List != NoList && s.Indent > 0:
 		s.Indent--
 	case s.List != NoList:
@@ -178,6 +184,8 @@ func (ed *editor) enter() {
 	if a == z && ps == pe {
 		exit := func(s *ParagraphStyle) bool {
 			switch {
+			case s.Rule:
+				s.Rule = false
 			case s.List != NoList && s.Indent > 0:
 				s.Indent--
 			case s.List != NoList:
@@ -197,11 +205,17 @@ func (ed *editor) enter() {
 			return
 		}
 	}
+	if a == z && ed.caret == pe && ed.objectLine(p) {
+		return
+	}
 	if !ed.opts.NoMarkdown && a == z && ed.caret == pe && !st.CodeBlock {
 		if line := lineOf(ed.text, p); strings.HasPrefix(line, "```") && !strings.Contains(line[3:], "`") {
+			language := cleanCodeLanguage(line[3:])
 			ed.edit(func(e *Edit) {
 				e.ReplaceString(ps, pe, "", Attributes{})
-				e.FormatParagraphs(ps, ps, func(s *ParagraphStyle) { *s = ParagraphStyle{CodeBlock: true, Indent: s.Indent, ID: s.ID} })
+				e.FormatParagraphs(ps, ps, func(s *ParagraphStyle) {
+					*s = ParagraphStyle{CodeBlock: true, CodeLanguage: language, Indent: s.Indent, ID: s.ID}
+				})
 				e.Select(ps, ps)
 			})
 			return
@@ -239,33 +253,121 @@ func (ed *editor) enter() {
 	ed.changed()
 }
 
-// typed runs the Markdown shortcuts after s was typed at the caret.
+// typed runs what follows typing s at the caret: the closing mark of a
+// pair, and the Markdown shortcuts.
 func (ed *editor) typed(s string) {
-	if ed.opts.NoMarkdown || ed.opts.ReadOnly || utf8.RuneCountInString(s) != 1 {
+	ed.autoPair(s)
+	if ed.opts.NoMarkdown || ed.opts.ReadOnly {
+		return
+	}
+	space := strings.HasSuffix(s, " ")
+	if utf8.RuneCountInString(s) != 1 && (!space || strings.ContainsAny(s, "\r\n")) {
 		return
 	}
 	p := ed.caretPara()
 	ps := ed.text.paraStart(p)
-	if st := seqAt(ed.text.seq(), p).style; st.CodeBlock || st.Row != NoRow {
+	st := seqAt(ed.text.seq(), p).style
+	if st.CodeBlock {
 		return
 	}
 	before := []rune(ed.text.Slice(ps, ed.caret).String())
 	if len(before) == 0 {
 		return
 	}
-	if s == " " {
-		ed.blockShortcut(ps, string(before[:len(before)-1]))
+	if space {
+		if st.Row == NoRow && before[len(before)-1] == ' ' {
+			ed.blockShortcut(ps, string(before[:len(before)-1]))
+		}
+		return
+	}
+	if st.Row == NoRow && s == "-" && string(before) == "---" && ed.caret == ps+seqAt(ed.text.seq(), p).n {
+		ed.edit(func(e *Edit) {
+			e.ReplaceString(ps, ps+3, "", Attributes{})
+			e.FormatParagraphs(ps, ps, func(st *ParagraphStyle) {
+				indent, quote, depth, id := st.Indent, st.Quote, st.QuoteDepth, st.ID
+				*st = ParagraphStyle{Rule: true, Indent: indent, Quote: quote, QuoteDepth: depth, ID: id}
+			})
+			e.Select(ps, ps)
+		})
+		return
+	}
+	if s != "`" && openCode(ed.text.Slice(ps, ed.caret)) {
+		return
+	}
+	if s == "`" && !openCode(ed.text.Slice(ps, ed.caret-1)) {
+		ed.openingShortcut(ps)
 		return
 	}
 	switch s {
-	case "*", "_", "`", "~":
+	case "*", "_", "`", "~", "=":
 		ed.inlineShortcut(ps, before)
+	case ")":
+		ed.linkShortcut(ps, before)
+	case "$":
+		ed.mathShortcut(ps, before)
+	case "]":
+		ed.footnoteShortcut(ps, before)
 	}
+}
+
+// linkShortcut turns "[text](url)", typed up to its closing parenthesis, into
+// text that links to url. An image's "![alt](url)" is left as it is.
+func (ed *editor) linkShortcut(ps int, before []rune) {
+	n := len(before)
+	if n < 5 || before[n-1] != ')' {
+		return
+	}
+	urlStart := -1
+	for i := n - 2; i >= 1; i-- {
+		if unicode.IsSpace(before[i]) || before[i] == ')' {
+			return
+		}
+		if before[i] == '(' {
+			urlStart = i
+			break
+		}
+	}
+	if urlStart < 2 || before[urlStart-1] != ']' || n-1-urlStart-1 < 1 {
+		return
+	}
+	closeBracket := urlStart - 1
+	open := -1
+	for i := closeBracket - 1; i >= 0; i-- {
+		if before[i] == ']' {
+			return
+		}
+		if before[i] == '[' {
+			open = i
+			break
+		}
+	}
+	if open < 0 || closeBracket-open < 2 || open > 0 && before[open-1] == '!' {
+		return
+	}
+	url := string(before[urlStart+1 : n-1])
+	start, mid, end := ps+open, ps+closeBracket, ps+n
+	ed.edit(func(e *Edit) {
+		e.Format(start+1, mid, func(a *Attributes) { a.Link = url })
+		e.ReplaceString(mid, end, "", Attributes{})
+		e.ReplaceString(start, start+1, "", Attributes{})
+		e.Select(mid-1, mid-1)
+	})
+	d := ed.doc
+	d.lock()
+	plain := Attributes{}
+	if start > ps {
+		plain = d.text.AttributesAt(start - 1).extending()
+	}
+	d.typing = &plain
+	d.unlock()
 }
 
 // blockShortcut turns what was typed before a space at the start of a
 // paragraph into its style: "# " a heading, "- " a list, "> " a quotation.
 func (ed *editor) blockShortcut(ps int, prefix string) {
+	if ed.defineFootnote(ps, prefix) {
+		return
+	}
 	var set func(s *ParagraphStyle)
 	switch {
 	case prefix != "" && strings.Trim(prefix, "#") == "" && len(prefix) <= 6:
@@ -299,10 +401,10 @@ func (ed *editor) inlineShortcut(ps int, before []rune) {
 	n := len(before)
 	last := before[n-1]
 	mark := string(last)
-	if (last == '*' || last == '~' || last == '_') && n >= 2 && before[n-2] == last {
+	if (last == '*' || last == '~' || last == '_' || last == '=') && n >= 2 && before[n-2] == last {
 		mark += mark
 	}
-	if last == '~' && len(mark) == 1 {
+	if (last == '~' || last == '=') && len(mark) == 1 {
 		return
 	}
 	m := len([]rune(mark))
@@ -328,6 +430,7 @@ func (ed *editor) inlineShortcut(ps int, before []rune) {
 	if open < 0 {
 		return
 	}
+	highlight := ed.doc.defaultHighlightColor()
 	set := func(a *Attributes) {
 		switch mark {
 		case "**", "__":
@@ -338,6 +441,8 @@ func (ed *editor) inlineShortcut(ps int, before []rune) {
 			a.Code = true
 		case "~~":
 			a.Strikethrough = true
+		case "==":
+			a.Background = highlight
 		}
 	}
 	start, end := ps+open, ps+closeAt
@@ -486,6 +591,9 @@ func (ed *editor) editCommand(name string) bool {
 // format the editor reads, or its plain text in the typing attributes when
 // matching the style.
 func (ed *editor) paste(matchStyle bool) {
+	if ed.opts.OnPaste != nil && ed.opts.OnPaste() {
+		return
+	}
 	cb := ed.c.Clipboard()
 	var t Text
 	ok := false
@@ -515,13 +623,27 @@ func (ed *editor) paste(matchStyle bool) {
 				ok = t.Len() > 0
 			}
 		}
+		if !ok {
+			if b, err := d.Read(transfer.Text); err == nil && len(b) > 0 {
+				if t, ok = ed.parseText(string(b)); !ok {
+					ed.pasteText(string(b))
+					return
+				}
+			}
+		}
 	}
 	if !ok {
-		if s := cb.Text(); s != "" {
-			a, z := ed.selection()
-			ed.replace(a, z, normalizeNewlines(s), false)
+		s := cb.Text()
+		if s == "" {
+			return
 		}
-		return
+		if !matchStyle {
+			t, ok = ed.parseText(s)
+		}
+		if !ok {
+			ed.pasteText(s)
+			return
+		}
 	}
 	d := ed.doc
 	a, z := ed.selection()
@@ -557,6 +679,28 @@ func (ed *editor) paste(matchStyle bool) {
 	ed.reveal = true
 	ed.sync()
 	ed.changed()
+}
+
+// pasteText replaces the selection with plain text, in the typing
+// attributes.
+func (ed *editor) pasteText(s string) {
+	a, z := ed.selection()
+	ed.replace(a, z, normalizeNewlines(s), false)
+}
+
+// parseText asks the app what pasted plain text stands for. Within code it is
+// only text.
+func (ed *editor) parseText(s string) (Text, bool) {
+	if ed.opts.ParseText == nil || ed.opts.ReadOnly {
+		return Text{}, false
+	}
+	a, _ := ed.selection()
+	p := ed.text.paraAt(a)
+	if seqAt(ed.text.seq(), p).style.CodeBlock || ed.text.AttributesAt(a).Code {
+		return Text{}, false
+	}
+	t, ok := ed.opts.ParseText(normalizeNewlines(s))
+	return t, ok && t.Len() > 0
 }
 
 // tableTab moves the caret to the end of the next cell (the one before

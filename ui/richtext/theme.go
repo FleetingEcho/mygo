@@ -1,6 +1,8 @@
 package richtext
 
 import (
+	"math"
+
 	"github.com/egoist/mygo/style"
 )
 
@@ -27,6 +29,11 @@ type Theme struct {
 	CodeFont string
 	CodeSize float32
 	Code     style.Color
+	// InlineCode colors code within text, in place of Code. Zero is Code.
+	InlineCode style.Color
+	// CodePadding is the room in DIPs beside code within text, which also
+	// shows apart the two places of the caret at its edges. Zero is none.
+	CodePadding float32
 	// CodeBackground is behind code within text, which it hugs with
 	// rounded corners.
 	CodeBackground style.Color
@@ -36,6 +43,12 @@ type Theme struct {
 	CodeBlockBackground style.Color
 	CodeBlockRadius     float32
 	CodeBlockPadding    [2]float32
+	// CalloutBackground fills alert quotations, with corners of
+	// CalloutRadius ems (0.35) and CalloutPadding ems inside (0.7 across,
+	// 0.5 down). CalloutText colors their text, Text by default.
+	CalloutBackground, CalloutText style.Color
+	CalloutRadius                  float32
+	CalloutPadding                 [2]float32
 
 	// TableHeaderWeight is the weight of a table's header: 700.
 	TableHeaderWeight int
@@ -72,6 +85,9 @@ type Theme struct {
 	// (3), and QuoteText their text, the Muted color by default.
 	QuoteBar, QuoteText style.Color
 	QuoteBarWidth       float32
+	// RuleColor draws horizontal rules, RuleWidth DIPs thick (1).
+	RuleColor style.Color
+	RuleWidth float32
 
 	// Padding is the room around the text of an Editor, in DIPs across
 	// and down: 12 and 10. An EditorBase has none, its room the app's.
@@ -119,6 +135,10 @@ func defaultTheme() Theme {
 		CodeBlockBackground: p.Text.Alpha(0.07),
 		CodeBlockRadius:     0.3,
 		CodeBlockPadding:    [2]float32{0.7, 0.5},
+		CalloutBackground:   p.Accent.Alpha(0.09),
+		CalloutText:         p.Text,
+		CalloutRadius:       0.35,
+		CalloutPadding:      [2]float32{0.7, 0.5},
 		TableHeaderWeight:   700,
 		TableBorder:         p.Border,
 		TableCellPadding:    [2]float32{0.6, 0.4},
@@ -130,6 +150,8 @@ func defaultTheme() Theme {
 		QuoteBar:            p.Border,
 		QuoteText:           p.TextMuted,
 		QuoteBarWidth:       3,
+		RuleColor:           p.Border,
+		RuleWidth:           1,
 		Padding:             [2]float32{12, 10},
 	}
 	th.TableHeaderBackground = th.CodeBlockBackground
@@ -172,6 +194,11 @@ func resolve(th *Theme, def *Theme) Theme {
 	f(&out.CodeBlockRadius, def.CodeBlockRadius)
 	f(&out.CodeBlockPadding[0], def.CodeBlockPadding[0])
 	f(&out.CodeBlockPadding[1], def.CodeBlockPadding[1])
+	c(&out.CalloutBackground, def.CalloutBackground)
+	c(&out.CalloutText, out.Text)
+	f(&out.CalloutRadius, def.CalloutRadius)
+	f(&out.CalloutPadding[0], def.CalloutPadding[0])
+	f(&out.CalloutPadding[1], def.CalloutPadding[1])
 	if out.TableHeaderWeight == 0 {
 		out.TableHeaderWeight = def.TableHeaderWeight
 	}
@@ -197,7 +224,47 @@ func resolve(th *Theme, def *Theme) Theme {
 	c(&out.QuoteBar, def.QuoteBar)
 	c(&out.QuoteText, out.Muted)
 	f(&out.QuoteBarWidth, def.QuoteBarWidth)
+	c(&out.RuleColor, def.RuleColor)
+	f(&out.RuleWidth, def.RuleWidth)
 	f(&out.Padding[0], def.Padding[0])
 	f(&out.Padding[1], def.Padding[1])
 	return out
+}
+
+// legible returns the color text of color fg takes on the opaque background
+// back: the default color black or white where it is not legible on it, as
+// text on a highlight. A color the document or a span hook gives (chosen) is
+// the user's choice, as red text on a green highlight: it is kept unless it
+// is all but invisible there (visibleContrast).
+func legible(fg, back style.Color, chosen bool) style.Color {
+	shown := contrast(fg.Over(back), back)
+	if chosen && shown >= visibleContrast || shown >= 4.5 {
+		return fg
+	}
+	if black := style.RGB(0, 0, 0); contrast(black, back) >= 4.5 {
+		return black
+	}
+	return style.RGB(255, 255, 255)
+}
+
+// visibleContrast is the contrast below which a chosen color of text is
+// changed for one legible on its background: its letters could not be told
+// from it.
+const visibleContrast = 1.5
+
+// contrast is WCAG's contrast ratio of two opaque colors.
+func contrast(a, b style.Color) float64 {
+	l1, l2 := luminance(a), luminance(b)
+	return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+}
+
+func luminance(c style.Color) float64 {
+	ch := func(v uint8) float64 {
+		s := float64(v) / 255
+		if s <= 0.04045 {
+			return s / 12.92
+		}
+		return math.Pow((s+0.055)/1.055, 2.4)
+	}
+	return 0.2126*ch(c.R) + 0.7152*ch(c.G) + 0.0722*ch(c.B)
 }

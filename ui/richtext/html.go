@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"image"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -52,25 +53,39 @@ func writeBlocks(b *strings.Builder, paras []Paragraph) {
 			closeLists(min(st.Indent, len(open)))
 		}
 		align := ""
-		switch st.Align {
-		case AlignCenter:
-			align = ` style="text-align:center"`
-		case AlignEnd:
-			align = ` style="text-align:right"`
+		if st.Justify {
+			align = ` style="text-align:justify"`
+			switch st.Align {
+			case AlignCenter:
+				align = ` style="text-align:justify;text-align-last:center"`
+			case AlignEnd:
+				align = ` style="text-align:justify;text-align-last:right"`
+			}
+		} else {
+			switch st.Align {
+			case AlignCenter:
+				align = ` style="text-align:center"`
+			case AlignEnd:
+				align = ` style="text-align:right"`
+			}
 		}
 		switch {
 		case st.Quote:
 			j := i
 			var quoted []Paragraph
 			under := len(open)
-			for ; j < len(paras) && paras[j].Style.Quote && paras[j].Style.Indent >= under; j++ {
+			for ; j < len(paras) && paras[j].Style.Quote && paras[j].Style.Callout == st.Callout && paras[j].Style.Indent >= under; j++ {
 				q := paras[j]
 				q.Style.Indent -= under
 				q.Style.QuoteDepth = q.Style.quoteDepth() - 1
 				q.Style.Quote = q.Style.QuoteDepth > 0
 				quoted = append(quoted, q)
 			}
-			b.WriteString("<blockquote>")
+			if st.Callout != "" {
+				b.WriteString(`<blockquote data-callout="` + html.EscapeString(st.Callout) + `">`)
+			} else {
+				b.WriteString("<blockquote>")
+			}
 			writeBlocks(b, quoted)
 			b.WriteString("</blockquote>")
 			i = j - 1
@@ -110,16 +125,22 @@ func writeBlocks(b *strings.Builder, paras []Paragraph) {
 				b.WriteString("<br>")
 			}
 			writeRuns(b, p.Runs)
+		case st.Rule:
+			b.WriteString("<hr>")
 		case st.CodeBlock:
-			b.WriteString("<pre><code>")
+			b.WriteString("<pre><code")
+			if st.CodeLanguage != "" {
+				b.WriteString(` class="language-` + html.EscapeString(st.CodeLanguage) + `"`)
+			}
+			b.WriteString(">")
 			empty := false
-			for ; i < len(paras) && paras[i].Style.CodeBlock; i++ {
+			for ; i < len(paras) && paras[i].Style.CodeBlock && paras[i].Style.CodeLanguage == st.CodeLanguage; i++ {
 				empty = true
 				for _, r := range paras[i].Runs {
 					b.WriteString(html.EscapeString(r.Text))
 					empty = empty && r.Text == ""
 				}
-				if i+1 < len(paras) && paras[i+1].Style.CodeBlock {
+				if i+1 < len(paras) && paras[i+1].Style.CodeBlock && paras[i+1].Style.CodeLanguage == st.CodeLanguage {
 					b.WriteByte('\n')
 				}
 			}
@@ -157,6 +178,42 @@ func imageSide(s string) float32 {
 		return 0
 	}
 	return side(float32(v))
+}
+
+// imageSizes reads the size an img gives: its width and height, those of its
+// style, which win as in a browser, or the style's zoom.
+func imageSizes(at *Attachment, n *xhtml.Node) {
+	at.Width, at.Height = imageSide(attr(n, "width")), imageSide(attr(n, "height"))
+	for _, declaration := range strings.Split(attr(n, "style"), ";") {
+		name, value, ok := strings.Cut(declaration, ":")
+		if !ok {
+			continue
+		}
+		value = strings.ToLower(strings.TrimSpace(value))
+		switch strings.ToLower(strings.TrimSpace(name)) {
+		case "width":
+			if v := imageSide(value); v > 0 {
+				at.Width = v
+			}
+		case "height":
+			if v := imageSide(value); v > 0 {
+				at.Height = v
+			}
+		case "zoom":
+			number, percent := strings.CutSuffix(value, "%")
+			v, err := strconv.ParseFloat(strings.TrimSpace(number), 32)
+			if percent {
+				v /= 100
+			}
+			if err == nil && v > 0 && v <= 100 && v != 1 {
+				at.Zoom = float32(v)
+			}
+		}
+	}
+	if at.Zoom > 0 {
+		at.Width, at.Height = 0, 0
+	}
+	at.Sized = at.Width > 0 || at.Height > 0
 }
 
 // side returns v as an attachment's width or height: 0, for its picture's,
@@ -226,10 +283,42 @@ func writeRuns(b *strings.Builder, runs []Run) {
 
 func writeRun(b *strings.Builder, r Run) {
 	a := r.Attributes
+	if a.Attachment == nil && strings.ContainsRune(r.Text, CellLineBreak) {
+		br := "<br>"
+		if a.SoftBreak {
+			br = "\n"
+		}
+		for k, part := range strings.Split(r.Text, string(CellLineBreak)) {
+			if k > 0 {
+				b.WriteString(br)
+			}
+			if part != "" {
+				piece := r
+				piece.Text = part
+				writeRun(b, piece)
+			}
+		}
+		return
+	}
+	if at := a.Attachment; at != nil && at.Kind != ImageObject {
+		switch at.Kind {
+		case FootnoteReference:
+			fmt.Fprintf(b, `<sup>[%s]</sup>`, html.EscapeString(at.Source))
+		case FootnoteDefinition:
+			fmt.Fprintf(b, `[%s] `, html.EscapeString(at.Source))
+		default:
+			b.WriteString(html.EscapeString(at.Name))
+		}
+		return
+	}
 	if at := a.Attachment; at != nil {
 		src := at.URL
 		w, h := at.size()
-		fmt.Fprintf(b, `<img src="%s" alt="%s" width="%d" height="%d">`, html.EscapeString(src), html.EscapeString(at.Name), int(w+0.5), int(h+0.5))
+		title := ""
+		if at.Title != "" {
+			title = ` title="` + html.EscapeString(at.Title) + `"`
+		}
+		fmt.Fprintf(b, `<img src="%s" alt="%s"%s width="%d" height="%d">`, html.EscapeString(src), html.EscapeString(at.Name), title, int(w+0.5), int(h+0.5))
 		return
 	}
 	var style []string
@@ -263,6 +352,15 @@ func writeRun(b *strings.Builder, r Run) {
 	}
 	if a.Code {
 		tags = append(tags, "code")
+	}
+	switch a.Script {
+	case ScriptSuper:
+		tags = append(tags, "sup")
+	case ScriptSub:
+		tags = append(tags, "sub")
+	}
+	if a.Background.A > 0 {
+		tags = append(tags, "mark")
 	}
 	if len(style) > 0 {
 		b.WriteString(`<span style="` + html.EscapeString(strings.Join(style, ";")) + `">`)
@@ -399,12 +497,95 @@ func ParseHTML(s string) Text {
 	paras := b.paras
 	for len(paras) > 1 {
 		last := paras[len(paras)-1]
-		if len(last.Runs) > 0 || last.Style.CodeBlock || last.Style.List != NoList {
+		if len(last.Runs) > 0 || last.Style.CodeBlock || last.Style.Rule || last.Style.List != NoList {
 			break
 		}
 		paras = paras[:len(paras)-1]
 	}
 	return TextOf(paras...)
+}
+
+// table adds an HTML table as a table of the text: a row a paragraph, its
+// cells apart by tabs, what a cell holds in lines of its own joined by line
+// breaks. The first row is the table's header, as a table of the text has
+// one. It reports false for a table with no cells, which is read as text.
+func (b *htmlBuilder) table(n *xhtml.Node, a Attributes) bool {
+	var rows [][]*xhtml.Node
+	var th []bool
+	var walk func(*xhtml.Node)
+	walk = func(p *xhtml.Node) {
+		for c := p.FirstChild; c != nil; c = c.NextSibling {
+			if c.Type != xhtml.ElementNode {
+				continue
+			}
+			switch c.DataAtom {
+			case atom.Thead, atom.Tbody, atom.Tfoot:
+				walk(c)
+			case atom.Tr:
+				var cells []*xhtml.Node
+				header := true
+				for d := c.FirstChild; d != nil; d = d.NextSibling {
+					if d.Type == xhtml.ElementNode && (d.DataAtom == atom.Td || d.DataAtom == atom.Th) {
+						cells = append(cells, d)
+						header = header && d.DataAtom == atom.Th
+					}
+				}
+				if len(cells) > 0 {
+					rows, th = append(rows, cells), append(th, header)
+				}
+			}
+		}
+	}
+	walk(n)
+	if len(rows) == 0 {
+		return false
+	}
+	columns := 0
+	for _, cells := range rows {
+		columns = max(columns, len(cells))
+	}
+	b.flush()
+	saved := b.style
+	for i, cells := range rows {
+		st := saved
+		st.Heading, st.List, st.Checked, st.CodeBlock, st.Rule = 0, NoList, false, false, false
+		st.Row, st.Columns, st.HTMLTable = BodyRow, strings.Repeat("-", columns), HTMLCells
+		if i == 0 {
+			st.Row = HeaderRow
+			if th[0] {
+				st.HTMLTable = HTMLHeaderCells
+			}
+		}
+		b.style = st
+		b.begin()
+		for k := range columns {
+			if k > 0 {
+				b.cur.Runs = append(b.cur.Runs, Run{Text: string(CellSeparator)})
+			}
+			if k >= len(cells) {
+				continue
+			}
+			cell := htmlBuilder{space: true}
+			for c := cells[k].FirstChild; c != nil; c = c.NextSibling {
+				cell.node(c, a)
+			}
+			cell.flush()
+			first := true
+			for _, p := range cell.paras {
+				if len(p.Runs) == 0 {
+					continue
+				}
+				if !first {
+					b.cur.Runs = append(b.cur.Runs, Run{Text: string(CellLineBreak)})
+				}
+				first = false
+				b.cur.Runs = append(b.cur.Runs, p.Runs...)
+			}
+		}
+		b.flush()
+	}
+	b.style = saved
+	return true
 }
 
 // flush ends the paragraph being built.
@@ -515,26 +696,38 @@ func (b *htmlBuilder) node(n *xhtml.Node, a Attributes) {
 		b.flush()
 		b.br = true
 		return
-	case atom.Img:
-		src, alt := attr(n, "src"), attr(n, "alt")
-		at := &Attachment{Name: alt, URL: src}
-		at.Width, at.Height = imageSide(attr(n, "width")), imageSide(attr(n, "height"))
-		if data, ok := strings.CutPrefix(src, "data:"); ok {
-			if _, enc, ok := strings.Cut(data, ";base64,"); ok {
-				if raw, err := base64.StdEncoding.DecodeString(enc); err == nil && smallImage(raw) {
-					if bm, err := ui.DecodeBitmap(raw); err == nil {
-						at.Image = bm
-						at.URL = ""
-					}
-				}
-			}
-		}
+	case atom.Hr:
+		b.flush()
 		b.begin()
-		x := a.extending()
-		x.Attachment = at
-		b.cur.Runs = append(b.cur.Runs, Run{Text: string(ObjectReplacement), Attributes: x})
-		b.space = false
+		b.cur.Style.Rule = true
+		b.flush()
 		return
+	case atom.Picture:
+		// The image inside shows; the element is kept to be written back,
+		// with the <source> of each color scheme that the text has no use for.
+		img := findImg(n)
+		if img == nil {
+			break
+		}
+		var raw strings.Builder
+		if xhtml.Render(&raw, n) == nil {
+			b.image(img, a, raw.String())
+			return
+		}
+		b.image(img, a, "")
+		return
+	case atom.Video, atom.Audio:
+		// A player the text cannot play: a box with its name, and the element
+		// kept to be written back, with its sources and controls.
+		b.player(n, a)
+		return
+	case atom.Img:
+		b.image(n, a, "")
+		return
+	case atom.Table:
+		if b.table(n, a) {
+			return
+		}
 	case atom.Input:
 		if strings.EqualFold(attr(n, "type"), "checkbox") {
 			b.begin()
@@ -546,12 +739,20 @@ func (b *htmlBuilder) node(n *xhtml.Node, a Attributes) {
 		return
 	case atom.B, atom.Strong:
 		a.Weight = 700
-	case atom.I, atom.Em, atom.Cite, atom.Dfn:
+	case atom.I, atom.Em, atom.Cite, atom.Dfn, atom.Var:
 		a.Italic = true
 	case atom.U, atom.Ins:
 		a.Underline = true
 	case atom.S, atom.Strike, atom.Del:
 		a.Strikethrough = true
+	case atom.Sup:
+		a.Script = ScriptSuper
+	case atom.Sub:
+		a.Script = ScriptSub
+	case atom.Mark:
+		if a.Background.A == 0 {
+			a.Background = highlightColor
+		}
 	case atom.Code, atom.Kbd, atom.Samp, atom.Tt:
 		if b.pre == 0 {
 			a.Code = true
@@ -599,10 +800,21 @@ func (b *htmlBuilder) node(n *xhtml.Node, a Attributes) {
 			b.style.QuoteDepth = b.style.quoteDepth() + 1
 		}
 		b.style.Quote = true
+		b.style.Callout = strings.ToUpper(strings.TrimSpace(attr(n, "data-callout")))
 		block = true
 	case atom.Pre:
 		b.flush()
-		b.style = ParagraphStyle{CodeBlock: true, Indent: saved.Indent, Quote: saved.Quote, QuoteDepth: saved.QuoteDepth}
+		language := ""
+		for child := n.FirstChild; child != nil; child = child.NextSibling {
+			if child.Type == xhtml.ElementNode && child.DataAtom == atom.Code {
+				for _, class := range strings.Fields(attr(child, "class")) {
+					if after, ok := strings.CutPrefix(class, "language-"); ok {
+						language = after
+					}
+				}
+			}
+		}
+		b.style = ParagraphStyle{CodeBlock: true, CodeLanguage: language, Indent: saved.Indent, Quote: saved.Quote, QuoteDepth: saved.QuoteDepth, Callout: saved.Callout}
 		b.pre++
 		defer func() { b.pre-- }()
 		block = true
@@ -618,6 +830,8 @@ func (b *htmlBuilder) node(n *xhtml.Node, a Attributes) {
 			b.style.Align = AlignCenter
 		case "right":
 			b.style.Align = AlignEnd
+		case "justify":
+			b.style.Align, b.style.Justify = AlignStart, true
 		}
 	}
 	paras := len(b.paras)
@@ -640,7 +854,8 @@ func (b *htmlBuilder) node(n *xhtml.Node, a Attributes) {
 
 // applyCSS applies the declarations of a style attribute to a run's
 // attributes and, for a block, its paragraph's style: weights, italics,
-// lines and alignment; fonts, sizes and colors are left out.
+// lines, highlight backgrounds and alignment; fonts, sizes and foreground
+// colors are left out.
 func applyCSS(style string, a Attributes, ps *ParagraphStyle, block bool) Attributes {
 	for _, decl := range strings.Split(style, ";") {
 		name, value, ok := strings.Cut(decl, ":")
@@ -674,14 +889,31 @@ func applyCSS(style string, a Attributes, ps *ParagraphStyle, block bool) Attrib
 			if value == "none" {
 				a.Underline, a.Strikethrough = false, false
 			}
+		case "background", "background-color":
+			if color, ok := parseCSSColor(value); ok {
+				a.Background = color
+			}
 		case "text-align":
+			if block {
+				switch value {
+				case "center":
+					ps.Align, ps.Justify = AlignCenter, false
+				case "right", "end":
+					ps.Align, ps.Justify = AlignEnd, false
+				case "left", "start":
+					ps.Align, ps.Justify = AlignStart, false
+				case "justify":
+					ps.Align, ps.Justify = AlignStart, true
+				}
+			}
+		case "text-align-last":
 			if block {
 				switch value {
 				case "center":
 					ps.Align = AlignCenter
 				case "right", "end":
 					ps.Align = AlignEnd
-				case "left", "start", "justify":
+				default:
 					ps.Align = AlignStart
 				}
 			}
@@ -714,4 +946,78 @@ func boldRuns(runs []Run) []Run {
 		}
 	}
 	return out
+}
+
+// findImg returns the first <img> within n.
+func findImg(n *xhtml.Node) *xhtml.Node {
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type != xhtml.ElementNode {
+			continue
+		}
+		if c.DataAtom == atom.Img {
+			return c
+		}
+		if f := findImg(c); f != nil {
+			return f
+		}
+	}
+	return nil
+}
+
+// image adds the <img> n as an image attachment in attributes a; html is the
+// element it is kept as when it is within a <picture>.
+func (b *htmlBuilder) image(n *xhtml.Node, a Attributes, html string) {
+	src, alt := attr(n, "src"), attr(n, "alt")
+	at := &Attachment{Name: alt, URL: src, Title: attr(n, "title"), HTML: html}
+	imageSizes(at, n)
+	if data, ok := strings.CutPrefix(src, "data:"); ok {
+		if _, enc, ok := strings.Cut(data, ";base64,"); ok {
+			if raw, err := base64.StdEncoding.DecodeString(enc); err == nil && smallImage(raw) {
+				if bm, err := ui.DecodeBitmap(raw); err == nil {
+					at.Image = bm
+					at.URL = ""
+				}
+			}
+		}
+	}
+	b.begin()
+	x := a.extending()
+	x.Link, x.Attachment = a.Link, at
+	b.cur.Runs = append(b.cur.Runs, Run{Text: string(ObjectReplacement), Attributes: x})
+	b.space = false
+}
+
+// player adds a <video> or <audio> as a box that names its file, which the
+// element is kept as, for what Markdown cannot play.
+func (b *htmlBuilder) player(n *xhtml.Node, a Attributes) {
+	src := attr(n, "src")
+	for c := n.FirstChild; src == "" && c != nil; c = c.NextSibling {
+		if c.Type == xhtml.ElementNode && c.DataAtom == atom.Source {
+			src = attr(c, "src")
+		}
+	}
+	kind, w, h := "Audio", float32(320), float32(40)
+	if n.DataAtom == atom.Video {
+		kind, w, h = "Video", 320, 180
+		if v := imageSide(attr(n, "width")); v > 0 {
+			w = v
+		}
+		if v := imageSide(attr(n, "height")); v > 0 {
+			h = v
+		}
+	}
+	name := kind
+	if file := path.Base(strings.SplitN(src, "?", 2)[0]); src != "" && file != "." && file != "/" {
+		name += ": " + file
+	}
+	var raw strings.Builder
+	if xhtml.Render(&raw, n) != nil {
+		raw.Reset()
+	}
+	at := &Attachment{Name: name, Width: w, Height: h, HTML: raw.String()}
+	b.begin()
+	x := a.extending()
+	x.Link, x.Attachment = a.Link, at
+	b.cur.Runs = append(b.cur.Runs, Run{Text: string(ObjectReplacement), Attributes: x})
+	b.space = false
 }

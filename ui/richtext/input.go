@@ -45,6 +45,11 @@ func (ed *editor) press(ev ui.PointerEvent) {
 	ed.pressAt = ev.Window
 	if ev.Clicks <= 1 && ev.Mods&ui.Shift == 0 {
 		ed.pressLink = ed.linkAt(ev.Window, i)
+		// A click on a linked picture that is the app's to select opens
+		// nothing.
+		if ed.pressLink != "" && ed.opts.PictureLinksNeedCommand && !ed.opts.ReadOnly && ev.Mods&ui.Cmd == 0 && (ed.onImage(i, ev.Window) || ed.onImage(i-1, ev.Window)) {
+			ed.pressLink = ""
+		}
 	}
 	ed.dragging = true
 	ed.dragAt = ev.Window
@@ -132,6 +137,9 @@ func (ed *editor) release(ev ui.PointerEvent) {
 		return
 	}
 	ed.stopDrag()
+	if ed.caret == ed.anchor && ev.Kind != ui.PointerCancel {
+		ed.clickEdge()
+	}
 	link := ed.pressLink
 	ed.pressLink = ""
 	if link == "" || ev.Kind == ui.PointerCancel || ed.caret != ed.anchor {
@@ -498,6 +506,7 @@ func (ed *editor) keyDown(key ui.Key, mods ui.Modifiers) bool {
 	case ui.KeyLeft, ui.KeyRight:
 		left := key == ui.KeyLeft
 		ed.commitCompose()
+		from, crossed := ed.caret, false
 		switch {
 		case m == ui.Alt && !mac:
 			return false // back and forward
@@ -518,12 +527,21 @@ func (ed *editor) keyDown(key ui.Key, mods ui.Modifiers) bool {
 			ed.moveTo(a, text.Downstream, false)
 		case a != z && !shift:
 			ed.moveTo(z, text.Downstream, false)
+		case m == 0 && a == z && ed.crossEdge(left):
+			crossed = true
 		case left:
 			i, aff := ed.visual(-1)
 			ed.moveTo(i, aff, shift)
 		default:
 			i, aff := ed.visual(1)
 			ed.moveTo(i, aff, shift)
+		}
+		switch {
+		case crossed || m != 0 || a != z:
+		case ed.caret != from:
+			ed.reachEdge(left)
+		default:
+			ed.clickEdge() // moved between the places of one offset
 		}
 		return true
 	case ui.KeyUp, ui.KeyDown:
@@ -636,6 +654,10 @@ func (ed *editor) keyDown(key ui.Key, mods ui.Modifiers) bool {
 		switch {
 		case a != z:
 			ed.deleteRange(a, z, false)
+		case m == 0 && ed.caret == ps && p > 0 && st.Row == NoRow && seqAt(ed.text.seq(), p).n > 0 && seqAt(ed.text.seq(), p-1).style.Row != NoRow:
+			// A nonempty block cannot join a table row. Move into the last
+			// cell while keeping the table and the following block intact.
+			ed.moveTo(ps-1, text.Upstream, false)
 		case m == 0 && ed.caret == ps && special(st):
 			// At the start of a list's item, a heading, a quotation or a
 			// block of code, Backspace takes the style away before joining.
@@ -647,6 +669,8 @@ func (ed *editor) keyDown(key ui.Key, mods ui.Modifiers) bool {
 			ed.deleteRange(ed.prevWord(ed.caret), ed.caret, false)
 		case m != 0:
 			return false
+		case m == 0 && ed.betweenPair():
+			ed.deleteRange(ed.caret-1, ed.caret+1, true)
 		case ed.caret > ps && text.IsCombiningMark(ed.runeAt(ed.caret-1)):
 			ed.deleteRange(ed.caret-1, ed.caret, true)
 		case ed.caret > 0:
@@ -861,4 +885,16 @@ func (ed *editor) menu(m *ui.Menu) {
 	m.Item("Paste").Shortcut(ui.Cmd, ui.KeyV).Disabled(ro).OnClick(func() { ed.editCommand("paste") })
 	m.Separator()
 	m.Item("Select All").Shortcut(ui.Cmd, ui.KeyA).OnClick(func() { ed.editCommand("selectAll") })
+}
+
+// onImage reports whether p, in the window, is on the picture at rune i.
+func (ed *editor) onImage(i int, p ui.Point) bool {
+	if i < 0 || i >= ed.text.Len() {
+		return false
+	}
+	at := ed.text.AttributesAt(i).Attachment
+	if at == nil || at.Kind != ImageObject {
+		return false
+	}
+	return ed.attachmentRect(i).Contains(ui.Point{X: p.X - ed.el.Bounds().X, Y: p.Y - ed.el.Bounds().Y})
 }
