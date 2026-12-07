@@ -43,6 +43,89 @@ type finder struct {
 	lowerVer  uint64
 	scrollTo  bool
 	builtW    float32 // the editor's width the bar was built for
+	// A split diff has one find for both sides: the new side's finder (the
+	// one with the bar) has the old side's as peer, in peerEd, and the old
+	// side's has the new side's as master. They search the same query, the
+	// bar counts the matches of both, and stepping goes through the old
+	// side's matches first, then the new side's; onPeer says the current
+	// match is the old side's.
+	peer, master *finder
+	peerEd       *editor
+	onPeer       bool
+}
+
+// ownsCurrent says this finder's current match is the one the bar is at.
+func (f *finder) ownsCurrent() bool {
+	switch {
+	case f.master != nil:
+		return f.master.onPeer
+	case f.peer != nil:
+		return !f.onPeer
+	}
+	return true
+}
+
+// together returns how many matches the bar counts, and the index of the
+// current one among them (the old side's first), for a finder with a peer.
+func (f *finder) together() (total, current int) {
+	pn, n := len(f.peer.matches), len(f.matches)
+	switch {
+	case pn+n == 0:
+		return 0, -1
+	case f.onPeer && pn > 0:
+		return pn + n, min(f.peer.current, pn-1)
+	}
+	return pn + n, pn + min(f.current, max(n-1, 0))
+}
+
+// stepBoth is step through the matches of both sides of a split diff.
+func (f *finder) stepBoth(ed *editor, dir int) bool {
+	pf, pe := f.peer, f.peerEd
+	previousQuery := f.searched
+	f.search(ed)
+	pf.search(pe)
+	total, cur := f.together()
+	if total == 0 {
+		return false
+	}
+	pn := len(pf.matches)
+	i := cur + dir
+	if previousQuery != f.query && f.query != "" {
+		// A new query has no current match yet. Anchor to the caret, not
+		// the previous query's cached index, just as step does without peers.
+		p := ed.primary()
+		switch {
+		case dir > 0 && f.onPeer:
+			i = pf.nearest(pe.primary().end())
+			if i < pn && pf.matches[i].start == pe.primary().start() && pf.matches[i].end == pe.primary().end() {
+				i++
+			}
+		case dir > 0:
+			i = pn + f.nearest(p.end())
+			if j := i - pn; j >= 0 && j < len(f.matches) && f.matches[j].start == p.start() && f.matches[j].end == p.end() {
+				i++
+			}
+		case f.onPeer:
+			i = pf.nearest(pe.primary().start()) - 1
+		default:
+			i = pn + f.nearest(p.start()) - 1
+		}
+	}
+	i = (i%total + total) % total
+	if i < pn {
+		f.onPeer, pf.current = true, i
+		m := pf.matches[i]
+		pe.setSels([]sel{pe.newSel(m.start, m.end)}, revealCenter)
+		pe.askRevealNow(m.start)
+		pe.update()
+		return true
+	}
+	f.onPeer, f.current = false, i-pn
+	m := f.matches[i-pn]
+	ed.setSels([]sel{ed.newSel(m.start, m.end)}, revealCenter)
+	ed.askRevealNow(m.start)
+	pe.update()
+	return true
 }
 
 // FindQuery is what find searches for, and how: the find bar's query
@@ -112,6 +195,7 @@ func (f *finder) update(ed *editor) {
 	}
 	f.scrollTo = false
 	f.current = f.nearest(ed.primary().start())
+	f.onPeer = false
 	m := f.matches[f.current]
 	// In the middle of the view when out of it, either way, and out of a
 	// fold.
@@ -389,6 +473,9 @@ func (f *finder) nearest(off int) int {
 
 // step selects the next match (or previous) after the newest caret.
 func (f *finder) step(ed *editor, dir int) bool {
+	if f.peer != nil {
+		return f.stepBoth(ed, dir)
+	}
 	f.search(ed)
 	if len(f.matches) == 0 {
 		return false
@@ -480,6 +567,18 @@ func (f *finder) replacement(text string, i int) string {
 
 // status is what the bar says of the matches, in the language of tx.
 func (f *finder) status(tx l10n.Messages) string {
+	if f.peer != nil {
+		total, cur := f.together()
+		switch {
+		case f.err != nil || f.peer.err != nil:
+			return tx.Invalid()
+		case f.query == "":
+			return ""
+		case total == 0:
+			return tx.NoResults()
+		}
+		return tx.Matches(cur+1, total)
+	}
 	switch {
 	case f.err != nil:
 		return tx.Invalid()

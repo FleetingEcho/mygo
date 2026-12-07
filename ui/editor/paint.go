@@ -239,7 +239,7 @@ func (ed *editor) prepare(f *frame) {
 		i := sort.Search(len(m), func(i int) bool { return m[i].end >= a })
 		j := sort.Search(len(m), func(i int) bool { return m[i].start > z })
 		f.matches = m[i:j]
-		if ed.find.current < len(m) {
+		if ed.find.current < len(m) && ed.find.ownsCurrent() {
 			f.current = m[ed.find.current]
 		}
 	}
@@ -462,6 +462,10 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 			}
 			a, b := max(m.start-l.start, 0), min(m.end-l.start, len(l.text))
 			ed.fillRange(p, f, l, row, ox, y, l.toDisp(a, false), l.toDisp(b, false), c, 2)
+			if m == f.current {
+				// A ring in the text's own color, which reads on any background.
+				ed.outlineRange(p, f, l, row, ox, y, l.toDisp(a, false), l.toDisp(b, false), ct.Text.Alpha(0.9))
+			}
 		}
 		if f.occurrence != "" {
 			for at := 0; ; {
@@ -647,6 +651,22 @@ func (ed *editor) fillRange(p *ui.Painter, f *frame, l *lineLayout, row *rowLayo
 	f.rects = mergeRects(ed.view.rangeRects(l, row, a, b, f.rects[:0]))
 	for _, rc := range f.rects {
 		p.Fill(ui.Rect{X: ox + rc.X, Y: y, W: rc.W, H: l.rowHeight}, c, radius)
+	}
+}
+
+// outlineRange draws a 2 DIP frame round displayed bytes a to b of a row.
+func (ed *editor) outlineRange(p *ui.Painter, f *frame, l *lineLayout, row *rowLayout, ox, y float32, a, b int, c style.Color) {
+	if b <= a {
+		return
+	}
+	f.rects = mergeRects(ed.view.rangeRects(l, row, a, b, f.rects[:0]))
+	const w = float32(2)
+	for _, rc := range f.rects {
+		x, top, width, height := ox+rc.X, y, rc.W, l.rowHeight
+		p.Fill(ui.Rect{X: x, Y: top, W: width, H: w}, c, 0)
+		p.Fill(ui.Rect{X: x, Y: top + height - w, W: width, H: w}, c, 0)
+		p.Fill(ui.Rect{X: x, Y: top, W: w, H: height}, c, 0)
+		p.Fill(ui.Rect{X: x + width - w, Y: top, W: w, H: height}, c, 0)
 	}
 }
 

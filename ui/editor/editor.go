@@ -255,6 +255,8 @@ type editor struct {
 	// beforePlace and afterPlace are a diff's, around its side's Place.
 	beforePlace func(w, h float32)
 	afterPlace  func()
+	// beforeParts is a diff's, as its side's parts follow its state.
+	beforeParts func()
 	// barsIn holds the bars in place of the editor's element: a diff's
 	// box over its side, above what it shows over its lines.
 	barsIn    ui.Element
