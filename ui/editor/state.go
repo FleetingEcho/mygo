@@ -130,6 +130,16 @@ type State struct {
 	// OnHover asks the app what to show for the text under the pointer
 	// once it rests there: answer with ShowHover.
 	OnHover func(HoverRequest)
+	// OnSignatureHelp is asked as the text typed asks for the signature
+	// of a call, at its "(" and ",": give it with ShowSignatureHelp.
+	OnSignatureHelp func(SignatureHelpRequest)
+	// OnCodeActions is asked what can be done to the text at the caret
+	// (CodeActions): give what can with ShowCodeActions.
+	OnCodeActions func(CodeActionRequest)
+	// OnRename is asked what the caret is on to rename (Rename), and
+	// again with the new name the bar typed: apply the edits it makes
+	// with ApplyEdits.
+	OnRename func(RenameRequest)
 	// HoverDelay is how long the pointer rests on the text before the
 	// hover is asked for: a tooltip's, 600 ms, when zero or less.
 	HoverDelay time.Duration
@@ -183,7 +193,11 @@ type State struct {
 	// server knows. They stay where they are as the text is edited: set
 	// them again when the buffer's Version changes.
 	SemanticTokens []SemanticToken
-	minimapDrag    minimapDragState
+	// Symbols are the named parts of the text: the bar GoToSymbol opens
+	// finds one, and an app's own outline lists them. The app gives them,
+	// as the SemanticTokens.
+	Symbols     []Symbol
+	minimapDrag minimapDragState
 	// OnInput sees each input event before the editor, as keys for a
 	// mode of the app's such as Vim's: returning true takes it, and the
 	// editor leaves it. Text typed at the carets comes as InputText;
@@ -210,6 +224,16 @@ type State struct {
 	RenderGoToLine    func(bar ui.Element, g *GoToLineBar)
 	RenderCompletions func(panel ui.Element, m *CompletionMenu)
 	RenderHover       func(panel ui.Element, h *HoverCard)
+	// RenderPalette, RenderSymbols, RenderSignature, RenderActions and
+	// RenderRename build the command palette, the go to symbol bar, the
+	// signature card, the menu of code actions and the rename bar, as
+	// those above, in place of DefaultPalette, DefaultSymbols,
+	// DefaultSignature, DefaultCodeActions and DefaultRename.
+	RenderPalette   func(bar ui.Element, p *PaletteBar)
+	RenderSymbols   func(bar ui.Element, s *SymbolBar)
+	RenderSignature func(card ui.Element, s *SignatureCard)
+	RenderActions   func(panel ui.Element, m *ActionMenu)
+	RenderRename    func(bar ui.Element, b *RenameBar)
 
 	ed editor
 }
@@ -315,13 +339,15 @@ func (st *State) options() options {
 		keepScrollbars: st.KeepScrollbars, hideScrollbars: st.NoScrollbars, scrollbar: st.Scrollbar,
 		autoClose: !st.NoAutoClose, folding: !st.NoFolding, activeLine: !st.NoActiveLine, cursorShape: st.CursorShape, fitContent: st.FitContent,
 		placeholder: st.Placeholder, label: st.Label, theme: st.Theme, bindings: st.Bindings, multiCursorModifier: st.MultiCursorModifier, snippets: st.Snippets, gutterMarks: st.GutterMarks,
-		backgrounds: st.LineBackgrounds, textBgs: st.TextBackgrounds, semantic: st.SemanticTokens, diffBase: st.DiffBase, onCompletion: st.OnCompletion, onHover: st.OnHover, onDefinition: st.OnDefinition,
+		backgrounds: st.LineBackgrounds, textBgs: st.TextBackgrounds, semantic: st.SemanticTokens, diffBase: st.DiffBase, onCompletion: st.OnCompletion, onHover: st.OnHover, onSignatureHelp: st.OnSignatureHelp, onCodeActions: st.OnCodeActions, onRename: st.OnRename, symbols: st.Symbols, onDefinition: st.OnDefinition,
 		hoverDelay: st.HoverDelay, noPointerHover: st.NoPointerHover,
 		lineAnnotationWidth: st.LineAnnotationWidth, onLineAnnotationResize: st.OnLineAnnotationResize,
 		noDefinitionClick: st.NoDefinitionClick, noDefinitionLink: st.NoDefinitionLink,
 		onGutterClick: st.OnGutterClick, contextMenu: st.ContextMenu, onInput: st.OnInput, noInputMethod: st.NoInputMethod, minDigits: gutterDigits(st.GutterDigits),
 		renderFindBar: st.RenderFindBar, renderGoToLine: st.RenderGoToLine,
 		renderCompletions: st.RenderCompletions, renderHover: st.RenderHover,
+		renderPalette: st.RenderPalette, renderSymbols: st.RenderSymbols, renderSignature: st.RenderSignature,
+		renderActions: st.RenderActions, renderRename: st.RenderRename,
 	}
 }
 

@@ -67,6 +67,15 @@ type options struct {
 	renderGoToLine    func(ui.Element, *GoToLineBar)
 	renderCompletions func(ui.Element, *CompletionMenu)
 	renderHover       func(ui.Element, *HoverCard)
+	renderPalette     func(ui.Element, *PaletteBar)
+	renderSymbols     func(ui.Element, *SymbolBar)
+	renderSignature   func(ui.Element, *SignatureCard)
+	renderActions     func(ui.Element, *ActionMenu)
+	renderRename      func(ui.Element, *RenameBar)
+	symbols           []Symbol
+	onSignatureHelp   func(SignatureHelpRequest)
+	onCodeActions     func(CodeActionRequest)
+	onRename          func(RenameRequest)
 	// decor shows a diff in the editor.
 	decor decor
 	// noScrollbar draws no vertical scroll bar, as the old side of a split
@@ -370,6 +379,11 @@ type editor struct {
 	find     finder
 	goTo     goToLine
 	complete completions
+	palette  palette
+	symbols  symbols
+	sig      signature
+	actions  codeActions
+	rename   renameBar
 	snippet  *snippetSession
 	hover    hover
 	popup    popup

@@ -390,8 +390,12 @@ func (ed *editor) inLineComment(off int) (int, bool) {
 	return marker, end == 0
 }
 
-// afterTyping asks for completions as a word is typed.
+// afterTyping asks for completions as a word is typed, and for the
+// signature of a call as its arguments begin.
 func (ed *editor) afterTyping(t string) {
+	if r, _ := utf8.DecodeRuneInString(t); r == '(' || r == ',' {
+		ed.requestSignature()
+	}
 	if ed.o.onCompletion == nil {
 		return
 	}
