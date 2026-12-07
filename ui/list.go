@@ -104,6 +104,9 @@ type ListElement[T any, K comparable] struct {
 	// (DragLabel).
 	out      func(rows []int) any
 	outLabel func(rows []int) string
+	// highlight shows a row of a list with RowHighlighted, nil otherwise:
+	// apps without it link none of it.
+	highlight func(r *vrow[T, K])
 	// ownLook says the rows show they are chosen by what holds the list,
 	// as a table choosing cells, not by their styles.
 	ownLook bool
@@ -414,7 +417,11 @@ func (l *ListElement[T, K]) mountRow(r *vrow[T, K]) {
 			}
 		}
 	}
-	if (l.ch.sel != nil || l.ch.set != nil) && !l.ownLook {
+	switch {
+	case l.ownLook:
+	case l.highlight != nil:
+		l.highlight(r)
+	case l.ch.sel != nil || l.ch.set != nil:
 		bindChosen(e, id, r.key, l.ch.chosen, l.focus, &l.styles)
 	}
 	switch {
@@ -541,6 +548,53 @@ func (l *ListElement[T, K]) MadeWhileShown(fn func(item T) bool) *ListElement[T,
 // gray otherwise. Set it before the list shows.
 func (l *ListElement[T, K]) RowStyle(s style.Attr) *ListElement[T, K] {
 	l.setRowStyle(style.Of(l.rowStyle, s))
+	return l
+}
+
+// RowHighlighted shows as chosen the rows of the items fn reports true
+// for, in place of the rows chosen, which Select and the keys go on
+// choosing: their style, their Checked style and ListRow.Selected follow
+// fn, while assistive technology still reads the choice. It shows the
+// commits of a range from the one chosen, or no row of a list whose
+// choice only marks where Enter goes. fn is read as a signal is: the rows
+// follow what it reads. Set it before the list shows.
+func (l *ListElement[T, K]) RowHighlighted(fn func(item T) bool) *ListElement[T, K] {
+	l.v.highlighted = fn
+	l.highlight = func(r *vrow[T, K]) {
+		e := l.c.e
+		id := r.node
+		reactive.Bind(func() uint8 {
+			var s uint8
+			if fn(r.item) {
+				s = 1
+				if l.focus.Get() || keepsAccent(e, id) {
+					s = 2
+				}
+			}
+			if (l.ch.sel != nil || l.ch.set != nil) && l.ch.chosen(r.key) {
+				s |= 4
+			}
+			return s
+		}, func(s uint8) {
+			n := e.n(id)
+			if n.flags&flagRemoved != 0 {
+				return
+			}
+			e.setStyle(id, l.styles[s&3])
+			e.setState(id, stateChecked, s&3 > 0)
+			if l.ch.sel == nil && l.ch.set == nil {
+				return
+			}
+			x := e.x(id)
+			x.states |= accessSelectable
+			if s&4 != 0 {
+				x.states |= accessSelected
+			} else {
+				x.states &^= accessSelected
+			}
+			e.mark(id, dirtyAccess)
+		})
+	}
 	return l
 }
 

@@ -86,6 +86,9 @@ func (r *vrow[T, K]) index() int {
 }
 
 func (r *vrow[T, K]) selected() bool {
+	if r.v.highlighted != nil {
+		return r.v.highlighted(r.item)
+	}
 	if r.v.selected == nil {
 		return false
 	}
@@ -124,6 +127,9 @@ type virtual[T any, K comparable] struct {
 	// sized, when set, is told of the width of the view before the rows
 	// are placed, as GridView fits its columns to it.
 	sized func(w float32)
+	// highlighted overrides what the rows show as chosen
+	// (RowHighlighted), nil for the choice.
+	highlighted func(item T) bool
 	// selected reports whether the row of a key is chosen, following it.
 	selected func(K) bool
 	// move, when set, glides rows to their places as the items change
@@ -2023,6 +2029,21 @@ func (v *virtual[T, K]) pageKeys(k KeyEvent) bool {
 // collection without the focus, and chosen in one with it.
 type chosenStyles [3]uint32
 
+// keepsAccent reports whether the theme at id keeps the accent in every
+// window (InactiveAccent set to Accent), which collections without the
+// focus follow: their chosen rows stay in the accent rather than going
+// gray.
+func keepsAccent(e *engine, id nodeID) bool {
+	readChanges(&e.themeSig)
+	t := e.lit
+	if e.themed {
+		if s := e.scopedTheme(id); s != nil {
+			t = s
+		}
+	}
+	return t != nil && t.InactiveAccent.IsSet() && t.Resolve(t.InactiveAccent) == t.Resolve(t.Accent)
+}
+
 // bindChosen shows on node id whether the item of key k is chosen, in
 // the accent while the collection has the focus and in gray otherwise:
 // one binding, which reads the focus only while the item is chosen.
@@ -2031,7 +2052,7 @@ func bindChosen[K comparable](e *engine, id nodeID, k K, chosen func(K) bool, fo
 		if !chosen(k) {
 			return 0
 		}
-		if focus.Get() {
+		if focus.Get() || keepsAccent(e, id) {
 			return 2
 		}
 		return 1
