@@ -1208,7 +1208,15 @@ func (e *engine) key(k KeyEvent) bool {
 	e.keyTypes = false
 	e.chain(e.focused, func(a nodeID) bool {
 		if x := e.ext[a]; x != nil && x.onKey != nil {
+			label := x.label // as it was before the key
 			e.handle(func() { took = x.onKey(k) })
+			// A text input or an editor takes keys to type and edit, and
+			// tells of a submit itself.
+			if took && e.keyTaken != nil {
+				if _, edits := x.widget.(textEditor); !edits {
+					e.keyTaken(a, false, label, k)
+				}
+			}
 			// An element taking text itself (TextClient), as a terminal,
 			// takes the keys that type to wait for their text, which the
 			// input method brings after them: kept to type, as a text
@@ -1224,19 +1232,32 @@ func (e *engine) key(k KeyEvent) bool {
 	}
 	// The arrows a focus group moves the focus with (FocusGroup), and the
 	// keys of overlays (OverlayShortcut).
-	if e.groupKeys != nil && e.groupKeys(k) || e.overlayKeys != nil && e.overlayKeys(k) {
-		return true
+	if e.groupKeys != nil && e.groupKeys(k) {
+		return true // moving the focus is no command
+	}
+	if e.overlayKeys != nil && e.overlayKeys(k) {
+		return true // it tells the observer of shortcuts itself
 	}
 	// Escape closes the layer on top, the menu key or Shift+F10 opens the
 	// context menu of the focus.
-	if k.Key == KeyEscape && k.Mods == 0 && e.escapeLayer() {
-		return true
+	if k.Key == KeyEscape && k.Mods == 0 {
+		receiver := e.labelOf(e.focused)
+		if e.escapeLayer() {
+			if e.keyTaken != nil {
+				e.keyTaken(e.focused, false, receiver, k)
+			}
+			return true
+		}
 	}
 	if (k.Key == KeyContextMenu && k.Mods == 0 || k.Key == KeyF10 && k.Mods == Shift) && e.focused != 0 {
+		receiver := e.labelOf(e.focused)
 		if e.rowMenu != nil {
 			// In a list, the row chosen takes it, with the menu below the
 			// row, as a right-click on the row would.
 			if m, at := e.rowMenu(e, e.focused); m != 0 && e.contextMenu(m, at, true) {
+				if e.keyTaken != nil {
+					e.keyTaken(e.focused, false, receiver, k)
+				}
 				return true
 			}
 		}
@@ -1246,7 +1267,10 @@ func (e *engine) key(k KeyEvent) bool {
 		if e.rtlAt(e.focused) {
 			x += r.W
 		}
-		if e.contextMenu(e.focused, Point{x, r.Y + min(r.H, 32)}, true) {
+		if at := e.focused; e.contextMenu(at, Point{x, r.Y + min(r.H, 32)}, true) {
+			if e.keyTaken != nil {
+				e.keyTaken(at, false, receiver, k)
+			}
 			return true
 		}
 	}
@@ -1261,6 +1285,9 @@ func (e *engine) key(k KeyEvent) bool {
 		e.repeat = k.Repeat
 		e.handle(s.fn)
 		e.repeat = false
+		if e.keyTaken != nil {
+			e.keyTaken(s.at, true, "", k)
+		}
 		return true
 	}
 	// A text input pages with the keys it left to shortcuts, none taking
@@ -1338,6 +1365,14 @@ func typingKey(k KeyEvent) bool {
 		return true
 	}
 	return k.Key >= Key0 && k.Key <= Key9 || k.Key >= KeyA && k.Key <= KeyZ
+}
+
+// labelOf returns the Label of id, "" for none.
+func (e *engine) labelOf(id nodeID) string {
+	if x := e.ext[id]; x != nil {
+		return x.label
+	}
+	return ""
 }
 
 // moveFocus moves the focus to the next node that takes it, in tree

@@ -469,6 +469,12 @@ type engine struct {
 	// view reads it.
 	zoom    *zoomState
 	sizeSig *reactive.Signal[Size]
+	// keyTaken tells the observer of shortcuts a key an element, or the
+	// window's shortcuts made in it, took; nil without an observer
+	// (ObserveShortcuts). described are the shortcuts' descriptions.
+	keyTaken  func(at nodeID, window bool, receiver string, k KeyEvent)
+	described map[shortcutPlace][]*ShortcutDescriptor
+
 	// viewportTracks are the text areas tracking what they scroll
 	// (*viewportTracks), nil until one does.
 	viewportTracks any

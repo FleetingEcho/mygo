@@ -566,7 +566,11 @@ func (ed *textEdit) editKey(k KeyEvent) bool {
 		if ed.submit == nil {
 			return false
 		}
+		receiver := ed.e.labelOf(ed.id)
 		ed.submit()
+		if ed.e.keyTaken != nil {
+			ed.e.keyTaken(ed.id, false, receiver, k)
+		}
 	case k.Key == KeyEnter && mods == 0 && ed.multi:
 		ed.editSelection("\n", editOther)
 	default:
