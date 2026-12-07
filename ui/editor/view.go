@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/internal/rope"
 	"github.com/egoist/mygo/internal/text"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,11 +26,9 @@ type view struct {
 	version  uint64
 	hl       Highlighter // the buffer's, as of the last frame
 	hlGen    int         // counts the highlighters the view had
-	depths   bracketDepths
 	readOnly bool
-	semantic []SemanticToken
 
-	font       ui.Font
+	font       Font
 	style      text.Style
 	lineHeight float32
 	ascent     float32
@@ -86,7 +85,9 @@ type view struct {
 
 	lines  lineCache
 	shaped shapeCache
-	widths charWidths
+	// laidOut counts the lines laid out anew, for tests' budgets.
+	laidOut int
+	widths  charWidths
 	// measured are the widths of the widest lines laid out, which the
 	// content scrolls sideways through.
 	measured lineWidths
@@ -121,9 +122,6 @@ type inlay struct {
 	text     string
 	kind     int // 0 a hint, 1 a suggestion, inlayNoNewline a diff's mark, inlayTrailing text at a line's end
 	ellipsis string
-	// click runs when the inlay is clicked, taking the click from the
-	// text (Inlay.Click).
-	click func()
 }
 
 // inlayNoNewline is the kind of inlay a diff marks the last line of a
@@ -222,6 +220,8 @@ type shapeCache struct {
 	style     text.Style
 	sys       *text.System
 	prev, cur map[shapeKey]*text.Layout
+	// shaped counts the texts shaped, for tests' budgets.
+	shaped int
 }
 
 // shapeKey is a text and the spans of its faces (text.EncodeSpans).
@@ -248,6 +248,7 @@ func (c *shapeCache) getSpans(s, spans string, style text.Style) *text.Layout {
 		return l
 	}
 	l := shapeText(orShared(c.sys), text.Params{Text: s, Style: style, NoWrap: true, KeepSpaces: true, Spans: spans})
+	c.shaped++
 	c.cur[k] = l
 	return l
 }
@@ -430,7 +431,7 @@ func isASCII(s string) bool {
 
 // setStyle sets the font and the line height, and the scale of the
 // display, which line heights snap to.
-func (v *view) setStyle(f ui.Font, lineHeight, scale float32, tabSize int) {
+func (v *view) setStyle(f Font, lineHeight, scale float32, tabSize int) {
 	if f.Family == "" {
 		f.Family = "monospace"
 	}
@@ -521,7 +522,6 @@ func (v *view) setBuffer(b *Buffer) {
 	v.buf = b
 	v.text, v.version = b.snapshot()
 	v.hl = nil
-	v.depths = bracketDepths{}
 	v.lines.m = nil
 	v.measured.reset()
 	v.heights.setLines(v.text.LineCount())
@@ -544,7 +544,10 @@ func (v *view) sync(moved func(cs []change)) bool {
 	}
 	old := v.text
 	v.text, v.version = text, version
-	v.lines.m = nil
+	if !ok || len(v.inlays) > 0 || len(v.repls) > 0 || len(v.blocks) > 0 || len(v.lineStyles) > 0 {
+		// What moves with the text in the lines laid out: lay them out anew.
+		v.lines.m = nil
+	}
 	// The highlighter hears of the edits before a line of the text is
 	// laid out, as moving the caret into view does between frames.
 	v.followHighlighter()
@@ -552,7 +555,6 @@ func (v *view) sync(moved func(cs []change)) bool {
 		// Too far behind the buffer's log to follow its edits: the
 		// changes of the lines between the text it had and the text.
 		cs := changesBetween(old, text)
-		v.depths.invalidate(0)
 		v.heights.setLines(text.LineCount())
 		v.heights.wraps.reset(text.LineCount(), v.wrap)
 		v.wrapAt = 0
@@ -579,7 +581,6 @@ func (v *view) sync(moved func(cs []change)) bool {
 			v.heights.wraps.splice(c.newLine, c.oldEndLine-c.oldLine+1, c.newEndLine-c.newLine+1)
 			v.measured.splice(c.newLine, c.oldEndLine-c.oldLine+1, c.newEndLine-c.newLine+1)
 			v.wrapAt = min(v.wrapAt, c.newLine)
-			v.depths.invalidate(c.newLine + 1)
 		}
 		for i := range v.inlays {
 			v.inlays[i].at = mapOffset(v.inlays[i].at, cs, biasRight)
@@ -587,16 +588,78 @@ func (v *view) sync(moved func(cs []change)) bool {
 		v.moveRepls(cs)
 		v.moveBlocks(cs)
 		v.moveLineStyles(cs)
+		v.moveLines(cs)
 		if moved != nil {
 			moved(cs)
 		}
 	}
+	v.settleLines()
 	v.settleBlocks()
 	v.settleLineStyles()
 	v.measured.trim(text.LineCount())
 	v.heights.setLines(text.LineCount())
 	v.heights.dirty = true
 	return true
+}
+
+// moveLines follows the changes of a version with the lines laid out:
+// those the changes touch go, and those after them move, keeping their
+// layouts, which an edit of a line does not change. Their tokens may: the
+// lines from the first changed on ask the highlighter again
+// (lineLayout.exact).
+func (v *view) moveLines(cs []change) {
+	if len(v.lines.m) == 0 || len(cs) == 0 {
+		return
+	}
+	moved := make(map[int]*lineLayout, len(v.lines.m))
+	first := cs[0].newLine
+	for n, l := range v.lines.m {
+		to, keep := n, true
+		delta := 0
+		for _, c := range cs {
+			if n < c.oldLine {
+				break
+			}
+			if n <= c.oldEndLine {
+				if n == c.oldEndLine && c.keepsEndLine {
+					to = c.newEndLine
+				} else {
+					keep = false
+				}
+				delta = 0
+				break
+			}
+			delta = c.newEndLine - c.oldEndLine
+			to = n + delta
+		}
+		if !keep {
+			continue
+		}
+		l.n = to
+		if to >= first {
+			l.exact = false
+		}
+		moved[to] = l
+	}
+	v.lines.m = moved
+}
+
+// settleLines puts the lines laid out that edits moved where they now
+// start, and drops any whose text is no longer theirs.
+func (v *view) settleLines() {
+	n := v.text.LineCount()
+	for k, l := range v.lines.m {
+		if k >= n {
+			delete(v.lines.m, k)
+			continue
+		}
+		start, end := v.text.LineStart(k), v.text.LineEnd(k)
+		if end-start != len(l.text) {
+			delete(v.lines.m, k)
+			continue
+		}
+		l.start = start
+	}
 }
 
 // advanceSyntax has the buffer's highlighter work toward the tokens of
@@ -622,7 +685,6 @@ func (v *view) followHighlighter() Highlighter {
 		v.hl = hl
 		v.lines.m = nil
 		v.hlGen++
-		v.depths = bracketDepths{}
 		if v.styled {
 			// Its tokens may show in other faces, of other widths.
 			v.measured.reset()
@@ -665,6 +727,7 @@ func (v *view) line(n int) *lineLayout {
 		}
 		return l
 	}
+	v.laidOut++
 	l := &lineLayout{n: n, used: v.lines.frame, owner: v, rowHeight: v.lineHeight, ascent: v.ascent, descent: v.descent}
 	l.start = v.text.LineStart(n)
 	l.text = v.text.Slice(l.start, v.text.LineEnd(n))
@@ -1622,7 +1685,7 @@ func byteOfRune(s string, i int) int {
 // displayed text.
 type runColors struct {
 	ends   []int // displayed bytes each run ends at
-	colors []ui.Color
+	colors []style.Color
 }
 
 // colorsOf makes the colors of l's tokens, by displayed bytes, with
@@ -1633,16 +1696,6 @@ func (v *view) colorsOf(l *lineLayout, out *runColors) {
 	for _, t := range l.toks {
 		out.ends = append(out.ends, l.toDisp(t.End, false))
 		out.colors = append(out.colors, v.theme.TokenColor(t.Kind))
-	}
-	// Brackets of nested pairs take the color of their depth.
-	v.rainbowBrackets(l, out)
-	lineEnd := l.start + len(l.text)
-	for _, token := range v.semantic {
-		start, end := max(token.Start, l.start), min(token.End, lineEnd)
-		if start >= end {
-			continue
-		}
-		out.overlay(l.toDisp(start-l.start, false), l.toDisp(end-l.start, false), v.theme.TokenColor(token.Kind))
 	}
 	for i, sg := range l.segs {
 		switch sg.kind {
@@ -1661,13 +1714,13 @@ func (v *view) colorsOf(l *lineLayout, out *runColors) {
 }
 
 // overlay colors displayed bytes a to b c.
-func (cc *runColors) overlay(a, b int, c ui.Color) {
+func (cc *runColors) overlay(a, b int, c style.Color) {
 	if a >= b {
 		return
 	}
 	var ends []int
-	var colors []ui.Color
-	add := func(e int, c ui.Color) {
+	var colors []style.Color
+	add := func(e int, c style.Color) {
 		if n := len(ends); n > 0 && ends[n-1] >= e {
 			return
 		}
@@ -1691,14 +1744,14 @@ func (cc *runColors) overlay(a, b int, c ui.Color) {
 	}
 	if prev < b {
 		if prev < a {
-			add(a, ui.Color{})
+			add(a, style.Color{})
 		}
 		add(b, c)
 	}
 	cc.ends, cc.colors = ends, colors
 }
 
-func (cc *runColors) at(d int, def ui.Color) ui.Color {
+func (cc *runColors) at(d int, def style.Color) style.Color {
 	i := sort.SearchInts(cc.ends, d+1)
 	if i < len(cc.colors) && cc.colors[i].A > 0 {
 		return cc.colors[i]
@@ -1708,8 +1761,7 @@ func (cc *runColors) at(d int, def ui.Color) ui.Color {
 
 // paintRow paints the glyphs of row r of l, its start at x and its top at
 // y, colored by cc, or by override when given.
-func (v *view) paintRow(p *ui.Painter, l *lineLayout, r *rowLayout, x, y float32, cc *runColors, override func(d int, c ui.Color) ui.Color) {
-	clip := p.Visible()
+func (v *view) paintRow(p *ui.Painter, l *lineLayout, r *rowLayout, x, y, minX, maxX float32, cc *runColors, override func(d int, c style.Color) style.Color) {
 	// A styled line's rows have its style's metrics; rows made to paint
 	// alone, as the gutter's numbers, the view's.
 	rowHeight, ascent, descent := l.rowHeight, l.ascent, l.descent
@@ -1721,7 +1773,7 @@ func (v *view) paintRow(p *ui.Painter, l *lineLayout, r *rowLayout, x, y float32
 	for pi := range r.pieces {
 		pc := &r.pieces[pi]
 		px := x + r.indent + pc.x
-		if px+pc.width < clip.X-64 || px > clip.X+clip.W+64 {
+		if px+pc.width < minX-64 || px > maxX+64 {
 			continue
 		}
 		lay := v.piece(l, pc)
@@ -1729,7 +1781,10 @@ func (v *view) paintRow(p *ui.Painter, l *lineLayout, r *rowLayout, x, y float32
 		if !pc.ascii {
 			bytesOf = runeBytes(l.disp[pc.from:pc.to])
 		}
-		p.TextLine(lay, px, baseline, func(cluster int) ui.Color {
+		if len(lay.Lines) == 0 {
+			continue
+		}
+		p.TextColored(lay, px, baseline-lay.Lines[0].Baseline, def, func(cluster int) (style.Color, bool) {
 			d := pc.from + cluster
 			if bytesOf != nil && cluster < len(bytesOf) {
 				d = pc.from + bytesOf[cluster]
@@ -1738,7 +1793,7 @@ func (v *view) paintRow(p *ui.Painter, l *lineLayout, r *rowLayout, x, y float32
 			if override != nil {
 				c = override(d, c)
 			}
-			return c
+			return c, true
 		})
 	}
 }
@@ -1809,7 +1864,7 @@ func mergeRects(rs []ui.Rect) []ui.Rect {
 }
 
 // styleOf returns the text system's style of a font.
-func styleOf(f ui.Font) text.Style {
+func styleOf(f Font) text.Style {
 	return text.Style{Family: f.Family, Size: f.Size, Weight: f.Weight, Italic: f.Italic, Features: f.Features}
 }
 

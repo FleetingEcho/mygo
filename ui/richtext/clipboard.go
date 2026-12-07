@@ -9,7 +9,6 @@ import (
 	"sync/atomic"
 
 	"github.com/egoist/mygo/transfer"
-	"github.com/egoist/mygo/ui"
 )
 
 // Format is the clipboard's format of attributed text copied from an
@@ -49,25 +48,18 @@ type clipAttributes struct {
 	Italic        bool    `json:"italic,omitempty"`
 	Underline     bool    `json:"underline,omitempty"`
 	Strikethrough bool    `json:"strikethrough,omitempty"`
-	Script        Script  `json:"script,omitempty"`
 	Color         string  `json:"color,omitempty"`
 	Background    string  `json:"background,omitempty"`
 	Code          bool    `json:"code,omitempty"`
 	Link          string  `json:"link,omitempty"`
 	Tag           string  `json:"tag,omitempty"`
-	SoftBreak     bool    `json:"softBreak,omitempty"`
 }
 
 type clipAttachment struct {
-	Title  string     `json:"title,omitempty"`
-	Sized  bool       `json:"sized,omitempty"`
-	Zoom   float32    `json:"zoom,omitempty"`
-	Name   string     `json:"name,omitempty"`
-	URL    string     `json:"url,omitempty"`
-	Width  float32    `json:"width,omitempty"`
-	Height float32    `json:"height,omitempty"`
-	Kind   ObjectKind `json:"kind,omitempty"`
-	Source string     `json:"source,omitempty"`
+	Name   string  `json:"name,omitempty"`
+	URL    string  `json:"url,omitempty"`
+	Width  float32 `json:"width,omitempty"`
+	Height float32 `json:"height,omitempty"`
 }
 
 // copies keeps the last text copied in this process, by the name its
@@ -124,7 +116,7 @@ func clipOf(t Text) clipText {
 			a := r.Attributes
 			cr := clipRun{Text: r.Text, Attributes: clipAttributes{
 				Font: a.Font, Size: a.Size, Weight: a.Weight, Italic: a.Italic, Underline: a.Underline,
-				Strikethrough: a.Strikethrough, Script: a.Script, Code: a.Code, Link: a.Link, Tag: a.Tag, SoftBreak: a.SoftBreak,
+				Strikethrough: a.Strikethrough, Code: a.Code, Link: a.Link, Tag: a.Tag,
 			}}
 			if a.Color.A > 0 {
 				cr.Attributes.Color = cssColor(a.Color)
@@ -134,10 +126,7 @@ func clipOf(t Text) clipText {
 			}
 			if at := a.Attachment; at != nil {
 				w, h := at.size()
-				cr.Attachment = &clipAttachment{Name: at.Name, URL: at.URL, Title: at.Title, Sized: at.Sized, Zoom: at.Zoom, Width: w, Height: h, Kind: at.Kind, Source: at.Source}
-				if at.Kind != ImageObject {
-					cr.Attachment.Width, cr.Attachment.Height = 0, 0
-				}
+				cr.Attachment = &clipAttachment{Name: at.Name, URL: at.URL, Width: w, Height: h}
 			}
 			cp.Runs = append(cp.Runs, cr)
 		}
@@ -168,33 +157,18 @@ func (c clipText) text() Text {
 	var paras []Paragraph
 	for _, cp := range c.Paragraphs {
 		p := Paragraph{Style: cp.Style}
-		cells := 1
 		for _, cr := range cp.Runs {
-			if p.Style.Row != NoRow {
-				cells += strings.Count(cr.Text, "\t")
-			}
 			a := Attributes{
 				Font: cr.Attributes.Font, Size: cr.Attributes.Size, Weight: cr.Attributes.Weight, Italic: cr.Attributes.Italic,
-				Underline: cr.Attributes.Underline, Strikethrough: cr.Attributes.Strikethrough, Script: cr.Attributes.Script, Code: cr.Attributes.Code,
-				Link: safeLink(cr.Attributes.Link), Tag: cr.Attributes.Tag, SoftBreak: cr.Attributes.SoftBreak,
+				Underline: cr.Attributes.Underline, Strikethrough: cr.Attributes.Strikethrough, Code: cr.Attributes.Code,
+				Link: safeLink(cr.Attributes.Link), Tag: cr.Attributes.Tag,
 			}
 			a.Color, _ = parseCSSColor(cr.Attributes.Color)
 			a.Background, _ = parseCSSColor(cr.Attributes.Background)
 			if at := cr.Attachment; at != nil {
-				if at.Kind != ImageObject && at.Kind <= HTMLObject {
-					a.Attachment = NewObject(at.Kind, at.Source)
-				} else {
-					a.Attachment = &Attachment{Name: at.Name, URL: at.URL, Title: at.Title, Sized: at.Sized, Zoom: max(0, min(at.Zoom, 100)), Width: side(at.Width), Height: side(at.Height)}
-				}
+				a.Attachment = &Attachment{Name: at.Name, URL: at.URL, Width: side(at.Width), Height: side(at.Height)}
 			}
 			p.Runs = append(p.Runs, Run{Text: cr.Text, Attributes: a})
-		}
-		if p.Style.Row != NoRow {
-			// Older Markdown editors stored a visible column without a cell.
-			p.Style.Columns = strings.ReplaceAll(p.Style.Columns, "|", "-")
-			if missing := len(p.Style.Columns) - cells; missing > 0 {
-				p.Runs = append(p.Runs, Run{Text: strings.Repeat("\t", missing)})
-			}
 		}
 		paras = append(paras, p)
 	}
@@ -204,11 +178,9 @@ func (c clipText) text() Text {
 	return TextOf(paras...)
 }
 
-var plainReplacer = strings.NewReplacer(string(ObjectReplacement), "", string(CellLineBreak), "\n")
-
 // PlainText returns t as plain text, its attachments left out.
 func (t Text) PlainText() string {
-	return plainReplacer.Replace(t.String())
+	return strings.ReplaceAll(t.String(), string(ObjectReplacement), "")
 }
 
 // clipboardData returns t as the clipboard takes it: in the format of
@@ -219,126 +191,4 @@ func clipboardData(t Text) transfer.Data {
 		transfer.Bytes(transfer.HTML, []byte(t.HTML())),
 		transfer.Bytes(transfer.Text, []byte(t.PlainText())),
 	))
-}
-
-// copySelection puts the selection on the clipboard.
-func (v *view) copySelection() {
-	a, z := v.selection()
-	if a == z {
-		return
-	}
-	v.services.WriteClipboardData(clipboardData(v.shown.Slice(a, z)))
-}
-
-// parseText asks the app what pasted plain text stands for. Within code it is
-// only text.
-func (v *view) parseText(s string) (Text, bool) {
-	if v.opts.ParseText == nil || v.opts.ReadOnly {
-		return Text{}, false
-	}
-	a, _ := v.selection()
-	p := v.shown.paraAt(a)
-	if v.para(p).style.CodeBlock || v.shown.AttributesAt(a).Code {
-		return Text{}, false
-	}
-	t, ok := v.opts.ParseText(normalizeNewlines(s))
-	return t, ok && t.Len() > 0
-}
-
-// paste replaces the selection with what the clipboard holds: the richest
-// format the editor reads, or its plain text in the typing attributes when
-// matching the style.
-func (v *view) paste(matchStyle bool) {
-	if v.opts.OnPaste != nil && v.opts.OnPaste() {
-		return
-	}
-	var t Text
-	ok := false
-	if !matchStyle {
-		d := v.services.ReadClipboardData(Format, transfer.HTML, RTF, transfer.Markdown, transfer.Text)
-		// A format with no text in it, as the HTML some apps copy beside
-		// their plain text, gives way to the next one.
-		if b, err := d.Read(Format); err == nil {
-			t, ok = decodeClip(b)
-			ok = ok && t.Len() > 0
-		}
-		if !ok {
-			if b, err := d.Read(transfer.HTML); err == nil && len(b) > 0 {
-				t = ParseHTML(string(b))
-				ok = t.Len() > 0
-			}
-		}
-		if !ok {
-			// TextEdit, Pages and WordPad copy RTF without HTML.
-			if b, err := d.Read(RTF); err == nil && len(b) > 0 {
-				t = ParseRTF(b)
-				ok = t.Len() > 0
-			}
-		}
-		if !ok {
-			// Markdown apps and Markdown views copy it.
-			if b, err := d.Read(transfer.Markdown); err == nil && len(b) > 0 {
-				t = ParseMarkdown(string(b))
-				ok = t.Len() > 0
-			}
-		}
-		if !ok {
-			if b, err := d.Read(transfer.Text); err == nil && len(b) > 0 {
-				if t, ok = v.parseText(string(b)); !ok {
-					v.pasteText(string(b))
-					return
-				}
-			}
-		}
-	}
-	if !ok {
-		s := v.services.ReadClipboard()
-		if s == "" {
-			return
-		}
-		if !matchStyle {
-			t, ok = v.parseText(s)
-		}
-		if !ok {
-			v.pasteText(s)
-			return
-		}
-	}
-	v.record(false)
-	d := v.doc
-	d.lock()
-	v.lockedSync()
-	a, z := v.selection() // as the sync moved it
-	v.lockedPublish()
-	if spans, _, plain, ok := keepCells(d.text, a, z, ""); ok {
-		// Into a table: the cells' text goes and the cells stay, and what's
-		// pasted in a row is the text of its cell.
-		if st := d.text.ParagraphStyleAt(a); st.Row != NoRow && !plain {
-			t = cellOf(t, st)
-		}
-		caret := a + t.Len()
-		v.lockedEdit(func(e *Edit) {
-			for k := len(spans) - 1; k >= 0; k-- {
-				e.ReplaceString(spans[k][0], spans[k][1], "", Attributes{})
-			}
-			if plain {
-				unrow(e, a)
-			}
-			e.Replace(a, a, t)
-			d.anchor, d.caret = caret, caret // where redo puts it
-		})
-	} else {
-		caret := a + t.Len()
-		v.lockedEdit(func(e *Edit) {
-			e.Replace(a, z, t)
-			d.anchor, d.caret = caret, caret // where redo puts it
-		})
-	}
-	caret := a + t.Len()
-	v.selAnchor, v.caret = caret, caret
-	d.mu.Unlock()
-	v.mode, v.coalesce = newStep, false
-	v.affinity = ui.TextDownstream
-	v.hasDesired = false
-	v.reveal = true
 }

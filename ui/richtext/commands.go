@@ -1,10 +1,6 @@
 package richtext
 
-import (
-	"strings"
-
-	"github.com/egoist/mygo/ui"
-)
+import "strings"
 
 // FormatState is whether a format holds for a selection: all of it, none,
 // or some of it, as a toolbar's button shows it.
@@ -22,9 +18,8 @@ const (
 type Formatting struct {
 	// Attributes are those of the first rune selected, or the typing
 	// attributes at a caret.
-	Attributes                                              Attributes
-	Bold, Italic, Underline, Strikethrough, Code, Highlight FormatState
-	Superscript, Subscript                                  FormatState
+	Attributes                                   Attributes
+	Bold, Italic, Underline, Strikethrough, Code FormatState
 	// Link is the link all of the selection is in, "" when none is.
 	Link string
 	// Paragraph is the style of the first paragraph selected, and
@@ -36,7 +31,8 @@ type Formatting struct {
 // Formatting returns the formats of the selection.
 func (d *Document) Formatting() Formatting {
 	d.lock()
-	defer d.mu.Unlock()
+	d.track()
+	defer d.unlock()
 	return d.formatting()
 }
 
@@ -61,8 +57,6 @@ func (d *Document) formatting() Formatting {
 	}
 	at := f.Attributes
 	f.Bold, f.Italic, f.Underline, f.Strikethrough, f.Code = state(at.Bold()), state(at.Italic), state(at.Underline), state(at.Strikethrough), state(at.Code)
-	f.Highlight = state(at.Background.A > 0)
-	f.Superscript, f.Subscript = state(at.Script == ScriptSuper), state(at.Script == ScriptSub)
 	f.Link = at.Link
 	if a < z {
 		mix := func(s *FormatState, on bool) {
@@ -80,9 +74,6 @@ func (d *Document) formatting() Formatting {
 			mix(&f.Underline, x.Underline)
 			mix(&f.Strikethrough, x.Strikethrough)
 			mix(&f.Code, x.Code)
-			mix(&f.Highlight, x.Background.A > 0)
-			mix(&f.Superscript, x.Script == ScriptSuper)
-			mix(&f.Subscript, x.Script == ScriptSub)
 			if x.Link != f.Link {
 				f.Link = ""
 			}
@@ -91,11 +82,6 @@ func (d *Document) formatting() Formatting {
 	pa, pz := d.text.paragraphSpan(a, z)
 	seqEach(d.text.seq(), pa, func(i int, p *richPara) bool {
 		st := p.style
-		if st.Row != NoRow {
-			// A cell aligns as its column does.
-			_, caret := d.span()
-			st.Align = columnAlign(st.Columns, d.text.columnAt(caret))
-		}
 		if i == pa {
 			f.Paragraph = st
 		} else if st.ID = f.Paragraph.ID; st != f.Paragraph {
@@ -111,7 +97,7 @@ func (d *Document) formatting() Formatting {
 // undo, or the typing attributes at a caret.
 func (d *Document) Format(fn func(a *Attributes)) {
 	d.lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	d.format(fn)
 }
 
@@ -133,7 +119,7 @@ func (d *Document) format(fn func(a *Attributes)) {
 // off.
 func (d *Document) toggle(state func(f Formatting) FormatState, set func(a *Attributes, on bool)) {
 	d.lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	on := state(d.formatting()) != FormatOn
 	d.format(func(a *Attributes) { set(a, on) })
 }
@@ -168,119 +154,6 @@ func (d *Document) ToggleCode() {
 	d.toggle(func(f Formatting) FormatState { return f.Code }, func(a *Attributes, on bool) { a.Code = on })
 }
 
-// highlightColor is the canonical color of a semantic highlight. Custom
-// Background colors remain highlights too and are preserved by the codecs.
-var highlightColor = ui.RGB(254, 231, 117)
-
-// HighlightColor returns the document's highlight color override. A zero
-// alpha means highlights use the standard yellow.
-func (d *Document) HighlightColor() ui.Color {
-	d.lock()
-	defer d.mu.Unlock()
-	return d.highlightOverride
-}
-
-// SetHighlightColor sets the default for new highlights. A transparent color
-// restores the standard yellow. Existing highlights retain their colors.
-func (d *Document) SetHighlightColor(color ui.Color) {
-	d.lock()
-	defer d.mu.Unlock()
-	d.highlightOverride = color
-}
-
-// ApplyHighlightColor sets the default for new highlights and applies it to
-// the selection, or to the highlighted span at the caret. Formatting the
-// text is one undo step. A transparent color chooses the standard yellow.
-func (d *Document) ApplyHighlightColor(color ui.Color) {
-	d.lock()
-	defer d.mu.Unlock()
-	d.highlightOverride = color
-	a, z := d.span()
-	if a == z {
-		a, z = d.text.highlightRange(a)
-	}
-	if a < z {
-		color := d.defaultHighlightColor()
-		d.edit(false, func(e *Edit) { e.Format(a, z, func(attrs *Attributes) { attrs.Background = color }) })
-	}
-}
-
-// highlightRange returns the same-color span containing the caret or ending
-// there. Each paragraph is separate, and runs can split for other formats.
-func (t Text) highlightRange(caret int) (int, int) {
-	index := t.paraAt(caret)
-	start := t.paraStart(index)
-	p := seqAt(t.seq(), index)
-	at := caret - start
-	var color ui.Color
-	if at < p.n {
-		color = p.attributesAt(at).Background
-	}
-	if color.A == 0 && at > 0 {
-		at--
-		color = p.attributesAt(at).Background
-	}
-	if color.A == 0 {
-		return caret, caret
-	}
-	var a, z, offset int
-	for _, run := range p.runs {
-		end := min(offset+run.n, p.n)
-		if run.a.Background == color {
-			if z != offset {
-				a = offset
-			}
-			z = end
-		} else if offset > at {
-			break
-		}
-		if end == p.n {
-			break
-		}
-		offset = end
-	}
-	return start + a, start + z
-}
-
-func (d *Document) defaultHighlightColor() ui.Color {
-	if d.highlightOverride.A > 0 {
-		return d.highlightOverride
-	}
-	return highlightColor
-}
-
-// ToggleHighlight highlights the selection, or removes its background when
-// all of it is highlighted.
-func (d *Document) ToggleHighlight() {
-	d.toggle(func(f Formatting) FormatState { return f.Highlight }, func(a *Attributes, on bool) {
-		if on {
-			a.Background = d.defaultHighlightColor()
-		} else {
-			a.Background = ui.Color{}
-		}
-	})
-}
-
-// ToggleSuperscript and ToggleSubscript turn those script formats on, or
-// off when all of the selection has them. Turning one on turns the other off.
-func (d *Document) ToggleSuperscript() {
-	d.toggle(func(f Formatting) FormatState { return f.Superscript }, func(a *Attributes, on bool) {
-		a.Script = ScriptNone
-		if on {
-			a.Script = ScriptSuper
-		}
-	})
-}
-
-func (d *Document) ToggleSubscript() {
-	d.toggle(func(f Formatting) FormatState { return f.Subscript }, func(a *Attributes, on bool) {
-		a.Script = ScriptNone
-		if on {
-			a.Script = ScriptSub
-		}
-	})
-}
-
 // linkRange returns the runes around i that link to the same URL as the
 // rune at i, or i, i.
 func (t Text) linkRange(i int) (int, int) {
@@ -304,7 +177,7 @@ func (t Text) linkRange(i int) (int, int) {
 // inserts url, linked to itself.
 func (d *Document) SetLink(url string) {
 	d.lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	a, z := d.span()
 	if a == z {
 		la, lz := d.text.linkRange(a)
@@ -333,7 +206,7 @@ func (d *Document) SetLink(url string) {
 // as one step of undo.
 func (d *Document) FormatParagraphs(fn func(p *ParagraphStyle)) {
 	d.lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	d.formatParagraphs(fn)
 }
 
@@ -360,7 +233,6 @@ func (d *Document) paragraphsAll(fn func(p ParagraphStyle) bool) bool {
 // body paragraphs for 0.
 func (d *Document) SetHeading(level int) {
 	d.FormatParagraphs(func(p *ParagraphStyle) {
-		p.Rule = false
 		p.Heading = max(0, min(level, 6))
 		if p.Heading > 0 {
 			p.List, p.Checked, p.CodeBlock = NoList, false, false
@@ -372,10 +244,9 @@ func (d *Document) SetHeading(level int) {
 // takes them out of it when all of them are.
 func (d *Document) ToggleList(kind ListKind) {
 	d.lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	off := d.paragraphsAll(func(p ParagraphStyle) bool { return p.List == kind })
 	d.formatParagraphs(func(p *ParagraphStyle) {
-		p.Rule = false
 		if off {
 			p.List, p.Checked = NoList, false
 			return
@@ -391,7 +262,7 @@ func (d *Document) ToggleList(kind ListKind) {
 // or a block of code, or not when all of them are.
 func (d *Document) ToggleQuote() {
 	d.lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	off := d.paragraphsAll(func(p ParagraphStyle) bool { return p.Quote })
 	d.formatParagraphs(func(p *ParagraphStyle) {
 		if off || !p.Quote {
@@ -403,36 +274,12 @@ func (d *Document) ToggleQuote() {
 
 func (d *Document) ToggleCodeBlock() {
 	d.lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	off := d.paragraphsAll(func(p ParagraphStyle) bool { return p.CodeBlock })
 	d.formatParagraphs(func(p *ParagraphStyle) {
-		p.Rule = false
 		p.CodeBlock = !off
 		if p.CodeBlock {
 			p.Heading, p.List, p.Checked = 0, NoList, false
-		}
-	})
-}
-
-// SetCodeLanguage makes the selected paragraphs a code block with language,
-// the first word of its fenced Markdown info string.
-func (d *Document) SetCodeLanguage(language string) {
-	d.FormatParagraphs(func(p *ParagraphStyle) {
-		p.Rule = false
-		p.CodeBlock, p.CodeLanguage = true, language
-		p.Heading, p.List, p.Checked = 0, NoList, false
-	})
-}
-
-// SetCallout makes the selected paragraphs an alert quotation of kind, such
-// as NOTE, TIP, IMPORTANT, WARNING or CAUTION. An empty kind removes the
-// callout but leaves an ordinary quotation.
-func (d *Document) SetCallout(kind string) {
-	d.FormatParagraphs(func(p *ParagraphStyle) {
-		p.Rule = false
-		p.Callout = kind
-		if kind != "" {
-			p.Quote = true
 		}
 	})
 }
@@ -446,30 +293,15 @@ func (d *Document) Indent(levels int) {
 	d.FormatParagraphs(func(p *ParagraphStyle) { p.Indent = max(0, min(p.Indent+levels, maxIndent)) })
 }
 
-// SetAlign aligns the lines of the paragraphs selected and turns
-// justification off.
-func (d *Document) SetAlign(a ui.Align) {
-	d.lock()
-	defer d.mu.Unlock()
-	if d.alignColumns(a) {
-		return
-	}
-	d.formatParagraphs(func(p *ParagraphStyle) {
-		p.Align = a
-		p.Justify = false
-	})
-}
-
-// SetJustify justifies the wrapped lines of the paragraphs selected. Align
-// continues to set their last lines, as in word processors.
-func (d *Document) SetJustify(on bool) {
-	d.FormatParagraphs(func(p *ParagraphStyle) { p.Justify = on })
+// SetAlign aligns the lines of the paragraphs selected.
+func (d *Document) SetAlign(a Alignment) {
+	d.FormatParagraphs(func(p *ParagraphStyle) { p.Align = a })
 }
 
 // ToggleChecked checks the task holding rune i, or unchecks it.
 func (d *Document) ToggleChecked(i int) {
 	d.lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	anchor, caret, typing := d.anchor, d.caret, d.typing
 	d.edit(false, func(e *Edit) {
 		e.FormatParagraphs(i, i, func(p *ParagraphStyle) {
@@ -481,29 +313,12 @@ func (d *Document) ToggleChecked(i int) {
 	d.anchor, d.caret, d.typing = anchor, caret, typing
 }
 
-// InsertRule replaces the selection with a horizontal rule between two
-// paragraphs, as one step of undo, and leaves the caret after it.
-func (d *Document) InsertRule() {
-	d.lock()
-	defer d.mu.Unlock()
-	a, z := d.span()
-	attrs := d.typingAttributes()
-	d.edit(false, func(e *Edit) {
-		e.ReplaceString(a, z, "\n\n", attrs)
-		e.FormatParagraphs(a+1, a+1, func(p *ParagraphStyle) {
-			indent, quote, depth := p.Indent, p.Quote, p.QuoteDepth
-			*p = ParagraphStyle{Rule: true, Indent: indent, Quote: quote, QuoteDepth: depth}
-		})
-		e.Select(a+2, a+2)
-	})
-}
-
 // InsertText replaces the selection with s, in the typing attributes, as
 // typing does but as a step of undo of its own.
 func (d *Document) InsertText(s string) {
 	s = normalizeNewlines(s)
 	d.lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	a, z := d.span()
 	attrs := d.typingAttributes()
 	d.edit(false, func(e *Edit) {
@@ -517,7 +332,7 @@ func (d *Document) InsertText(s string) {
 // Insert replaces the selection with text, as a paste does.
 func (d *Document) Insert(text Text) {
 	d.lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	a, z := d.span()
 	d.edit(false, func(e *Edit) {
 		e.Replace(a, z, text)
@@ -528,7 +343,7 @@ func (d *Document) Insert(text Text) {
 // InsertAttachment replaces the selection with an attachment.
 func (d *Document) InsertAttachment(a *Attachment) {
 	d.lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	s, z := d.span()
 	attrs := d.typingAttributes().extending()
 	attrs.Attachment = a

@@ -1,29 +1,19 @@
 package richtext
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // Markdown returns t as CommonMark with GitHub's extensions: headings,
 // lists and task lists, quotations, fenced blocks of code, **bold**,
 // *italic*, ~~strikethrough~~, `code`, links and images; underlines are
 // HTML's <u>, which Markdown keeps. Body paragraphs are apart by a blank
-// line, so that they stay paragraphs. An aligned or justified paragraph or
-// heading is written as HTML, <p align="center">; the alignment of lists,
-// fonts and colors have no Markdown and are left out.
-func (t Text) Markdown() string { return t.markdown(false) }
-
-// markdown writes t as Markdown. With emptyParagraphs, an empty plain
-// paragraph is written <p></p>, which reads back as itself: Markdown has no
-// other spelling for it, as blank lines only separate. The live source uses it
-// so that a visual Enter keeps both panes in step.
-func (t Text) markdown(emptyParagraphs bool) string {
+// line, so that they stay paragraphs; alignment, fonts and colors have no
+// Markdown and are left out.
+func (t Text) Markdown() string {
 	var b strings.Builder
 	var paras []Paragraph
 	for _, p := range t.Paragraphs() {
@@ -35,9 +25,6 @@ func (t Text) markdown(emptyParagraphs bool) string {
 	var numbers, cols []int
 	listQuote := ""
 	prevList, prevEmpty := false, false
-	// note is whether the paragraphs indented without a list are a
-	// footnote's, which its definition started.
-	note := false
 	for i := 0; i < len(paras); i++ {
 		p := paras[i]
 		st := p.Style
@@ -46,11 +33,6 @@ func (t Text) markdown(emptyParagraphs bool) string {
 			quote = strings.Repeat("> ", st.quoteDepth())
 		}
 		under := ""
-		if startsNote(p) {
-			note = true
-		} else if st.Indent == 0 && st.List == NoList {
-			note = false
-		}
 		if st.List == NoList {
 			// Indented under an item, at the column of its text, which
 			// keeps it in the item, a quotation in it too; not under one,
@@ -64,15 +46,7 @@ func (t Text) markdown(emptyParagraphs bool) string {
 				under = strings.Repeat(" ", cols[k-1])
 			}
 		}
-		if under == "" && note && st.List == NoList && st.Indent > 0 {
-			// A footnote's paragraphs after its first.
-			quote = strings.Repeat("    ", st.Indent) + quote
-		}
 		switch {
-		case i > 0 && under == "" && sameCallout(paras[i-1].Style, st):
-			// A quoted blank line keeps the following paragraph in this
-			// alert; an unquoted one would start a new ordinary quotation.
-			b.WriteString("\n" + strings.TrimRight(quote, " ") + "\n")
 		case i > 0 && under != "" && (st.CodeBlock || st.Row != NoRow || len(quote) > len(listQuote)) && prevList && prevEmpty:
 			// An item that starts with code, a table or a quotation: a blank
 			// line would end the empty item before it.
@@ -90,49 +64,23 @@ func (t Text) markdown(emptyParagraphs bool) string {
 		if under != "" {
 			quote = listQuote + under + quote[len(listQuote):]
 		}
-		if st.Callout != "" && (i == 0 || !sameCallout(paras[i-1].Style, st)) {
-			b.WriteString(quote + "[!" + st.Callout + "]\n")
-		}
 		switch {
-		case writtenAsHTML(p) && (len(p.Runs) > 0 || emptyParagraphs):
-			b.WriteString(quote)
-			writeHTMLParagraph(&b, p)
-			continue
-		case st.Rule:
-			rule := "---"
-			if i == 0 && hasRuleAfter(paras) {
-				// Two --- lines would read as front matter.
-				rule = "***"
-			}
-			b.WriteString(quote + rule)
-			continue
 		case st.Row != NoRow:
 			end := tableEnd(paras, i)
 			// quote holds the item's column when it is under one.
-			if st.HTMLTable != NotHTMLTable {
-				writeHTMLTable(&b, paras[i:end], quote)
-			} else {
-				writeMarkdownTable(&b, paras[i:end], quote)
-			}
+			writeMarkdownTable(&b, paras[i:end], quote)
 			i = end - 1
 			prevList = false
 			continue
 		case st.CodeBlock:
-			if st.Verbatim != NoVerbatim {
-				end := codeEnd(paras, i)
-				if writeVerbatim(&b, paras[i:end], quote, i == 0 && under == "") {
-					i = end - 1
-					continue
-				}
-			}
 			fence := "```"
-			for k := i; k < len(paras) && sameCode(paras[k].Style, st); k++ {
+			for k := i; k < len(paras) && paras[k].Style.CodeBlock; k++ {
 				for strings.Contains(plainOf(paras[k]), fence) {
 					fence += "`"
 				}
 			}
-			b.WriteString(quote + fence + st.CodeLanguage + "\n")
-			for ; i < len(paras) && sameCode(paras[i].Style, st); i++ {
+			b.WriteString(quote + fence + "\n")
+			for ; i < len(paras) && paras[i].Style.CodeBlock; i++ {
 				b.WriteString(quote + plainOf(paras[i]) + "\n")
 			}
 			i--
@@ -148,12 +96,9 @@ func (t Text) markdown(emptyParagraphs bool) string {
 			if quote != listQuote {
 				cols, listQuote = cols[:0], quote
 			}
-			// Markdown nests an item only under one a level above: deeper
-			// than that, as after Tab on a list's first item, four spaces
-			// would make it code, and it is written as deep as it can be.
-			level = min(level, len(cols))
-			numbers = numbers[:min(len(numbers), level+1)]
-			cols = cols[:level]
+			for cols = cols[:min(level, len(cols))]; len(cols) < level; {
+				cols = append(cols, 4*(len(cols)+1))
+			}
 			cols = append(cols, 4*level+2) // "- ", whose [ ] of a task is text
 			numbers = numbers[:level+1]
 			b.WriteString(quote + strings.Repeat("    ", level))
@@ -176,266 +121,22 @@ func (t Text) markdown(emptyParagraphs bool) string {
 			}
 		default:
 			b.WriteString(quote)
-			if emptyParagraphs && len(paras) > 1 && len(p.Runs) == 0 {
-				b.WriteString("<p></p>")
-				continue
-			}
 		}
 		if st.Heading > 0 {
 			// A heading's closing #s are not its text: escape them, unless
 			// a backslash already does, as before a heading of #s alone.
 			var h strings.Builder
 			writeMarkdownRuns(&h, p.Runs)
-			// A heading is one line: a hard break in it is <br>.
-			// The text of a heading has no block start to escape: "17. Setup".
-			// A line break the paragraph had before it was a heading, soft or
-			// hard, is <br>: a space would not read back as the text.
-			s := strings.ReplaceAll(strings.ReplaceAll(withoutBlockEscape(h.String()), "\\\n", "<br>"), "\n", "<br>")
+			s := h.String()
 			if k := len(strings.TrimRight(s, "#")); k < len(s) && (k-len(strings.TrimRight(s[:k], "\\")))%2 == 0 {
 				s = s[:k] + "\\" + s[k:]
 			}
-			from := b.Len()
 			b.WriteString(s)
-			if emptyParagraphs {
-				spellEdgeSpaces(&b, from)
-			}
 			continue
 		}
-		from := b.Len()
-		runs := p.Runs
-		// A footnote with no text yet ends at its colon: the space after it,
-		// spelled out as the text's, would not read back.
-		emptyNote := startsNote(p) && strings.Trim(plainOf(p), " "+string(ObjectReplacement)) == ""
-		if st.List == NoList && st.Row == NoRow {
-			runs = standing(runs)
-		}
-		if hasBreak(runs) {
-			// The lines after the first go on the paragraph's own indent.
-			next := quote
-			if st.List != NoList {
-				next += strings.Repeat(" ", cols[len(cols)-1])
-			} else if startsNote(p) {
-				next += "    "
-			}
-			var w strings.Builder
-			writeMarkdownRuns(&w, runs)
-			b.WriteString(strings.ReplaceAll(w.String(), "\n", "\n"+next))
-		} else {
-			writeMarkdownRuns(&b, runs)
-		}
-		if emptyParagraphs && !emptyNote {
-			spellEdgeSpaces(&b, from)
-		}
+		writeMarkdownRuns(&b, p.Runs)
 	}
 	return b.String()
-}
-
-// sameCode reports whether a paragraph of style a is a line of the block of
-// code of style b.
-func sameCode(a, b ParagraphStyle) bool {
-	return a.CodeBlock && a.CodeLanguage == b.CodeLanguage && a.Verbatim == b.Verbatim
-}
-
-// codeEnd returns where the block of code starting at paragraph i ends.
-func codeEnd(paras []Paragraph, i int) int {
-	end := i + 1
-	for end < len(paras) && sameCode(paras[end].Style, paras[i].Style) {
-		end++
-	}
-	return end
-}
-
-func hasRuleAfter(paras []Paragraph) bool {
-	for _, p := range paras[1:] {
-		if p.Style.Rule && !p.Style.Quote {
-			return true
-		}
-	}
-	return false
-}
-
-// writeVerbatim writes the lines of a block that is the document's own source
-// as they are, each after prefix, and reports whether they read back so. Front
-// matter is only that at the start of the document. When it can't, the caller
-// writes them as fenced code, which keeps their text.
-func writeVerbatim(b *strings.Builder, paras []Paragraph, prefix string, atStart bool) bool {
-	lines := make([]string, len(paras))
-	for i, p := range paras {
-		lines[i] = plainOf(p)
-	}
-	source := strings.Join(lines, "\n")
-	switch kind := paras[0].Style.Verbatim; kind {
-	case YAMLFrontMatter, TOMLFrontMatter:
-		fence := "---"
-		if kind == TOMLFrontMatter {
-			fence = "+++"
-		}
-		if !atStart || prefix != "" {
-			return false
-		}
-		for _, line := range lines {
-			if strings.TrimRight(line, " \t") == fence {
-				return false
-			}
-		}
-		if source != "" {
-			source += "\n"
-		}
-		b.WriteString(fence + "\n" + source + fence)
-		return true
-	case MDXSource:
-		var back []string
-		for _, p := range readMarkdown(source, MarkdownOptions{Extensions: true, MDX: true}).Paragraphs() {
-			if p.Style.Verbatim != MDXSource || p.Style.Quote || p.Style.Indent != 0 {
-				return false
-			}
-			back = append(back, plainOf(p))
-		}
-		if strings.Join(back, "\n") != source {
-			return false
-		}
-		for i, line := range lines {
-			if i > 0 {
-				b.WriteByte('\n')
-			}
-			b.WriteString(prefix + line)
-		}
-		return true
-	default:
-		var back []string
-		for _, p := range readMarkdown(source, MarkdownOptions{Extensions: true}).Paragraphs() {
-			if p.Style.Verbatim != RawHTML || p.Style.Quote || p.Style.Indent != 0 {
-				return false
-			}
-			back = append(back, plainOf(p))
-		}
-		// Blocks apart by blank lines read as blocks next to each other.
-		if strings.Join(back, "\n") != source {
-			return false
-		}
-		for i, line := range lines {
-			if i > 0 {
-				b.WriteByte('\n')
-			}
-			b.WriteString(prefix + line)
-		}
-		return true
-	}
-}
-
-func hasBreak(runs []Run) bool {
-	for _, r := range runs {
-		if strings.ContainsRune(r.Text, CellLineBreak) {
-			return true
-		}
-	}
-	return false
-}
-
-// splitBreaks gives each line separator of runs a run of its own.
-func splitBreaks(runs []Run) []Run {
-	if !hasBreak(runs) {
-		return runs
-	}
-	var out []Run
-	for _, r := range runs {
-		for k, part := range strings.Split(r.Text, string(CellLineBreak)) {
-			piece := r
-			if k > 0 {
-				piece.Text = string(CellLineBreak)
-				out = append(out, piece)
-			}
-			if part != "" {
-				piece.Text = part
-				out = append(out, piece)
-			}
-		}
-	}
-	return out
-}
-
-// writeBreaks writes the line separators left in s, the Markdown of runs: a
-// soft break ends the line, and a hard one ends it with a backslash. Where
-// Markdown has no such break, beside an empty line or before a tag that would
-// start a block of HTML, it is <br>.
-func writeBreaks(s string, runs []Run) string {
-	var soft []bool
-	for _, r := range runs {
-		for _, c := range r.Text {
-			if c == CellLineBreak {
-				soft = append(soft, r.Attributes.SoftBreak)
-			}
-		}
-	}
-	lines := strings.Split(s, string(CellLineBreak))
-	if len(lines) != len(soft)+1 {
-		return s
-	}
-	var b strings.Builder
-	b.WriteString(lines[0])
-	for i, line := range lines[1:] {
-		switch {
-		case strings.TrimSpace(line) == "" || strings.TrimSpace(lines[i]) == "" || startsHTMLBlock(line):
-			b.WriteString("<br>")
-		case soft[i]:
-			b.WriteString("\n")
-		default:
-			b.WriteString("\\\n")
-		}
-		b.WriteString(line)
-	}
-	return b.String()
-}
-
-// startsHTMLBlock reports whether line, after a line of text, would end its
-// paragraph with a block of HTML.
-func startsHTMLBlock(line string) bool {
-	if !strings.HasPrefix(line, "<") {
-		return false
-	}
-	n := 0
-	for range readMarkdown("x\n"+line, MarkdownOptions{}).Paragraphs() {
-		n++
-	}
-	return n > 1
-}
-
-// escapeTextDollars escapes the dollar signs of s, the Markdown of runs, but
-// those that math objects and code spans are written with.
-func escapeTextDollars(s string, runs []Run) string {
-	var keep []string
-	for _, r := range runs {
-		if a := r.Attributes.Attachment; a != nil && a.Kind == MathObject {
-			keep = append(keep, a.markdown())
-		} else if a != nil && a.Kind == DisplayMathObject {
-			keep = append(keep, "$$"+strings.ReplaceAll(a.Source, "\n", " ")+"$$")
-		} else if r.Attributes.Code {
-			keep = append(keep, codeSpan(strings.TrimSpace(r.Text)))
-		}
-	}
-	var b strings.Builder
-	for len(s) > 0 {
-		if len(keep) > 0 && strings.HasPrefix(s, keep[0]) {
-			b.WriteString(keep[0])
-			s, keep = s[len(keep[0]):], keep[1:]
-			continue
-		}
-		if s[0] == '$' {
-			b.WriteByte('\\')
-		}
-		b.WriteByte(s[0])
-		s = s[1:]
-	}
-	return b.String()
-}
-
-// startsNote reports whether p defines a footnote.
-func startsNote(p Paragraph) bool {
-	if len(p.Runs) == 0 {
-		return false
-	}
-	a := p.Runs[0].Attributes.Attachment
-	return a != nil && a.Kind == FootnoteDefinition
 }
 
 // plainOf returns the text of a paragraph.
@@ -448,19 +149,11 @@ func plainOf(p Paragraph) string {
 }
 
 // mark is a Markdown mark around runs: a link (by its URL), bold, italic,
-// strikethrough, underline, highlight, superscript or subscript, from the
-// outside in. Code is a span of each run, fenced as its backticks need.
+// strikethrough or underline, from the outside in. Code is a span of each
+// run, fenced as its backticks need.
 type mark struct {
-	kind byte   // 'a', 'b', 'i', 's', 'u', 'h', 'c', 'x', 'y'
-	url  string // a link's URL, a highlight's or a text color's CSS color
-}
-
-func highlightOf(a Attributes) mark {
-	m := mark{kind: 'h'}
-	if a.Background != highlightColor {
-		m.url = cssColor(a.Background)
-	}
-	return m
+	kind byte // 'a', 'b', 'i', 's', 'u'
+	url  string
 }
 
 func marksOf(a Attributes) []mark {
@@ -479,19 +172,6 @@ func marksOf(a Attributes) []mark {
 	}
 	if a.Underline {
 		m = append(m, mark{kind: 'u'})
-	}
-	if a.Background.A > 0 {
-		m = append(m, highlightOf(a))
-	}
-	if a.Color.A > 0 {
-		// Markdown has no color: HTML's span keeps it, as Notion's export.
-		m = append(m, mark{kind: 'c', url: cssColor(a.Color)})
-	}
-	switch a.Script {
-	case ScriptSuper:
-		m = append(m, mark{kind: 'x'})
-	case ScriptSub:
-		m = append(m, mark{kind: 'y'})
 	}
 	return m
 }
@@ -519,17 +199,6 @@ func (m mark) open(html bool) string {
 		return "~~"
 	case 'u':
 		return "<u>"
-	case 'h':
-		if m.url != "" {
-			return `<mark style="background-color:` + m.url + `">`
-		}
-		return "<mark>"
-	case 'c':
-		return `<span style="color:` + m.url + `">`
-	case 'x':
-		return "<sup>"
-	case 'y':
-		return "<sub>"
 	}
 	return ""
 }
@@ -540,14 +209,6 @@ func (m mark) close(html bool) string {
 		return "](" + markdownURL(m.url) + ")"
 	case 'u':
 		return "</u>"
-	case 'h':
-		return "</mark>"
-	case 'c':
-		return "</span>"
-	case 'x':
-		return "</sup>"
-	case 'y':
-		return "</sub>"
 	}
 	if html {
 		return "</" + m.open(true)[1:]
@@ -564,24 +225,8 @@ func (m mark) close(html bool) string {
 // start a block at the start of the paragraph is escaped, as the text
 // of an item or a heading too.
 func writeMarkdownRuns(b *strings.Builder, runs []Run) {
-	runs = displaced(joinImageLine(runs))
-	if mathDollars(runs) {
-		// Text that would read as math keeps its dollar signs escaped.
-		var w strings.Builder
-		writeMarkedRuns(&w, runs)
-		b.WriteString(escapeTextDollars(w.String(), runs))
-		return
-	}
-	writeMarkedRuns(b, runs)
-}
-
-func writeMarkedRuns(b *strings.Builder, runs []Run) {
-	render := func(html map[delimKey]bool) (string, []delim) {
-		s, delims := renderRuns(splitBreaks(runs), html)
-		return s, delims
-	}
-	s, delims := render(nil)
-	if len(delims) > 0 && !readsAs(writeBreaks(s, runs), runs) {
+	s, delims := renderRuns(runs, nil)
+	if len(delims) > 0 && !readsAs(s, runs) {
 		html := map[delimKey]bool{}
 		for _, d := range delims {
 			if !d.flanks(s) {
@@ -589,8 +234,8 @@ func writeMarkedRuns(b *strings.Builder, runs []Run) {
 			}
 		}
 		if len(html) > 0 {
-			s2, _ := render(html)
-			if s2 = writeBreaks(s2, runs); readsAs(s2, runs) {
+			s2, _ := renderRuns(runs, html)
+			if readsAs(s2, runs) {
 				b.WriteString(s2)
 				return
 			}
@@ -598,14 +243,7 @@ func writeMarkedRuns(b *strings.Builder, runs []Run) {
 		for _, d := range delims {
 			html[d.key] = true
 		}
-		s, _ = render(html)
-	}
-	s = writeBreaks(s, runs)
-	if strings.Contains(s, `\~`) {
-		// A tilde that opens no strikethrough, as in H~2~O, stays as it is.
-		if plain := strings.ReplaceAll(s, `\~`, "~"); readsAs(plain, runs) {
-			s = plain
-		}
+		s, _ = renderRuns(runs, html)
 	}
 	b.WriteString(s)
 }
@@ -685,21 +323,7 @@ func renderRuns(runs []Run, html map[delimKey]bool) (string, []delim) {
 			closeTo(0)
 			b.WriteString(pending)
 			pending = ""
-			if at.Kind != ImageObject {
-				spelled := at.markdown()
-				if r.Attributes.Tag == displacedTag {
-					spelled = at.inlineHTML()
-				}
-				if at.Kind == DisplayMathObject && r.Attributes.Tag != standingTag {
-					// Not alone in a plain paragraph: within its line.
-					spelled = "$$" + strings.ReplaceAll(at.Source, "\n", " ") + "$$"
-				}
-				b.WriteString(spelled)
-				first = false
-				continue
-			}
-			link := safeLink(r.Attributes.Link)
-			writeMarkdownImage(&b, at, link)
+			b.WriteString("![" + escapeMarkdown(at.Name) + "](" + markdownURL(at.URL) + ")")
 			first = false
 			continue
 		}
@@ -711,12 +335,6 @@ func renderRuns(runs []Run, html map[delimKey]bool) (string, []delim) {
 			// spaces alone.
 			core = r.Text
 		case core == "":
-			if r.Text == string(CellLineBreak) {
-				// Spaces before a break would make it another, or be lost;
-				// what follows starts a line.
-				pending = edgeSpaceSpeller.Replace(pending)
-				first = true
-			}
 			pending += r.Text
 			continue
 		default:
@@ -731,14 +349,8 @@ func renderRuns(runs []Run, html map[delimKey]bool) (string, []delim) {
 		closeTo(k)
 		if first {
 			// Spaces at the start would make a block of code.
-			at := strings.LastIndex(pending, string(CellLineBreak))
-			if at >= 0 {
-				at += len(string(CellLineBreak))
-			} else {
-				at = 0
-			}
-			lead = edgeSpaceSpeller.Replace(pending[at:] + lead)
-			pending = pending[:at]
+			lead = strings.NewReplacer(" ", "&#32;", "\t", "&#9;").Replace(pending + lead)
+			pending = ""
 		}
 		b.WriteString(pending + lead)
 		for _, m := range want[k:] {
@@ -767,19 +379,11 @@ func renderRuns(runs []Run, html map[delimKey]bool) (string, []delim) {
 	return b.String(), delims
 }
 
-// The replacers are built once: building one costs more than a paragraph's
-// export, and a document's export builds one per paragraph.
-var (
-	edgeSpaceSpeller = strings.NewReplacer(" ", "&#32;", "\t", "&#9;")
-	angleEscaper     = strings.NewReplacer("<", "%3C", ">", "%3E")
-)
-
 // readsAs reports whether s reads back as runs, as far as Markdown keeps
 // them: their text, and the marks of all but whitespace.
 func readsAs(s string, runs []Run) bool {
 	var got []Run
-	breaks := hasBreak(runs)
-	for _, p := range readMarkdown(s, MarkdownOptions{Extensions: breaks || hasObjects(runs), PreserveSoftBreaks: breaks}).Paragraphs() {
+	for _, p := range ParseMarkdown(s).Paragraphs() {
 		if got != nil {
 			return false
 		}
@@ -791,12 +395,7 @@ func readsAs(s string, runs []Run) bool {
 // runMarks are the marks of a character that Markdown keeps.
 type runMarks struct {
 	bold, italic, strike, under, code bool
-	script                            Script
-	background, color                 ui.Color
 	link, atName, atURL               string
-	atKind                            ObjectKind
-	atSource                          string
-	soft                              bool // a line separator's
 }
 
 // markScanner walks the runes of runs and the marks Markdown keeps for
@@ -848,10 +447,9 @@ func (s *markScanner) next() (rune, runMarks, bool) {
 		}
 		if s.bi == 0 {
 			a := r.Attributes
-			s.cur = runMarks{bold: a.Bold(), italic: a.Italic, strike: a.Strikethrough, under: a.Underline, code: a.Code, script: a.Script, background: a.Background, color: a.Color, link: a.Link}
+			s.cur = runMarks{bold: a.Bold(), italic: a.Italic, strike: a.Strikethrough, under: a.Underline, code: a.Code, link: a.Link}
 			if a.Attachment != nil {
 				s.cur.atName, s.cur.atURL = a.Attachment.Name, a.Attachment.URL
-				s.cur.atKind, s.cur.atSource = a.Attachment.Kind, a.Attachment.Source
 			}
 		}
 		c, size := utf8.DecodeRuneInString(r.Text[s.bi:])
@@ -859,7 +457,7 @@ func (s *markScanner) next() (rune, runMarks, bool) {
 		s.rem -= size
 		m := s.cur
 		if unicode.IsSpace(c) && !m.code {
-			m = runMarks{soft: c == CellLineBreak && r.Attributes.SoftBreak}
+			m = runMarks{}
 		}
 		return c, m, true
 	}
@@ -908,59 +506,16 @@ func codeSpan(s string) string {
 	return fence + s + fence
 }
 
-func isWordRune(r rune) bool {
-	return r != utf8.RuneError && (unicode.IsLetter(r) || unicode.IsDigit(r))
-}
-
-// isEntityStart reports whether rest, the text after an "&", starts like an
-// entity's name or number and a ";".
-func isEntityStart(rest string) bool {
-	i := 0
-	if i < len(rest) && rest[i] == '#' {
-		i++
-	}
-	n := i
-	for i < len(rest) && (rest[i] >= '0' && rest[i] <= '9' || rest[i] >= 'a' && rest[i] <= 'z' || rest[i] >= 'A' && rest[i] <= 'Z') {
-		i++
-	}
-	if i == n {
-		return false
-	}
-	return i < len(rest) && rest[i] == ';'
-}
-
-// isTagStart reports whether c, after "<", can start an HTML tag, a closing
-// tag, a comment, a declaration or an instruction.
-func isTagStart(c byte) bool {
-	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '/' || c == '!' || c == '?'
-}
-
 // escapeMarkdown escapes what Markdown would read as marks.
 func escapeMarkdown(s string) string {
 	var b strings.Builder
 	for i, r := range s {
 		switch r {
-		case '<':
-			// Only a tag, a comment or a declaration starts with "<" and one of
-			// these. "x < 100" is text, written as the author wrote it. At the
-			// end of s the next run may continue it: escaped.
-			if i+1 >= len(s) || isTagStart(s[i+1]) {
-				b.WriteByte('\\')
-			}
-		case '\\', '*', '`', '[', ']', '~':
+		case '\\', '*', '_', '`', '[', ']', '<', '~':
 			b.WriteByte('\\')
-		case '_':
-			// Between letters or digits it opens no emphasis, as in
-			// snake_case.
-			before, _ := utf8.DecodeLastRuneInString(s[:i])
-			after, _ := utf8.DecodeRuneInString(s[i+1:])
-			if !isWordRune(before) || !isWordRune(after) {
-				b.WriteByte('\\')
-			}
 		case '&':
-			// Only an entity, as &amp; or &#38;, is read as one: "R&D" and
-			// "&T" are text.
-			if isEntityStart(s[i+1:]) {
+			// Not the start of an entity, as &amp; or &#38;.
+			if i+1 < len(s) && (s[i+1] == '#' || unicode.IsLetter(rune(s[i+1]))) {
 				b.WriteByte('\\')
 			}
 		}
@@ -970,49 +525,17 @@ func escapeMarkdown(s string) string {
 }
 
 // escapeBlockStart escapes the start of a body paragraph that Markdown
-// would read as a heading, a list, a quotation or a rule. Only what it would
-// read so: "1.3 Setup" and "#tag" are text, and are written as they are, as
-// the author wrote them. A marker at the end of s may be followed by the next
-// run's text, which could be a space: it is escaped.
+// would read as a heading, a list, a quotation or a rule.
 func escapeBlockStart(s string) string {
-	// blank reports whether s is at its end or at a space or a tab.
-	blank := func(i int) bool { return i >= len(s) || s[i] == ' ' || s[i] == '\t' }
-	// only reports whether s from i is made of c and spaces alone.
-	only := func(i int, c byte) bool {
-		for ; i < len(s); i++ {
-			if s[i] != c && s[i] != ' ' && s[i] != '\t' {
-				return false
-			}
-		}
-		return true
-	}
-	switch s[0:min(1, len(s))] {
-	case "":
-		return s
-	case ">":
+	switch {
+	case strings.HasPrefix(s, "#"), strings.HasPrefix(s, ">"), strings.HasPrefix(s, "-"), strings.HasPrefix(s, "+"), strings.HasPrefix(s, "="):
 		return "\\" + s
-	case "#":
-		i := 0
-		for i < len(s) && s[i] == '#' {
-			i++
-		}
-		if i <= 6 && blank(i) {
-			return "\\" + s
-		}
-	case "-", "+":
-		if blank(1) || s[0] == '-' && only(1, '-') {
-			return "\\" + s
-		}
-	case "=":
-		if only(0, '=') {
-			return "\\" + s
-		}
 	}
 	i := 0
 	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
 		i++
 	}
-	if i > 0 && i < len(s) && (s[i] == '.' || s[i] == ')') && blank(i+1) {
+	if i > 0 && i < len(s) && (s[i] == '.' || s[i] == ')') {
 		return s[:i] + "\\" + s[i:]
 	}
 	return s
@@ -1021,67 +544,7 @@ func escapeBlockStart(s string) string {
 // markdownURL returns a URL as the destination of a link.
 func markdownURL(u string) string {
 	if strings.ContainsAny(u, " ()<>") {
-		return "<" + angleEscaper.Replace(u) + ">"
+		return "<" + strings.NewReplacer("<", "%3C", ">", "%3E").Replace(u) + ">"
 	}
 	return u
-}
-
-// joinImageLine puts the line under a first line that is one image of HTML on
-// that line: a line of one tag would start a block of HTML, which takes the
-// lines under it as they are.
-func joinImageLine(runs []Run) []Run {
-	if len(runs) < 2 || runs[0].Text != string(ObjectReplacement) || runs[0].Attributes.Link != "" || !runs[1].Attributes.SoftBreak {
-		return runs
-	}
-	rest, ok := strings.CutPrefix(runs[1].Text, string(CellLineBreak))
-	if at := runs[0].Attributes.Attachment; !ok || at == nil || !at.asHTML() {
-		return runs
-	}
-	runs = slices.Clone(runs)
-	runs[1].Text, runs[1].Attributes.SoftBreak = " "+rest, false
-	return runs
-}
-
-// writeMarkdownImage writes an image, within a link when it has one: as HTML
-// when it has a size or a zoom, which Markdown cannot spell.
-func writeMarkdownImage(b *strings.Builder, at *Attachment, link string) {
-	if link != "" {
-		b.WriteString("[")
-	}
-	if at.asHTML() {
-		writeHTMLImage(b, at, "")
-	} else {
-		b.WriteString("![" + escapeMarkdown(at.Name) + "](" + markdownURL(at.URL))
-		if at.Title != "" {
-			b.WriteString(` "` + titleEscaper.Replace(at.Title) + `"`)
-		}
-		b.WriteString(")")
-	}
-	if link != "" {
-		b.WriteString("](" + markdownURL(link) + ")")
-	}
-}
-
-var titleEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", " ", "\r", " ", "&", `\&`)
-
-// spellEdgeSpaces writes the spaces that begin and end b after from as
-// character references: a paragraph's leading and trailing spaces are not part
-// of its Markdown text, which would leave the source and the rich text a space
-// apart.
-func spellEdgeSpaces(b *strings.Builder, from int) {
-	all := b.String()
-	text := all[from:]
-	rest := strings.TrimLeft(text, " \t")
-	lead := text[:len(text)-len(rest)]
-	trimmed := strings.TrimRight(rest, " \t")
-	tail := rest[len(trimmed):]
-	if lead == "" && tail == "" {
-		return
-	}
-	spell := edgeSpaceSpeller.Replace
-	b.Reset()
-	b.WriteString(all[:from])
-	b.WriteString(spell(lead))
-	b.WriteString(trimmed)
-	b.WriteString(spell(tail))
 }

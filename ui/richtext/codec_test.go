@@ -24,7 +24,7 @@ func sample() Text {
 		Paragraph{Style: ParagraphStyle{Quote: true}, Runs: []Run{{Text: "A quote"}}},
 		Paragraph{Style: ParagraphStyle{CodeBlock: true}, Runs: []Run{{Text: "a := 1"}}},
 		Paragraph{Style: ParagraphStyle{CodeBlock: true}, Runs: []Run{{Text: "b := 2"}}},
-		Paragraph{Style: ParagraphStyle{Align: ui.Center}, Runs: []Run{{Text: "mid", Attributes: Attributes{Underline: true, Strikethrough: true}}, {Text: " and "}, {Text: "x()", Attributes: Attributes{Code: true}}}},
+		Paragraph{Style: ParagraphStyle{Align: AlignCenter}, Runs: []Run{{Text: "mid", Attributes: Attributes{Underline: true, Strikethrough: true}}, {Text: " and "}, {Text: "x()", Attributes: Attributes{Code: true}}}},
 	)
 }
 
@@ -47,7 +47,7 @@ func TestMarkdown(t *testing.T) {
 		"b := 2",
 		"```",
 		"",
-		`<p align="center"><u><s>mid</s></u> and <code>x()</code></p>`,
+		"~~<u>mid</u>~~ and `x()`",
 	}, "\n")
 	if got := sample().Markdown(); got != want {
 		t.Fatalf("Markdown:\n%s\nwant:\n%s", got, want)
@@ -130,7 +130,7 @@ func TestCopyPaste(t *testing.T) {
 	if got := runsOf(doc.Text().Slice(0, 2)); got != "*hi*" {
 		t.Fatalf("pasted HTML %q", got)
 	}
-	tt.Command("pasteAndMatchStyle")
+	tt.Key(ui.Cmd|ui.Shift|ui.Alt, ui.KeyV)
 	if got := runsOf(doc.Text().Slice(0, 4)); got != "*hihi*" {
 		t.Fatalf("pasted matching the style %q", got)
 	}
@@ -171,7 +171,7 @@ func TestParseRTF(t *testing.T) {
 	if r := runsOf(got.Slice(first, 39)); r != "Plain |*bold*| and |_italic_|, café € |[site]| end." {
 		t.Fatalf("runs %q", r)
 	}
-	if st := got.ParagraphStyleAt(45); st.Align != ui.Center {
+	if st := got.ParagraphStyleAt(45); st.Align != AlignCenter {
 		t.Fatalf("centered: %+v", st)
 	}
 	if st := got.ParagraphStyleAt(got.Len()); st.List != Bullets {
@@ -415,29 +415,5 @@ func TestHTMLUnderItem(t *testing.T) {
 		if got := ParseHTML(html); dump(got) != dump(want) {
 			t.Errorf("%s reads\n%s want\n%s", html, dump(got), dump(want))
 		}
-	}
-}
-
-// OnPaste sees every paste, by key and by menu command, before the text
-// changes, and one it takes changes nothing.
-func TestOnPasteTakesThePaste(t *testing.T) {
-	doc := NewDocument(Text{})
-	var asked int
-	take := true
-	tt := ui.NewTester(func(c *ui.Context) {
-		EditorBase(c, doc, EditorOptions{OnPaste: func() bool { asked++; return take }}).Fill()
-	}, 500, 400)
-	tt.Press(250, 200)
-	tt.Release(250, 200)
-	tt.SetClipboard("pasted")
-	tt.Key(ui.Cmd, ui.KeyV)
-	tt.Command("paste")
-	if asked != 2 || doc.Text().String() != "" {
-		t.Fatalf("asked %d times, text %q: a paste taken changed the text", asked, doc.Text().String())
-	}
-	take = false
-	tt.Key(ui.Cmd, ui.KeyV)
-	if got := doc.Text().String(); got != "pasted" {
-		t.Fatalf("a paste left alone made %q", got)
 	}
 }

@@ -9,7 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 // What a language server gives an editor, as Zed shows it: completions,
@@ -35,14 +35,6 @@ type Completion struct {
 	Kind   CompletionKind
 	// Insert replaces the word before the caret, Label when empty.
 	Insert string
-	// Replace, when set, is the range Insert replaces in its place, as a
-	// language server's textEdit: the offsets of the text the completion
-	// was requested for.
-	Replace *Range
-	// Additional are edits the completion makes with it beyond the
-	// insertion, as an import it adds: a language server's
-	// additionalTextEdits.
-	Additional []Edit
 	// Snippet inserts a parsed template, overriding Insert and Label.
 	// Kind alone only chooses an icon; it never interprets Insert.
 	Snippet *Snippet
@@ -102,14 +94,10 @@ type Inlay struct {
 	// Trailing marks text at the end of a line, such as a diagnostic or
 	// a blame: the caret stays before it and a selection to the end of
 	// the line does not cover it, as for a suggestion.
-	// Hovering rendered trailing text still targets the source line end.
 	Trailing bool
 	// Ellipsis shortens trailing text to the room left on its last display
 	// row rather than wrapping it onto another row. Empty disables elision.
 	Ellipsis string
-	// Click runs when the inlay is clicked, which takes the click away
-	// from the text, as a blame's opening its commit.
-	Click func()
 }
 
 // completions is the list of completions the editor shows.
@@ -322,32 +310,18 @@ func (ed *editor) acceptCompletion() bool {
 	typed := ed.slice(cc.at, p.head)
 	cc.close()
 	// The word typed goes where the other carets have it before them too,
-	// as Zed's; elsewhere the completion goes in at the caret. A range of
-	// its own, as a language server's textEdit, replaces that instead.
+	// as Zed's; elsewhere the completion goes in at the caret.
 	var edits []Edit
-	if it.Replace != nil {
-		edits = append(edits, Edit{Start: it.Replace.Start, End: it.Replace.End, Text: ins})
-	} else {
-		for _, s := range ed.sels {
-			a := s.start()
-			if s.head-n >= 0 && ed.slice(s.head-n, s.head) == typed {
-				a = s.head - n
-			}
-			edits = append(edits, Edit{Start: a, End: s.end(), Text: ins})
+	for _, s := range ed.sels {
+		a := s.start()
+		if s.head-n >= 0 && ed.slice(s.head-n, s.head) == typed {
+			a = s.head - n
 		}
+		edits = append(edits, Edit{Start: a, End: s.end(), Text: ins})
 	}
 	if it.Snippet != nil {
-		return ed.insertSnippetExtra(it.Snippet, edits, it.Additional)
+		return ed.insertSnippet(it.Snippet, edits)
 	}
-	// Its additional edits go with it in one step, undone together. An
-	// edit of no range at an offset goes before one of a range there.
-	edits = append(edits, it.Additional...)
-	slices.SortStableFunc(edits, func(a, b Edit) int {
-		if a.Start != b.Start {
-			return a.Start - b.Start
-		}
-		return a.End - b.End
-	})
 	sels := slices.Clone(ed.sels)
 	ed.apply(edits, editOther, func(move func(int, bias) int) []sel {
 		for i := range sels {
@@ -359,62 +333,13 @@ func (ed *editor) acceptCompletion() bool {
 	return true
 }
 
-// SignatureHelpRequest asks for the signature of the call whose
-// arguments the caret is in, as the text typed asks.
-type SignatureHelpRequest struct {
-	Offset  int
-	Version uint64
-}
-
-// signature is the card showing the signature of the call the caret is
-// in.
-type signature struct {
-	shown bool
-	// start and end are the call's range, which the caret stays in
-	// while the card shows.
-	start, end int
-	text       string
-	build      func(c *ui.Context)
-	asked      int // the offset a request was made for
-	focused    bool
-}
-
-func (s *signature) open() bool { return s.shown }
-
-func (s *signature) close() {
-	s.shown, s.build, s.text = false, nil, ""
-	s.start, s.end, s.asked = 0, 0, -1
-}
-
-// showSignature shows the signature of the call of the range start to
-// end, which the card points at.
-func (ed *editor) showSignature(start, end int, text string, build func(c *ui.Context)) {
-	ed.sig.shown = true
-	ed.sig.start, ed.sig.end = start, end
-	ed.sig.text, ed.sig.build = text, build
-	ed.sig.focused = false
-	ed.needsBuild = true
-}
-
-// requestSignature asks the app for the signature of the call the
-// newest caret is in.
-func (ed *editor) requestSignature() bool {
-	if ed.o.onSignatureHelp == nil {
-		return false
-	}
-	off := ed.primary().head
-	ed.sig.asked = off
-	ed.o.onSignatureHelp(SignatureHelpRequest{Offset: off, Version: ed.view.version})
-	return true
-}
-
 // hover is the popover of what the text under the pointer is, and
 // the diagnostics there.
 type hover struct {
 	shown   bool
 	start   int
 	end     int
-	build   func(c *ui.Context)
+	build   func()
 	text    string
 	asked   int // the offset a request was made for
 	restAt  time.Time
@@ -431,9 +356,6 @@ type hover struct {
 	// keeps it.
 	hideAt  time.Time
 	focused bool
-	// anchor, when set, is an application hover opened synchronously from a
-	// line annotation's details button instead of a source-text range.
-	anchor *lineAnnotationHoverAnchor
 }
 
 // defaultHoverDelay is how long the pointer rests before a hover is asked
@@ -449,7 +371,6 @@ func (h *hover) open() bool { return h.shown }
 
 func (h *hover) close() {
 	h.shown, h.build, h.text, h.diags, h.byPointer = false, nil, "", nil, false
-	h.anchor = nil
 	h.hideAt, h.focused = time.Time{}, false
 	h.asked = -1
 	h.pending = false
@@ -479,41 +400,6 @@ func (ed *editor) requestHover(off int) bool {
 	return ed.o.onHover != nil || len(ed.hover.diags) > 0
 }
 
-// gotoDiagnostic moves the caret to the next diagnostic after it (dir
-// 1) or the one before, wrapping around the ends of the text. The
-// diagnostics are those SetDiagnostics sorted by their start.
-func (ed *editor) gotoDiagnostic(dir int) bool {
-	if len(ed.diags) == 0 {
-		return false
-	}
-	head := ed.primary().head
-	target := -1
-	if dir > 0 {
-		for i, d := range ed.diags {
-			if d.Start > head {
-				target = i
-				break
-			}
-		}
-		if target < 0 {
-			target = 0
-		}
-	} else {
-		for i := len(ed.diags) - 1; i >= 0; i-- {
-			if ed.diags[i].Start < head {
-				target = i
-				break
-			}
-		}
-		if target < 0 {
-			target = len(ed.diags) - 1
-		}
-	}
-	d := ed.diags[target]
-	ed.setSels([]sel{ed.newSel(d.Start, d.Start)}, revealCenter)
-	return true
-}
-
 // diagnosticsAt returns the diagnostics holding off.
 func (ed *editor) diagnosticsAt(off int) []Diagnostic {
 	var out []Diagnostic
@@ -526,7 +412,7 @@ func (ed *editor) diagnosticsAt(off int) []Diagnostic {
 }
 
 // SeverityColor returns the color of diagnostics of a severity.
-func (ct *Theme) SeverityColor(s Severity) ui.Color {
+func (ct *Theme) SeverityColor(s Severity) style.Color {
 	switch s {
 	case SeverityWarning:
 		return ct.Warning
@@ -610,11 +496,7 @@ func (v *view) inlaysChanged(old []inlay) {
 		for j < len(b) && b[j].at == at {
 			j++
 		}
-		// The click handler is left out: it changes no width, and a func is
-		// not comparable.
-		if !slices.EqualFunc(a[:i], b[:j], func(x, y inlay) bool {
-			return x.at == y.at && x.text == y.text && x.kind == y.kind && x.ellipsis == y.ellipsis
-		}) {
+		if !slices.Equal(a[:i], b[:j]) {
 			line := v.text.LineOf(at)
 			v.measured.forget(line, line)
 		}
@@ -631,7 +513,7 @@ func (ed *editor) setInlays(hints []Inlay) {
 		if h.Trailing {
 			kind = inlayTrailing
 		}
-		ed.view.inlays = append(ed.view.inlays, inlay{at: h.Offset, text: h.Text, kind: kind, ellipsis: h.Ellipsis, click: h.Click})
+		ed.view.inlays = append(ed.view.inlays, inlay{at: h.Offset, text: h.Text, kind: kind, ellipsis: h.Ellipsis})
 	}
 	sortInlays(ed.view.inlays)
 	ed.view.inlaysChanged(old)

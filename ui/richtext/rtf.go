@@ -4,8 +4,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // ParseRTF returns the attributed text of a document in Rich Text Format,
@@ -96,7 +94,6 @@ func (r *rtfReader) endParagraph(always bool) {
 	}
 	p := r.cur
 	p.Style.Align = r.state.para.Align
-	p.Style.Justify = r.state.para.Justify
 	if r.listed {
 		m := strings.TrimSpace(r.marker.String())
 		p.Style.List = Bullets
@@ -248,14 +245,12 @@ func (r *rtfReader) control(word string, num int, hasNum bool) {
 		}
 	case "pard":
 		st.para = ParagraphStyle{}
-	case "ql":
-		st.para.Align, st.para.Justify = ui.Start, false
-	case "qj":
-		st.para.Align, st.para.Justify = ui.Start, true
+	case "ql", "qj":
+		st.para.Align = AlignStart
 	case "qc":
-		st.para.Align, st.para.Justify = ui.Center, false
+		st.para.Align = AlignCenter
 	case "qr":
-		st.para.Align, st.para.Justify = ui.End, false
+		st.para.Align = AlignEnd
 	case "plain":
 		st.a, st.hide = Attributes{}, false
 	case "b":
@@ -272,12 +267,6 @@ func (r *rtfReader) control(word string, num int, hasNum bool) {
 		st.a.Underline = false
 	case "strike", "striked":
 		st.a.Strikethrough = on
-	case "super":
-		st.a.Script = ScriptSuper
-	case "sub":
-		st.a.Script = ScriptSub
-	case "nosupersub":
-		st.a.Script = ScriptNone
 	case "tab", "cell":
 		r.emit("\t")
 	case "row":

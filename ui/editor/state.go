@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,7 +22,7 @@ type State struct {
 	Buffer *Buffer
 	// Font is the editor's font: the system's monospaced font of 13 DIPs
 	// when zero.
-	Font ui.Font
+	Font Font
 	// LineHeight is the height of lines as a multiple of the font's size,
 	// 1.5 when 0.
 	LineHeight float32
@@ -95,7 +96,7 @@ type State struct {
 	// their bars and thumbs, their corners and shortest thumb. Its zero
 	// fields follow the theme's; its TrackWidth, 0, is 10 DIPs unless the
 	// theme's style sets one, as the editor's bar has always been.
-	Scrollbar ui.ScrollbarStyle
+	Scrollbar ScrollbarStyle
 	// Placeholder shows while the buffer is empty.
 	Placeholder string
 	// Label names the editor for assistive technology.
@@ -106,13 +107,6 @@ type State struct {
 	// Bindings add key bindings, or replace the default ones for their
 	// keys (DefaultBindings).
 	Bindings []Binding
-	// Snippets are the app's snippets by the prefix that expands one
-	// where the caret follows it, as "for" for a loop: Tab replaces the
-	// prefix with the snippet and steps through its fields, as a
-	// completion's snippet does. Elsewhere Tab indents as it always
-	// does.
-	Snippets map[string]*Snippet
-
 	// MultiCursorModifier is the modifier whose click adds or takes away a
 	// caret and, with Shift, whose drag selects columns: ui.Alt (the
 	// default, when zero) or ui.Cmd (Ctrl off macOS), which moves
@@ -130,16 +124,6 @@ type State struct {
 	// OnHover asks the app what to show for the text under the pointer
 	// once it rests there: answer with ShowHover.
 	OnHover func(HoverRequest)
-	// OnSignatureHelp is asked as the text typed asks for the signature
-	// of a call, at its '(': give it with ShowSignatureHelp.
-	OnSignatureHelp func(SignatureHelpRequest)
-	// OnCodeActions is asked what can be done to the text at the caret
-	// (CodeActions): give what can with ShowCodeActions.
-	OnCodeActions func(CodeActionRequest)
-	// OnRename is asked what the caret is on to rename (Rename), and
-	// again with the new name the bar typed: apply the edits it makes
-	// with ApplyEdits.
-	OnRename func(RenameRequest)
 	// HoverDelay is how long the pointer rests on the text before the
 	// hover is asked for: a tooltip's, 600 ms, when zero or less.
 	HoverDelay time.Duration
@@ -167,14 +151,6 @@ type State struct {
 	// GutterMarks marks lines in the gutter, as breakpoints or
 	// bookmarks: a dot of their color.
 	GutterMarks []GutterMark
-	// LineAnnotationWidth reserves room for SetLineAnnotations to the left
-	// of the line numbers. Zero hides the annotation column; on a narrow
-	// editor the column is capped so the source text retains room.
-	LineAnnotationWidth float32
-	// OnLineAnnotationResize is called with the clamped width as the pointer
-	// drags the annotation column's trailing separator. Assign it to
-	// LineAnnotationWidth to retain the new width on the next frame.
-	OnLineAnnotationResize func(width float32)
 	// LineBackgrounds fill the rows of lines with colors, under the
 	// text and the selections, as the statement a key runs: not the
 	// gutter, nor the lines folds hide. They keep their line numbers as
@@ -188,21 +164,13 @@ type State struct {
 	// where they are as the text is edited: compute them again when the
 	// buffer's Version changes.
 	TextBackgrounds []TextBackground
-	// SemanticTokens optionally override syntax colors for byte ranges,
-	// using the editor's existing token palette.
-	SemanticTokens []SemanticToken
-	// Symbols are the named parts of the text: the bar GoToSymbol opens
-	// finds one, and an app's own outline lists them. The app gives them,
-	// as the SemanticTokens.
-	Symbols     []Symbol
-	minimapDrag minimapDragState
 	// OnInput sees each input event before the editor, as keys for a
 	// mode of the app's such as Vim's: returning true takes it, and the
 	// editor leaves it. Text typed at the carets comes as InputText;
 	// what an input method composes, commits or replaces, as the accents
 	// of press and hold, goes to the editor alone. The key after the
 	// first of a chord of Bindings, as Cmd+K Cmd+0, is the chord's.
-	OnInput func(ev ui.InputEvent) bool
+	OnInput func(ev InputEvent) bool
 	// NoInputMethod turns the system's input methods off while the
 	// editor has the keyboard (ui's InputMethod): keys type the
 	// characters of the keyboard's layout, which come to OnInput as
@@ -211,25 +179,17 @@ type State struct {
 	// off: there they compose in the text still.
 	NoInputMethod bool
 
-	// RenderFindBar, RenderGoToLine, RenderPalette, RenderSymbols,
-	// RenderSignature, RenderCompletions and RenderHover build the
-	// editor's find bar, go to line bar, command palette, go to symbol
-	// bar, signature card, completions and hovers in place of its own
-	// (DefaultFindBar, DefaultGoToLine, DefaultPalette, DefaultSymbols,
-	// DefaultSignature, DefaultCompletions and DefaultHover, which they
-	// can call to wrap them): each is given the element the editor
-	// places, as a toolbar over its top right corner or a list below the
-	// caret, to style and fill, and a handle to what the part shows and
-	// does.
-	RenderFindBar     func(c *ui.Context, bar ui.Element, f *FindBar)
-	RenderGoToLine    func(c *ui.Context, bar ui.Element, g *GoToLineBar)
-	RenderPalette     func(c *ui.Context, bar ui.Element, p *PaletteBar)
-	RenderSymbols     func(c *ui.Context, bar ui.Element, s *SymbolBar)
-	RenderSignature   func(c *ui.Context, card ui.Element, s *SignatureCard)
-	RenderActions     func(c *ui.Context, panel ui.Element, m *ActionMenu)
-	RenderRename      func(c *ui.Context, bar ui.Element, b *RenameBar)
-	RenderCompletions func(c *ui.Context, panel ui.Element, m *CompletionMenu)
-	RenderHover       func(c *ui.Context, panel ui.Element, h *HoverCard)
+	// RenderFindBar, RenderGoToLine, RenderCompletions and RenderHover
+	// build the editor's find bar, go to line bar, completions and hovers
+	// in place of its own (DefaultFindBar, DefaultGoToLine,
+	// DefaultCompletions and DefaultHover, which they can call to wrap
+	// them): each is given the element the editor places, as a toolbar
+	// over its top right corner or a list below the caret, to style and
+	// fill, and a handle to what the part shows and does.
+	RenderFindBar     func(bar ui.Element, f *FindBar)
+	RenderGoToLine    func(bar ui.Element, g *GoToLineBar)
+	RenderCompletions func(panel ui.Element, m *CompletionMenu)
+	RenderHover       func(panel ui.Element, h *HoverCard)
 
 	ed editor
 }
@@ -293,7 +253,7 @@ const (
 // GutterMark marks a line in the gutter.
 type GutterMark struct {
 	Line  int
-	Color ui.Color
+	Color style.Color
 }
 
 // LineBackground fills lines First to Last, from 0, with Color. The lines
@@ -301,7 +261,7 @@ type GutterMark struct {
 // above them doesn't move them.
 type LineBackground struct {
 	First, Last int
-	Color       ui.Color
+	Color       style.Color
 }
 
 // TextBackground fills bytes Start to End of the text with Color. Ranges
@@ -310,14 +270,7 @@ type LineBackground struct {
 // lines fills the text of each, not past its end.
 type TextBackground struct {
 	Start, End int
-	Color      ui.Color
-}
-
-// SemanticToken colors bytes Start to End as Kind through the editor's
-// normal theme, so external semantic highlighting matches its lexer.
-type SemanticToken struct {
-	Start, End int
-	Kind       TokenKind
+	Color      style.Color
 }
 
 func (st *State) options() options {
@@ -334,19 +287,12 @@ func (st *State) options() options {
 		scrollPastEnd: !st.NoScrollPastEnd && !st.FitContent, scrollMargin: scrollMargin,
 		keepScrollbars: st.KeepScrollbars, hideScrollbars: st.NoScrollbars, scrollbar: st.Scrollbar,
 		autoClose: !st.NoAutoClose, folding: !st.NoFolding, activeLine: !st.NoActiveLine, cursorShape: st.CursorShape, fitContent: st.FitContent,
-		placeholder: st.Placeholder, label: st.Label, theme: st.Theme, bindings: st.Bindings, multiCursorModifier: st.MultiCursorModifier, snippets: st.Snippets, gutterMarks: st.GutterMarks,
-		backgrounds: st.LineBackgrounds, textBgs: st.TextBackgrounds, semantic: st.SemanticTokens, symbols: st.Symbols, diffBase: st.DiffBase, onCompletion: st.OnCompletion, onHover: st.OnHover, onSignatureHelp: st.OnSignatureHelp, onCodeActions: st.OnCodeActions, onRename: st.OnRename, onDefinition: st.OnDefinition,
-		lineAnnotations: st.ed.lineAnnotations, lineAnnotationWidth: st.LineAnnotationWidth,
-		onLineAnnotationResize: st.OnLineAnnotationResize,
-		hoverDelay:             st.HoverDelay, noPointerHover: st.NoPointerHover,
+		placeholder: st.Placeholder, label: st.Label, theme: st.Theme, bindings: st.Bindings, multiCursorModifier: st.MultiCursorModifier, gutterMarks: st.GutterMarks,
+		backgrounds: st.LineBackgrounds, textBgs: st.TextBackgrounds, diffBase: st.DiffBase, onCompletion: st.OnCompletion, onHover: st.OnHover, onDefinition: st.OnDefinition,
+		hoverDelay: st.HoverDelay, noPointerHover: st.NoPointerHover,
 		noDefinitionClick: st.NoDefinitionClick, noDefinitionLink: st.NoDefinitionLink,
 		onGutterClick: st.OnGutterClick, contextMenu: st.ContextMenu, onInput: st.OnInput, noInputMethod: st.NoInputMethod, minDigits: gutterDigits(st.GutterDigits),
 		renderFindBar: st.RenderFindBar, renderGoToLine: st.RenderGoToLine,
-		renderPalette:     st.RenderPalette,
-		renderSymbols:     st.RenderSymbols,
-		renderSignature:   st.RenderSignature,
-		renderActions:     st.RenderActions,
-		renderRename:      st.RenderRename,
 		renderCompletions: st.RenderCompletions, renderHover: st.RenderHover,
 	}
 }
@@ -354,6 +300,7 @@ func (st *State) options() options {
 // Selections returns the editor's selections, in order.
 func (st *State) Selections() []Selection {
 	st.ensure()
+	st.ed.track()
 	out := make([]Selection, len(st.ed.sels))
 	for i, s := range st.ed.sels {
 		out[i] = Selection{Anchor: s.anchor, Head: s.head}
@@ -362,9 +309,11 @@ func (st *State) Selections() []Selection {
 }
 
 // Selection returns the newest selection, the one input methods and
-// scrolling follow.
+// scrolling follow. Like Selections, CursorPos and SelectedText, a
+// binding reading it follows the selections.
 func (st *State) Selection() Selection {
 	st.ensure()
+	st.ed.track()
 	p := st.ed.primary()
 	return Selection{Anchor: p.anchor, Head: p.head}
 }
@@ -394,12 +343,14 @@ func (st *State) Cursor() int { return st.Selection().Head }
 // CursorPos returns the line and column of the newest caret.
 func (st *State) CursorPos() Pos {
 	st.ensure()
+	st.ed.track()
 	return posOf(st.ed.view.text, st.ed.primary().head)
 }
 
 // SelectedText returns the text of the selections, joined by newlines.
 func (st *State) SelectedText() string {
 	st.ensure()
+	st.ed.track()
 	return st.ed.selectedText()
 }
 
@@ -522,7 +473,7 @@ func (st *State) Rect(off int) (ui.Rect, bool) {
 func (st *State) OffsetAt(p ui.Point) (int, bool) {
 	st.ensure()
 	ed := &st.ed
-	if !(ui.Rect{W: ed.r.W, H: ed.r.H}).Contains(p.X, p.Y) || ed.regionAt(p.X, p.Y) != regionText {
+	if !(ui.Rect{W: ed.r.W, H: ed.r.H}).Contains(p) || ed.regionAt(p.X, p.Y) != regionText {
 		return 0, false
 	}
 	v := &ed.view
@@ -539,7 +490,7 @@ func (st *State) OffsetAt(p ui.Point) (int, bool) {
 		}
 		cr := ed.standInCaretRect(rep)
 		r := ui.Rect{X: cr.X + ed.textX - ed.scrollX, Y: cr.Y - scrollY, W: cr.W, H: cr.H}
-		if r.Contains(p.X, p.Y) {
+		if r.Contains(p) {
 			return rep.Start, true
 		}
 		return 0, false
@@ -728,30 +679,13 @@ func (st *State) ShowCompletions(start int, items []Completion) {
 
 // ShowHover shows what the text from start to end is: text in the
 // editor's font, and what build adds, as a hover of a language server.
-// Called synchronously from a LineAnnotation's DetailsClick, it attaches the
-// hover to that details button instead of the source range.
-func (st *State) ShowHover(start, end int, text string, build func(c *ui.Context)) {
+func (st *State) ShowHover(start, end int, text string, build func()) {
 	st.ensure()
 	h := &st.ed.hover
 	h.shown, h.start, h.end, h.text, h.build = true, start, end, text, build
-	h.anchor = nil
-	if anchor := st.ed.annotationActionAnchor; anchor != nil {
-		copy := *anchor
-		h.anchor = &copy
-	}
 	if h.diags == nil {
 		h.diags = st.ed.diagnosticsAt(start)
 	}
-}
-
-// ShowSignatureHelp shows the signature of the call whose arguments
-// the caret is in: a card pointing at the range start to end, with text
-// in the editor's font and what build adds, as a language server's. It
-// goes on Escape, or when the caret leaves the range.
-func (st *State) ShowSignatureHelp(start, end int, text string, build func(c *ui.Context)) {
-	st.ensure()
-	st.ed.sync()
-	st.ed.showSignature(start, end, text, build)
 }
 
 // SetInlays shows inlay hints in the lines, as types and parameter
@@ -776,6 +710,8 @@ func (st *State) SetInlays(inlays []Inlay) {
 func (st *State) SetReplacements(rs []Replacement) {
 	st.ensure()
 	st.ed.setReplacements(rs)
+	// Their elements are made again with the Content set now.
+	st.ed.dropElems(false)
 }
 
 // Replacements returns the replacements shown, where the edits since
@@ -797,6 +733,7 @@ func (st *State) Replacements() []Replacement { return slices.Clone(st.ed.view.r
 func (st *State) SetBlocks(blocks []Block) {
 	st.ensure()
 	st.ed.setBlocks(blocks)
+	st.ed.dropElems(true)
 }
 
 // Blocks returns the blocks shown, where the edits since moved them.
@@ -859,10 +796,25 @@ func (st *State) ensure() {
 		st.Buffer = NewBuffer("")
 	}
 	ed := &st.ed
+	t := ed.uiTheme
+	if t == nil {
+		t = ui.LightTheme()
+	}
 	if ed.view.buf != st.Buffer || ed.sels == nil {
-		ed.init(st.Buffer, st.options(), ui.LightTheme())
+		if ed.unwatch != nil && ed.view.buf != st.Buffer {
+			// Another buffer: the editor follows its edits now.
+			ed.unwatch()
+			ed.unwatch = st.Buffer.watch(ed.watchBuffer)
+		}
+		ed.init(st.Buffer, st.options(), t)
+	} else if ed.opts != nil {
+		ed.o = ed.opts()
+	} else {
+		ed.o = st.options()
 	}
 	ed.sync()
+	// What the caller changes shows in the next frame.
+	ed.update()
 }
 
 // gutterDigits is the gutter's digits for State.GutterDigits: three when it
@@ -873,3 +825,18 @@ func gutterDigits(n int) int {
 	}
 	return n
 }
+
+// Version returns the version of the buffer's text: a binding reading it
+// follows the edits, as a status bar of the line count or a file's mark
+// of unsaved changes (Buffer.Modified).
+func (st *State) Version() uint64 {
+	st.ensure()
+	st.ed.track()
+	return st.Buffer.Version()
+}
+
+// Refresh shows the State's options as they are now: an editor reads its
+// fields as it is made, and as the State's methods are called, so a
+// change of a field alone shows once Refresh is called, as the editor is
+// retained, not built again every frame.
+func (st *State) Refresh() { st.ensure() }

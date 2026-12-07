@@ -1,91 +1,41 @@
 package richtext
 
 import (
-	"math"
-	"slices"
-
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
-
-// contrastSpans adjusts the painted foreground of runs with a background.
-// The default color takes black or white where it is not legible on it, as
-// text on a highlight. A color the document or a span hook gives is the
-// user's choice, as red text on a green highlight: it is kept unless it is
-// all but invisible there (visibleContrast).
-func (look *look) contrastSpans(spans []ui.Span, style ParagraphStyle) []ui.Span {
-	base := look.background
-	if style.Callout != "" {
-		base = look.CalloutBackground.Over(base)
-	}
-	if style.CodeBlock {
-		base = look.CodeBlockBackground.Over(base)
-	}
-	if style.Row == HeaderRow {
-		base = look.TableHeaderBackground.Over(base)
-	}
-	cloned := false
-	for i, s := range spans {
-		if s.Background.A == 0 {
-			continue
-		}
-		foreground := s.Color
-		if foreground.A == 0 {
-			foreground = look.Text
-		} else if back := s.Background.Over(base); contrast(foreground.Over(back), back) >= visibleContrast {
-			continue
-		}
-		if legible := s.Background.Over(base).LegibleText(foreground); legible != foreground {
-			if !cloned {
-				spans = slices.Clone(spans)
-				cloned = true
-			}
-			spans[i].Color = legible
-		}
-	}
-	return spans
-}
 
 // Theme is how the editor's text looks: its colors, the font of code, the
 // styles of headings, and the room of paragraphs, lists, quotations and
-// blocks of code. What it leaves zero takes the value of DefaultTheme for
-// the window's theme, so that a theme sets only what it changes:
+// blocks of code. What it leaves zero takes the value of DefaultTheme, so
+// that a theme sets only what it changes:
 //
-//	richtext.Editor(c, doc, richtext.EditorOptions{Theme: &richtext.Theme{Link: ui.Hex("#7c3aed")}})
+//	richtext.Editor(doc, richtext.EditorOptions{Theme: &richtext.Theme{Link: s.Hex("#7c3aed")}})
 //
-// Lengths in ems are times the editor's font size (EditorOptions.Font).
+// Its colors may be the window theme's (style.Palette), which follow its
+// appearance. Lengths in ems are times the editor's font size
+// (EditorOptions.FontSize).
 type Theme struct {
 	// Text colors text, Muted the placeholder, the text of tasks done and
 	// the boxes of those to do, and Link links.
-	Text, Muted, Link ui.Color
+	Text, Muted, Link style.Color
 	// Caret colors the caret, and Selection is behind the text selected.
-	Caret, Selection ui.Color
+	Caret, Selection style.Color
 
 	// CodeFont is the family of code, the system's monospaced font when
 	// empty, and CodeSize its size in ems: 0.92. Code colors code, within
 	// text and in blocks, the Text color by default.
 	CodeFont string
 	CodeSize float32
-	Code     ui.Color
-	// InlineCode colors code within text, in place of Code. Zero is Code.
-	InlineCode ui.Color
-	// CodePadding is the room in DIPs beside code within text, which also
-	// shows apart the two places of the caret at its edges. Zero is none.
-	CodePadding float32
+	Code     style.Color
 	// CodeBackground is behind code within text, which it hugs with
 	// rounded corners.
-	CodeBackground ui.Color
+	CodeBackground style.Color
 	// CodeBlockBackground fills blocks of code, with corners of
 	// CodeBlockRadius ems (0.3) and CodeBlockPadding ems of room inside:
 	// 0.7 across, and 0.5 at their top and bottom.
-	CodeBlockBackground ui.Color
+	CodeBlockBackground style.Color
 	CodeBlockRadius     float32
 	CodeBlockPadding    [2]float32
-	// CalloutBackground fills alert quotations, with corners of
-	// CalloutRadius ems (0.35) and CalloutPadding ems inside (0.7 across,
-	// 0.5 down). CalloutText colors their text, Text by default.
-	CalloutBackground, CalloutText ui.Color
-	CalloutRadius                  float32
-	CalloutPadding                 [2]float32
 
 	// TableHeaderWeight is the weight of a table's header: 700.
 	TableHeaderWeight int
@@ -94,7 +44,7 @@ type Theme struct {
 	// CodeBlockBackground by default. TableCellPadding is the room around
 	// a cell's text, in ems: 0.6 across and 0.4 down. TableSpacing is the
 	// room above and below a table, in ems: 0.6; its rows touch.
-	TableBorder, TableHeaderBackground ui.Color
+	TableBorder, TableHeaderBackground style.Color
 	TableCellPadding                   [2]float32
 	TableSpacing                       float32
 
@@ -104,13 +54,11 @@ type Theme struct {
 	// FirstLineIndent indents the first line of a body paragraph by that
 	// many ems, as printed prose sets paragraphs apart, but for the first
 	// after a heading, a list, a block of code, a paragraph aligned
-	// otherwise (a centered scene break) or an empty one, or the first of
-	// a quotation, which nothing needs to set apart: 0, none. Only
-	// paragraphs aligned at the start take it.
+	// otherwise or an empty one: 0, none.
 	FirstLineIndent float32
-	// ParagraphSpacing is the room between two body paragraphs, in ems, as
-	// prose on screens sets paragraphs apart instead: 0, none. A body
-	// paragraph is one that is not a heading, an item of a list or code.
+	// ParagraphSpacing is the room between two body paragraphs, in ems: 0,
+	// none. A body paragraph is one that is not a heading, an item of a
+	// list, a row or code.
 	ParagraphSpacing float32
 
 	// Indent is how far a level of a list or of indentation goes, in ems,
@@ -119,18 +67,14 @@ type Theme struct {
 	// Marker colors the bullets and numbers of lists, the Text color by
 	// default. Checkbox fills the boxes of tasks done, and Checkmark draws
 	// their checks: white.
-	Marker, Checkbox, Checkmark ui.Color
+	Marker, Checkbox, Checkmark style.Color
 	// QuoteBar colors the bar along quotations, QuoteBarWidth DIPs wide
 	// (3), and QuoteText their text, the Muted color by default.
-	QuoteBar, QuoteText ui.Color
+	QuoteBar, QuoteText style.Color
 	QuoteBarWidth       float32
-	// RuleColor draws horizontal rules, RuleWidth DIPs thick (1).
-	RuleColor ui.Color
-	RuleWidth float32
 
 	// Padding is the room around the text of an Editor, in DIPs across
-	// and down: the window theme's Space(3) and Space(2.5). An EditorBase
-	// has none, its room the app's.
+	// and down: 12 and 10. An EditorBase has none, its room the app's.
 	Padding [2]float32
 }
 
@@ -140,65 +84,57 @@ type HeadingStyle struct {
 	Size   float32
 	Weight int
 	// Color colors them, the Text color by default.
-	Color ui.Color
+	Color style.Color
 	// Top is the room above them in ems of their size, unless they start
 	// the text: 0.6. Bottom is that below them in ems of the text: 0.25.
 	Top, Bottom float32
-	// LineHeight is the height of their lines in ems of their size, as a
-	// type scale gives a heading tighter leading than the text's; zero
-	// takes the text's (EditorOptions.Font.LineHeight). A line is never
-	// shorter than its font's ascent and descent, which differ from one
-	// platform's font to another's (Segoe UI's are 1.33 ems).
+	// LineHeight is the height of their lines in ems of their size; zero
+	// takes the text's.
 	LineHeight float32
 }
 
 // headingSizes are the default sizes of headings, in ems.
 var headingSizes = [6]float32{1.8, 1.45, 1.2, 1.1, 1, 0.9}
 
-// DefaultTheme returns the editor's theme in a window's theme: its text,
+// DefaultTheme returns the editor's theme: the window theme's text,
 // muted, accent, selection and border colors, code tinted with its text
 // color, and headings from 1.8 times the text down to 0.9.
-func DefaultTheme(t *ui.Theme) *Theme {
-	th := defaultTheme(t)
+func DefaultTheme() *Theme {
+	th := defaultTheme()
 	return &th
 }
 
-func defaultTheme(t *ui.Theme) Theme {
+func defaultTheme() Theme {
+	p := style.Palette
 	th := Theme{
-		Text:                t.Text,
-		Muted:               t.TextMuted,
-		Link:                t.Accent,
-		Caret:               t.Accent,
-		Selection:           t.Selection,
+		Text:                p.Text,
+		Muted:               p.TextMuted,
+		Link:                p.Accent,
+		Caret:               p.Text,
+		Selection:           p.Selection,
 		CodeFont:            "monospace",
 		CodeSize:            0.92,
-		Code:                t.Text,
-		CodeBackground:      t.Text.Alpha(0.07),
-		CodeBlockBackground: t.Text.Alpha(0.07),
+		Code:                p.Text,
+		CodeBackground:      p.Text.Alpha(0.07),
+		CodeBlockBackground: p.Text.Alpha(0.07),
 		CodeBlockRadius:     0.3,
 		CodeBlockPadding:    [2]float32{0.7, 0.5},
-		CalloutBackground:   t.Accent.Alpha(0.09),
-		CalloutText:         t.Text,
-		CalloutRadius:       0.35,
-		CalloutPadding:      [2]float32{0.7, 0.5},
 		TableHeaderWeight:   700,
-		TableBorder:         t.Border,
+		TableBorder:         p.Border,
 		TableCellPadding:    [2]float32{0.6, 0.4},
 		TableSpacing:        0.6,
 		Indent:              1.7,
-		Marker:              t.Text,
-		Checkbox:            t.Accent,
-		Checkmark:           ui.RGB(255, 255, 255),
-		QuoteBar:            t.Border,
-		QuoteText:           t.TextMuted,
+		Marker:              p.Text,
+		Checkbox:            p.Accent,
+		Checkmark:           style.RGB(255, 255, 255),
+		QuoteBar:            p.Border,
+		QuoteText:           p.TextMuted,
 		QuoteBarWidth:       3,
-		RuleColor:           t.Border,
-		RuleWidth:           1,
-		Padding:             [2]float32{t.Space(3), t.Space(2.5)},
+		Padding:             [2]float32{12, 10},
 	}
 	th.TableHeaderBackground = th.CodeBlockBackground
 	for i, size := range headingSizes {
-		th.Headings[i] = HeadingStyle{Size: size, Weight: 700, Color: t.Text, Top: 0.6, Bottom: 0.25}
+		th.Headings[i] = HeadingStyle{Size: size, Weight: 700, Color: p.Text, Top: 0.6, Bottom: 0.25}
 	}
 	return th
 }
@@ -216,15 +152,15 @@ func resolve(th *Theme, def *Theme) Theme {
 			*v = d
 		}
 	}
-	c := func(v *ui.Color, d ui.Color) {
-		if *v == (ui.Color{}) {
+	c := func(v *style.Color, d style.Color) {
+		if !v.IsSet() {
 			*v = d
 		}
 	}
 	c(&out.Text, def.Text)
 	c(&out.Muted, def.Muted)
 	c(&out.Link, def.Link)
-	c(&out.Caret, def.Caret)
+	c(&out.Caret, out.Text)
 	c(&out.Selection, def.Selection)
 	if out.CodeFont == "" {
 		out.CodeFont = def.CodeFont
@@ -236,11 +172,6 @@ func resolve(th *Theme, def *Theme) Theme {
 	f(&out.CodeBlockRadius, def.CodeBlockRadius)
 	f(&out.CodeBlockPadding[0], def.CodeBlockPadding[0])
 	f(&out.CodeBlockPadding[1], def.CodeBlockPadding[1])
-	c(&out.CalloutBackground, def.CalloutBackground)
-	c(&out.CalloutText, out.Text)
-	f(&out.CalloutRadius, def.CalloutRadius)
-	f(&out.CalloutPadding[0], def.CalloutPadding[0])
-	f(&out.CalloutPadding[1], def.CalloutPadding[1])
 	if out.TableHeaderWeight == 0 {
 		out.TableHeaderWeight = def.TableHeaderWeight
 	}
@@ -266,31 +197,7 @@ func resolve(th *Theme, def *Theme) Theme {
 	c(&out.QuoteBar, def.QuoteBar)
 	c(&out.QuoteText, out.Muted)
 	f(&out.QuoteBarWidth, def.QuoteBarWidth)
-	c(&out.RuleColor, def.RuleColor)
-	f(&out.RuleWidth, def.RuleWidth)
 	f(&out.Padding[0], def.Padding[0])
 	f(&out.Padding[1], def.Padding[1])
 	return out
-}
-
-// visibleContrast is the contrast below which a chosen color of text is
-// changed for one legible on its background: its letters could not be told
-// from it.
-const visibleContrast = 1.5
-
-// contrast is WCAG's contrast ratio of two opaque colors.
-func contrast(a, b ui.Color) float64 {
-	l1, l2 := luminance(a), luminance(b)
-	return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
-}
-
-func luminance(c ui.Color) float64 {
-	ch := func(v uint8) float64 {
-		s := float64(v) / 255
-		if s <= 0.04045 {
-			return s / 12.92
-		}
-		return math.Pow((s+0.055)/1.055, 2.4)
-	}
-	return 0.2126*ch(c.R) + 0.7152*ch(c.G) + 0.0722*ch(c.B)
 }

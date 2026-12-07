@@ -390,12 +390,8 @@ func (ed *editor) inLineComment(off int) (int, bool) {
 	return marker, end == 0
 }
 
-// afterTyping asks for completions as a word is typed, and for the
-// signature of a call as its arguments begin.
+// afterTyping asks for completions as a word is typed.
 func (ed *editor) afterTyping(t string) {
-	if r, _ := utf8.DecodeRuneInString(t); r == '(' || r == ',' {
-		ed.requestSignature()
-	}
 	if ed.o.onCompletion == nil {
 		return
 	}
@@ -487,7 +483,7 @@ func (ed *editor) copy(cut bool) {
 		text.WriteString(p)
 	}
 	lastClip = clipboard{text: text.String(), pieces: pieces, lines: whole}
-	ed.services.WriteClipboard(lastClip.text)
+	ed.writeClipboard(lastClip.text)
 	if cut && !ed.o.readOnly {
 		ed.apply(edits, editOther, nil)
 	}
