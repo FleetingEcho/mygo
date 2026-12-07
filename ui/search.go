@@ -42,7 +42,7 @@ func SearchField(query *Signal[string]) *TextInputElement {
 				x := c.add(kindBox).baseStyle(
 					style.Width(16), style.Height(16), style.Radius(8), style.Background(style.Palette.TextMuted.Alpha(0.5)), style.Cursor(style.CursorDefault),
 					style.Hover(style.Background(style.Palette.TextMuted.Alpha(0.7))),
-				).Role(RoleButton).Label(l10n.Clear).OnClick(clear)
+				).Role(RoleButton).Label(l10n.Clear).Tooltip(l10n.Clear).OnClick(clear)
 				x.Draw(func(p *Painter, r Rect) { paintCross(p, r, 1.5, style.Palette.Background) })
 			})
 		})

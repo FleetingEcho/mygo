@@ -396,6 +396,17 @@ func (c *Context) SetMenuPresentation(p MenuPresentation) {
 	}
 }
 
+// PopoverMenuOpen reports whether a menu is drawn in the window for an
+// element: a PopoverMenu, a PopoverMenuButton's, or a ContextMenu's or
+// Menu's while the window draws its menus. A binding, memo or effect
+// reading it runs again as menus open and close, so that what a menu was
+// opened from stays, as controls that show under the pointer.
+func (c *Context) PopoverMenuOpen() bool {
+	readChanges(&c.e.menuSig)
+	t, _ := c.e.menuOpen.(*menuTrigger)
+	return t != nil && t.dm != nil
+}
+
 // ContextMenu gives the element a context menu, which build fills as it
 // opens. It opens where the element is clicked with the secondary button,
 // or Control-clicked on macOS, and below the element for the menu key or
@@ -704,6 +715,7 @@ func (t *menuTrigger) show(p Point, keys bool) {
 		t.dm = nil
 		if o, _ := e.menuOpen.(*menuTrigger); o == t {
 			e.menuOpen = nil
+			e.changed(e.menuSig)
 		}
 		t.open.Set(false)
 	}}
@@ -736,6 +748,7 @@ func (t *menuTrigger) show(p Point, keys bool) {
 	t.dm = dm
 	t.open.Set(true)
 	dm.show(keys)
+	e.changed(e.menuSig)
 	if !t.button && !keys && e.pressed == 0 {
 		// A context menu the pointer opened: releasing the button on an
 		// item chooses it.

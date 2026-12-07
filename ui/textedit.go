@@ -43,6 +43,9 @@ type textEdit struct {
 	doc  rope.Text
 	text string
 	bver uint64
+	// pending are the edits made since the last commit, for a buffer
+	// whose changes are followed (ChangesSince).
+	pending []TextEdit
 
 	// paras are the paragraphs, a line each (one for a TextInput), laid
 	// out in style ts at width (inf for none); hs their heights, measured
@@ -153,6 +156,9 @@ type textEdit struct {
 	// until asked; geo counts the changes of their places.
 	tracked *Signal[TextLines]
 	geo     uint64
+	// view tracks what a text area scrolls (TrackScrollViewport), nil
+	// until asked.
+	view *textViewport
 	// tr are the TextRanges, nil until given; rangeStyle styles them,
 	// set with them, so that apps without ranges link none of it.
 	tr         *textRanges
@@ -209,11 +215,14 @@ func newTextEdit(e *engine, id nodeID, value *Signal[string], buf *TextBuffer, m
 			sig.Get()
 			if v := buf.Version(); v != ed.bver {
 				// The app changed the buffer: the text is its, and the
-				// history of edits goes with the text it was of.
-				snap := buf.Snapshot()
+				// history of edits goes with the text it was of. The
+				// changes of a followed buffer are made where they are.
 				ed.setComposing("")
-				ed.load(rope.TextOf(snap.root))
-				ed.bver = snap.version
+				if !buf.tracking.Load() || !ed.followEdits() {
+					snap := buf.Snapshot()
+					ed.load(rope.TextOf(snap.root))
+					ed.bver = snap.version
+				}
 				ed.hist = textHistory{}
 				n := ed.n()
 				ed.caret, ed.anchor = min(ed.caret, n), min(ed.anchor, n)
@@ -373,6 +382,11 @@ func (ed *textEdit) replaceBytes(a, b int, s string) {
 	k0, k1 := 0, 0
 	if ed.multi {
 		k0, k1 = ed.doc.LineOf(a), ed.doc.LineOf(b)
+	}
+	if ed.buf != nil && ed.buf.tracking.Load() {
+		ed.pending = append(ed.pending, TextEdit{
+			Start: ed.runeOfByte(a), End: ed.runeOfByte(b), ByteStart: a, ByteEnd: b, Replacement: s,
+		})
 	}
 	ed.doc = ed.doc.Replace(a, b, s)
 	n := 1

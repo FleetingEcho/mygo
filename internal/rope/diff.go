@@ -1,72 +1,79 @@
 package rope
 
-// leaves calls fn with the text of each leaf of n in order, or from the last
-// when back is set, until it returns false.
-func leaves(n *Node, back bool, fn func(s string) bool) bool {
-	if n == nil {
-		return true
-	}
-	if n.left == nil {
-		return fn(n.text)
-	}
-	a, b := n.left, n.right
-	if back {
-		a, b = b, a
-	}
-	return leaves(a, back, fn) && leaves(b, back, fn)
-}
+import "unicode/utf8"
 
-// Common returns how many bytes a and b start with alike, and how many they
-// end with alike past those, so that b is a with the bytes between replaced.
-// Chunks the two trees share compare without their bytes being read.
-func Common(a, b *Node) (prefix, suffix int) {
-	if a == b {
-		return Sum(a).Bytes, 0
-	}
-	most := min(Sum(a).Bytes, Sum(b).Bytes)
-	prefix = alike(a, b, false, most)
-	suffix = alike(a, b, true, most-prefix)
-	return prefix, suffix
-}
-
-// alike counts the bytes a and b share from their start, or from their end,
-// up to most.
-func alike(a, b *Node, back bool, most int) int {
-	var rest []string
-	leaves(b, back, func(s string) bool { rest = append(rest, s); return true })
-	n, k, cur := 0, 0, ""
-	leaves(a, back, func(s string) bool {
-		for len(s) > 0 && n < most {
-			for len(cur) == 0 {
-				if k == len(rest) {
-					return false
-				}
-				cur = rest[k]
+// Diff returns the one range in which a and b differ: bytes start to endA
+// of a are bytes start to endB of b, and the rest of the two is the same.
+// All three are at the starts of runes. Chunks the two share are compared
+// at once.
+func Diff(a, b *Node) (start, endA, endB int) {
+	x, y := chunksOf(a), chunksOf(b)
+	na, nb := Sum(a).Bytes, Sum(b).Bytes
+	limit := min(na, nb)
+	// The bytes the same from the start.
+	for i, j, xo, yo := 0, 0, 0, 0; i < len(x) && j < len(y); {
+		s, t := x[i][xo:], y[j][yo:]
+		n := min(len(s), len(t))
+		if s[:n] != t[:n] {
+			k := 0
+			for s[k] == t[k] {
 				k++
 			}
-			m := min(len(s), len(cur), most-n)
-			var x, y string
-			if back {
-				x, y = s[len(s)-m:], cur[len(cur)-m:]
-			} else {
-				x, y = s[:m], cur[:m]
-			}
-			if x != y {
-				for i := range m {
-					if back && x[m-1-i] != y[m-1-i] || !back && x[i] != y[i] {
-						n += i
-						return false
-					}
-				}
-			}
-			n += m
-			if back {
-				s, cur = s[:len(s)-m], cur[:len(cur)-m]
-			} else {
-				s, cur = s[m:], cur[m:]
-			}
+			start += k
+			break
 		}
-		return n < most
+		start += n
+		if xo += n; xo == len(x[i]) {
+			i, xo = i+1, 0
+		}
+		if yo += n; yo == len(y[j]) {
+			j, yo = j+1, 0
+		}
+	}
+	// And from the end, not reaching into those.
+	same := 0
+	for i, j, xo, yo := len(x)-1, len(y)-1, 0, 0; i >= 0 && j >= 0; {
+		s, t := x[i][:len(x[i])-xo], y[j][:len(y[j])-yo]
+		n := min(len(s), len(t))
+		if s[len(s)-n:] != t[len(t)-n:] {
+			k := 0
+			for s[len(s)-1-k] == t[len(t)-1-k] {
+				k++
+			}
+			same += k
+			break
+		}
+		same += n
+		if xo += n; xo == len(x[i]) {
+			i, xo = i-1, 0
+		}
+		if yo += n; yo == len(y[j]) {
+			j, yo = j-1, 0
+		}
+	}
+	same = min(same, limit-start)
+	endA, endB = na-same, nb-same
+	// Whole runes: back from a byte within one at the start, on from one
+	// at the end.
+	for start > 0 && start < na && !utf8.RuneStart(byteAt(a, start)) {
+		start--
+	}
+	for endA < na && !utf8.RuneStart(byteAt(a, endA)) {
+		endA, endB = endA+1, endB+1
+	}
+	return start, endA, endB
+}
+
+func byteAt(n *Node, off int) byte { return Text{n}.ByteAt(off) }
+
+// chunksOf returns the texts of the leaves of n, in order.
+func chunksOf(n *Node) []string {
+	var out []string
+	Chunks(n, 0, Sum(n).Bytes, func(s string) bool {
+		if s != "" {
+			out = append(out, s)
+		}
+		return true
 	})
-	return n
+	return out
 }
