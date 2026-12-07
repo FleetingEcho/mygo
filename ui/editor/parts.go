@@ -413,7 +413,8 @@ func (ed *editor) placeParts(w, h float32) {
 	if a := ed.hover.anchor; ed.hover.shown && a != nil {
 		p.hoverAnchor.Place(a.bounds.X, a.bounds.Y, a.bounds.W, a.bounds.H)
 	} else {
-		at(p.hoverAnchor, ed.hover.start, ed.hover.shown)
+		// The card centers on the range hovered.
+		at(p.hoverAnchor, ed.hover.start+(ed.hover.end-ed.hover.start)/2, ed.hover.shown)
 	}
 	at(p.popupAnchor, ed.popup.at, ed.popup.shown)
 	if ed.popup.shown && !ed.popup.focused && p.popupPanel.Valid() {

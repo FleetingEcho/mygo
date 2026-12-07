@@ -277,6 +277,8 @@ func (ed *editor) run(cmd Command) bool {
 			return true
 		}
 		return ed.indentLines(-1)
+	case Reindent:
+		return ed.reindentLines()
 	case Tab:
 		if ed.completing() {
 			return ed.acceptCompletion()
@@ -285,6 +287,9 @@ func (ed *editor) run(cmd Command) bool {
 			return true
 		}
 		if ed.acceptSuggestion() {
+			return true
+		}
+		if ed.expandSnippetTrigger() {
 			return true
 		}
 		return ed.tab()

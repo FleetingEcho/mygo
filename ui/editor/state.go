@@ -107,6 +107,12 @@ type State struct {
 	// Bindings add key bindings, or replace the default ones for their
 	// keys (DefaultBindings).
 	Bindings []Binding
+	// Snippets are the app's snippets by the prefix that expands one
+	// where the caret follows it, as "for" for a loop: Tab replaces the
+	// prefix with the snippet and steps through its fields, as a
+	// completion's snippet does. Elsewhere Tab indents as it always
+	// does.
+	Snippets map[string]*Snippet
 	// MultiCursorModifier is the modifier whose click adds or takes away a
 	// caret and, with Shift, whose drag selects columns: ui.Alt (the
 	// default, when zero) or ui.Cmd (Ctrl off macOS), which moves
@@ -308,7 +314,7 @@ func (st *State) options() options {
 		scrollPastEnd: !st.NoScrollPastEnd && !st.FitContent, scrollMargin: scrollMargin,
 		keepScrollbars: st.KeepScrollbars, hideScrollbars: st.NoScrollbars, scrollbar: st.Scrollbar,
 		autoClose: !st.NoAutoClose, folding: !st.NoFolding, activeLine: !st.NoActiveLine, cursorShape: st.CursorShape, fitContent: st.FitContent,
-		placeholder: st.Placeholder, label: st.Label, theme: st.Theme, bindings: st.Bindings, multiCursorModifier: st.MultiCursorModifier, gutterMarks: st.GutterMarks,
+		placeholder: st.Placeholder, label: st.Label, theme: st.Theme, bindings: st.Bindings, multiCursorModifier: st.MultiCursorModifier, snippets: st.Snippets, gutterMarks: st.GutterMarks,
 		backgrounds: st.LineBackgrounds, textBgs: st.TextBackgrounds, semantic: st.SemanticTokens, diffBase: st.DiffBase, onCompletion: st.OnCompletion, onHover: st.OnHover, onDefinition: st.OnDefinition,
 		hoverDelay: st.HoverDelay, noPointerHover: st.NoPointerHover,
 		lineAnnotationWidth: st.LineAnnotationWidth, onLineAnnotationResize: st.OnLineAnnotationResize,

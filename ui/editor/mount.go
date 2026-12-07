@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/internal/l10n"
@@ -755,7 +756,15 @@ func (ed *editor) rowKey(line int, g lineGeometry) uint64 {
 			h.bool(m == f.current)
 		}
 	}
-	h.str(f.occurrence)
+	// Only a line holding the occurrence paints it: the others stay as
+	// the word at the caret changes.
+	if f.occurrence != "" && strings.Contains(l.text, f.occurrence) {
+		h.str(f.occurrence)
+		if f.occSkip[0] < z && f.occSkip[1] > a {
+			h.int(f.occSkip[0] - a)
+			h.int(f.occSkip[1] - a)
+		}
+	}
 	if f.bracketsOK {
 		for _, b := range f.brackets {
 			if b.Start >= a && b.Start < z {

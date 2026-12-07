@@ -124,6 +124,12 @@ type inlay struct {
 	text     string
 	kind     int // 0 a hint, 1 a suggestion, inlayNoNewline a diff's mark, inlayTrailing text at a line's end
 	ellipsis string
+	click    func()
+}
+
+// looks reports whether in shows as o does, whatever a click of it does.
+func (in inlay) looks(o inlay) bool {
+	return in.at == o.at && in.text == o.text && in.kind == o.kind && in.ellipsis == o.ellipsis
 }
 
 // inlayNoNewline is the kind of inlay a diff marks the last line of a
