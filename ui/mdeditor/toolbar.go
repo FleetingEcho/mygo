@@ -49,7 +49,11 @@ var pressedLook = style.Background(style.Palette.Accent.Alpha(0.18))
 // toolButton is a button of the editor's bars: text on a small face, which
 // leaves the keyboard where it is.
 func toolButton[V ui.StringValue](text V, label, tip string) ui.Element {
-	b := ui.Button(text).KeepFocus().Label(label).Style(style.Padding(3, 7), style.MinWidth(28))
+	b := ui.Button("").KeepFocus().Style(style.Padding(3, 7), style.MinWidth(28))
+	// The text is a child of its own: a changing one would otherwise name the
+	// button again over label.
+	b.Children(func() { ui.Text(text).Style(style.NoWrap(true), style.MaxLines(1)) })
+	b.Label(label)
 	if tip != "" {
 		b.Tooltip(tip)
 	}
