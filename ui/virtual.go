@@ -127,6 +127,9 @@ type virtual[T any, K comparable] struct {
 	// sized, when set, is told of the width of the view before the rows
 	// are placed, as GridView fits its columns to it.
 	sized func(w float32)
+	// keepOffset keeps the view where it is scrolled as items move
+	// (KeepOffset), rather than with the item at its top.
+	keepOffset bool
 	// highlighted overrides what the rows show as chosen
 	// (RowHighlighted), nil for the choice.
 	highlighted func(item T) bool
@@ -888,7 +891,7 @@ func (v *virtual[T, K]) sync() {
 		}
 		v.shownH = live
 	}
-	if v.keyed && v.n > 0 {
+	if v.keyed && !v.keepOffset && v.n > 0 {
 		// Near where it was: rows came or went above, as older messages
 		// load. Sorted far away, the view stays where it was.
 		if i, ok := v.find(v.anchorKey, v.anchor, false); ok {

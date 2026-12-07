@@ -77,3 +77,39 @@ func TestListKeepsAccentOfTheme(t *testing.T) {
 		t.Fatal("the row stayed in the accent")
 	}
 }
+
+// TestListKeepOffsetOption keeps the view where it is as items come above it,
+// where a list otherwise follows the item at its top.
+func TestListKeepOffsetOption(t *testing.T) {
+	for _, keep := range []bool{false, true} {
+		items := NewSignal(&[]int{})
+		list := func() []int { return *items.Get() }
+		set := func(from int) {
+			s := make([]int, 0, 100)
+			for i := from; i < 100; i++ {
+				s = append(s, i)
+			}
+			items.Set(&s)
+		}
+		set(20)
+		var l *ListElement[int, int]
+		tt := NewTester(func() {
+			l = List(list, self, func(i int, r ListRow) { Textf("row %d", i) }).RowHeight(20)
+			if keep {
+				l.KeepOffset()
+			}
+			l.Style(style.Width(150), style.Height(100))
+		}, 300, 300)
+		l.ScrollTo(30, style.Start)
+		tt.Frame()
+		if first, _ := l.Visible(); first != 30 {
+			t.Fatalf("scrolled to row %d", first)
+		}
+		set(10) // ten more above
+		tt.Frame()
+		first, _ := l.Visible()
+		if want := map[bool]int{false: 40, true: 30}[keep]; first != want {
+			t.Errorf("keep %v: row %d at the top, want %d", keep, first, want)
+		}
+	}
+}

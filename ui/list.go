@@ -468,6 +468,16 @@ func (l *ListElement[T, K]) RowHeight(h float32) *ListElement[T, K] {
 	return l
 }
 
+// KeepOffset keeps the list where it is scrolled as its items move,
+// rather than with the item at its top, which it follows by default: for
+// items sorted or read again as they change, as a process monitor's, which
+// the list would otherwise scroll along with the item at its top. The rows
+// and the choice still follow their keys.
+func (l *ListElement[T, K]) KeepOffset() *ListElement[T, K] {
+	l.v.keepOffset = true
+	return l
+}
+
 // MoveAnimation makes the rows in view glide to their places as the
 // items change, as a, rather than jump there: a row whose place changed,
 // as rows came, went or moved above it, shows where it showed, and goes
