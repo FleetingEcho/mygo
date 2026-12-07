@@ -404,13 +404,17 @@ func (ed *editor) placeParts(w, h float32) {
 			ed.complete.close()
 		}
 	}
-	if ed.hover.shown {
+	if ed.hover.shown && ed.hover.anchor == nil {
 		if _, ok := ed.caretRect(ed.hover.start); !ok {
 			ed.hover.close()
 		}
 	}
 	at(p.caretAnchor, ed.complete.at, ed.complete.open())
-	at(p.hoverAnchor, ed.hover.start, ed.hover.shown)
+	if a := ed.hover.anchor; ed.hover.shown && a != nil {
+		p.hoverAnchor.Place(a.bounds.X, a.bounds.Y, a.bounds.W, a.bounds.H)
+	} else {
+		at(p.hoverAnchor, ed.hover.start, ed.hover.shown)
+	}
 	at(p.popupAnchor, ed.popup.at, ed.popup.shown)
 	if ed.popup.shown && !ed.popup.focused && p.popupPanel.Valid() {
 		ed.popup.focused = true
@@ -894,6 +898,11 @@ type HoverCard struct {
 	c  *ui.Context
 	ed *editor
 }
+
+// Anchor is the element the card points at: a box at the text hovered, or
+// over the button of the line annotation it opened from. A renderer can
+// attach a card of its own to it.
+func (h *HoverCard) Anchor() ui.Element { return h.ed.parts.hoverAnchor }
 
 // Diagnostics are the diagnostics of the text hovered.
 func (h *HoverCard) Diagnostics() []Diagnostic { return h.ed.hover.diags }

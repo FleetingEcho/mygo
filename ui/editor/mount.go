@@ -678,6 +678,7 @@ func (ed *editor) rowKey(line int, g lineGeometry) uint64 {
 	}
 	h.int(n)
 	h.bool(f.activeLines[line])
+	ed.hashLineAnnotation(h, line)
 	for _, m := range ed.o.gutterMarks {
 		if m.Line == line {
 			h.color(m.Color)
@@ -819,6 +820,11 @@ func (ed *editor) overlayKey() uint64 {
 	h.int(len(ed.find.matches))
 	h.int(len(ed.diags))
 	h.int(len(ed.sels))
+	if ed.annotationTipDue() {
+		h.str(ed.annotationTip)
+		h.f32(ed.annotationTipX)
+		h.f32(ed.annotationTipRow)
+	}
 	if ed.view.buf != nil {
 		h.int(int(ed.view.version))
 	}
@@ -834,6 +840,7 @@ func (ed *editor) backgroundKey(w, h float32) uint64 {
 	hs.f32(w)
 	hs.f32(h)
 	hs.f32(ed.gutterW)
+	hs.f32(ed.annotationW)
 	hs.color(ed.theme.Background)
 	return hs.sum()
 }
@@ -881,6 +888,9 @@ func (ed *editor) PointerCursor(x, y float32) style.CursorShape {
 		ed.afterInput()
 	}
 	ed.armHover()
+	if cursor, ok := ed.annotationCursor(x, y); ok {
+		return cursor
+	}
 	switch {
 	case ed.link[1] > ed.link[0]:
 		return style.CursorPointer
@@ -903,6 +913,7 @@ func (ed *editor) onHover(in bool) {
 	}
 	// The pointer left: the scroll bars' thumbs go, and what rested.
 	ed.pointerIn = false
+	ed.annotationTip = ""
 	ed.hoverLine = -1
 	ed.link = [2]int{}
 	h := &ed.hover

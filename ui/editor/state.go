@@ -151,6 +151,14 @@ type State struct {
 	// GutterMarks marks lines in the gutter, as breakpoints or
 	// bookmarks: a dot of their color.
 	GutterMarks []GutterMark
+	// LineAnnotationWidth reserves room for SetLineAnnotations to the left
+	// of the line numbers. Zero hides the annotation column; on a narrow
+	// editor the column is capped so the source text retains room.
+	LineAnnotationWidth float32
+	// OnLineAnnotationResize is called with the clamped width as the pointer
+	// drags the annotation column's trailing separator. Assign it to
+	// LineAnnotationWidth to retain the new width.
+	OnLineAnnotationResize func(width float32)
 	// LineBackgrounds fill the rows of lines with colors, under the
 	// text and the selections, as the statement a key runs: not the
 	// gutter, nor the lines folds hide. They keep their line numbers as
@@ -290,6 +298,7 @@ func (st *State) options() options {
 		placeholder: st.Placeholder, label: st.Label, theme: st.Theme, bindings: st.Bindings, multiCursorModifier: st.MultiCursorModifier, gutterMarks: st.GutterMarks,
 		backgrounds: st.LineBackgrounds, textBgs: st.TextBackgrounds, diffBase: st.DiffBase, onCompletion: st.OnCompletion, onHover: st.OnHover, onDefinition: st.OnDefinition,
 		hoverDelay: st.HoverDelay, noPointerHover: st.NoPointerHover,
+		lineAnnotationWidth: st.LineAnnotationWidth, onLineAnnotationResize: st.OnLineAnnotationResize,
 		noDefinitionClick: st.NoDefinitionClick, noDefinitionLink: st.NoDefinitionLink,
 		onGutterClick: st.OnGutterClick, contextMenu: st.ContextMenu, onInput: st.OnInput, noInputMethod: st.NoInputMethod, minDigits: gutterDigits(st.GutterDigits),
 		renderFindBar: st.RenderFindBar, renderGoToLine: st.RenderGoToLine,
@@ -683,6 +692,13 @@ func (st *State) ShowHover(start, end int, text string, build func()) {
 	st.ensure()
 	h := &st.ed.hover
 	h.shown, h.start, h.end, h.text, h.build = true, start, end, text, build
+	h.anchor = nil
+	if anchor := st.ed.annotationActionAnchor; anchor != nil {
+		// Called from a LineAnnotation's DetailsClick: the card attaches to
+		// its button rather than to the text.
+		copy := *anchor
+		h.anchor = &copy
+	}
 	if h.diags == nil {
 		h.diags = st.ed.diagnosticsAt(start)
 	}

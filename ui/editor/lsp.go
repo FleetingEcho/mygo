@@ -350,12 +350,11 @@ type hover struct {
 	// byPointer marks a hover the resting pointer asked for, which goes
 	// as the pointer leaves, rather than the keyboard.
 	byPointer bool
-	// hideAt is when the hover goes, the pointer having left the text
-	// hovered, unless it goes into the hover first; focused reports the
-	// keyboard in the hover, as its text is selected and copied, which
-	// keeps it.
-	hideAt  time.Time
+	// focused reports the keyboard in the hover, as its text is selected and
+	// copied, which keeps it.
 	focused bool
+	// anchor is the line annotation's button the hover opened from.
+	anchor *lineAnnotationHoverAnchor
 }
 
 // defaultHoverDelay is how long the pointer rests before a hover is asked
@@ -371,7 +370,8 @@ func (h *hover) open() bool { return h.shown }
 
 func (h *hover) close() {
 	h.shown, h.build, h.text, h.diags, h.byPointer = false, nil, "", nil, false
-	h.hideAt, h.focused = time.Time{}, false
+	h.focused = false
+	h.anchor = nil
 	h.asked = -1
 	h.pending = false
 }

@@ -36,7 +36,7 @@ type frame struct {
 func (ed *editor) layout(w, h, scale float32) {
 	v := &ed.view
 	v.setStyle(ed.o.font, ed.o.lineHeight, scale, ed.tabSize())
-	ed.gutterW = ed.gutterWidth()
+	ed.gutterW = ed.gutterWidth(w)
 	pad := float32(4)
 	if ed.gutterW == 0 {
 		pad = 8
@@ -94,6 +94,10 @@ func (ed *editor) paintBackground(p *ui.Painter, r ui.Rect) {
 	ed.followTheme(p)
 	if ed.theme.Background.A > 0 {
 		p.Fill(r, ed.theme.Background, 0)
+	}
+	if ed.annotationW > 0 {
+		// The column's separator runs on below the last line.
+		p.Fill(ui.Rect{X: r.X + ed.annotationW - 1, Y: r.Y, W: 1, H: r.H}, ed.theme.StickyBorder, 0)
 	}
 }
 
@@ -202,6 +206,7 @@ func (ed *editor) paintOverlay(p *ui.Painter, r ui.Rect) {
 		p.Clip(text, 0, func() { ed.paintCarets(p, r) })
 	}
 	ed.paintScrollbars(p, r, &ed.frame)
+	ed.paintAnnotationTip(p, r)
 }
 
 // paintCarets paints the carets in view, r the editor's box.
@@ -993,6 +998,7 @@ func (ed *editor) paintGutterLine(p *ui.Painter, r ui.Rect, f *frame, line int, 
 			paintEdges(p, &st, r.X, ed.gutterW, y, rowsH, true, true)
 		}
 		active := f.activeLines[line]
+		ed.paintLineAnnotationRow(p, r, line, y, rowsH, active || ed.hoverLine == line)
 		if numbersOn {
 			n := line + 1
 			if ed.o.decor != nil {
@@ -1018,7 +1024,7 @@ func (ed *editor) paintGutterLine(p *ui.Painter, r ui.Rect, f *frame, line int, 
 		for _, m := range ed.o.gutterMarks {
 			if m.Line == line {
 				d := lh * 0.45
-				p.Fill(ui.Rect{X: r.X + 3, Y: ny + (lh-d)/2, W: d, H: d}, m.Color, d/2)
+				p.Fill(ui.Rect{X: r.X + ed.annotationW + 3, Y: ny + (lh-d)/2, W: d, H: d}, m.Color, d/2)
 			}
 		}
 		// Change bars.

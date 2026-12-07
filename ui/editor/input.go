@@ -2,7 +2,6 @@ package editor
 
 import (
 	"slices"
-	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
@@ -75,6 +74,10 @@ func (ed *editor) dispatch(ev InputEvent) bool {
 	case InputPointerMove:
 		return ed.pointerMove(ev)
 	case InputPointerUp:
+		if ed.annotationResize.active {
+			ed.annotationResize.active = false
+			return true
+		}
 		if ed.gesture.active || ed.scrollbar.active {
 			ed.gesture.active = false
 			ed.scrollbar.active = false
@@ -178,6 +181,7 @@ const (
 	regionGutter
 	regionVScroll
 	regionHScroll
+	regionAnnotationResize
 )
 
 func (ed *editor) regionAt(x, y float32) region {
@@ -187,6 +191,9 @@ func (ed *editor) regionAt(x, y float32) region {
 	}
 	if horizontal && y >= ed.hbarY && y < ed.hbarY+ed.barWidth() {
 		return regionHScroll
+	}
+	if ed.lineAnnotationResizeAt(x) {
+		return regionAnnotationResize
 	}
 	if x < ed.gutterW {
 		return regionGutter
@@ -217,6 +224,9 @@ func (ed *editor) pointerDown(ev InputEvent) bool {
 		return ed.scrollbarPress(ev, false)
 	case regionHScroll:
 		return ed.scrollbarPress(ev, true)
+	case regionAnnotationResize:
+		ed.annotationResize = lineAnnotationResize{active: true, startX: ev.X, startWidth: ed.annotationW}
+		return true
 	case regionGutter:
 		return ed.gutterPress(ev)
 	}
@@ -418,6 +428,10 @@ func (ed *editor) columnSelect(x float32, y float64) {
 
 func (ed *editor) pointerMove(ev InputEvent) bool {
 	ed.pointer, ed.pointerIn = ui.Point{X: ev.X, Y: ev.Y}, ev.X >= 0 && ev.Y >= 0 && ev.X < ed.r.W && ev.Y < ed.viewH
+	if ed.annotationResize.active {
+		ed.dragLineAnnotation(ev.X)
+		return true
+	}
 	if ed.scrollbar.active {
 		ed.dragScrollbar(ev)
 		return true
@@ -447,6 +461,9 @@ func (ed *editor) pointerMove(ev InputEvent) bool {
 		changed = true
 	}
 	h := &ed.hover
+	if ed.hoverAnnotationButton(ev.X, ev.Y) {
+		changed = true
+	}
 	off := ed.textAt(ev.X, ev.Y)
 	// Trailing inlays are the exception: their caret deliberately stays
 	// before them, but their rendered text is still a hover target. Not a
@@ -461,13 +478,20 @@ func (ed *editor) pointerMove(ev InputEvent) bool {
 		h.pending, h.restOff = false, -1
 	}
 	// Off the text hovered, the hover goes after a grace, so that the
-	// pointer can go into it, as the build sees (hideAt).
+	// pointer can go into it.
 	if h.shown {
-		if off >= 0 && off >= h.start && off <= h.end {
-			h.hideAt = time.Time{}
-		} else if h.hideAt.IsZero() {
-			h.hideAt = ed.frameNow.Add(hoverHideDelay)
-			changed = true
+		over := off >= 0 && off >= h.start && off <= h.end
+		if h.anchor != nil {
+			// A card opened from an annotation's button stays while the
+			// pointer is in the annotation's range.
+			a := ed.lineAnnotationRangeAt(ev.X, ev.Y)
+			over = a != nil && a.Line == h.anchor.line && a.LastLine == h.anchor.lastLine
+		}
+		switch {
+		case over:
+			ed.cancelHoverHide()
+		case h.byPointer || h.anchor != nil:
+			ed.scheduleHoverHide()
 		}
 	}
 	if off >= 0 && !ed.o.noPointerHover && (ed.o.onHover != nil || len(ed.diags) > 0) && off != h.restOff {
@@ -627,6 +651,9 @@ func (ed *editor) gutterPress(ev InputEvent) bool {
 		if ed.o.decor.blockInput(ed, nil, ev, ui.Rect{Y: float32(g.rows - ed.scrollY), H: ed.view.lineHeight, W: ed.gutterW}) {
 			return true
 		}
+	}
+	if ed.annotationW > 0 && ev.X < ed.annotationW && ed.pressLineAnnotation(ev.X, ev.Y) {
+		return true
 	}
 	if ed.o.folding && ed.o.decor == nil && ev.X >= ed.foldX() {
 		if ed.foldable(line) || ed.isFolded(line) {

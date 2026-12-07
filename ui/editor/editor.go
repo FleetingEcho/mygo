@@ -88,6 +88,9 @@ type options struct {
 	// noDefinitionClick and noDefinitionLink are State's
 	// NoDefinitionClick and NoDefinitionLink.
 	noDefinitionClick, noDefinitionLink bool
+	// lineAnnotationWidth and onLineAnnotationResize are State's.
+	lineAnnotationWidth    float32
+	onLineAnnotationResize func(float32)
 }
 
 // sharedScroll is the vertical scroll several editors share: the sides of
@@ -229,8 +232,26 @@ type editor struct {
 	// element itself, out of view, does not paint.
 	laidW   float32
 	gutterW float32
-	textX   float32
-	viewH   float32
+	// annotationW is the width of the gutter's left column, of
+	// lineAnnotations, the app's annotations of lines, which edits clear
+	// rather than leave on text they do not describe. annotationGen counts
+	// the annotations set.
+	annotationW     float32
+	lineAnnotations []LineAnnotation
+	annotationGen   int
+	// annotationResize is a drag on the column's separator.
+	annotationResize lineAnnotationResize
+	// annotationTip is the name of the column's button under the pointer,
+	// at annotationTipX above or below annotationTipRow, resting there since
+	// annotationTipSince.
+	annotationTip                    string
+	annotationTipX, annotationTipRow float32
+	annotationTipSince               time.Time
+	// annotationActionAnchor is set while the details button's callback
+	// runs, for ShowHover to attach its card to it.
+	annotationActionAnchor *lineAnnotationHoverAnchor
+	textX                  float32
+	viewH                  float32
 	// builtViewH is the viewH the view was last built with, which a
 	// frame laying the editor out at another height builds it again for
 	// (ViewportHeight).
@@ -523,6 +544,7 @@ func (ed *editor) sync() {
 	f := &ed.find
 	searched := !f.stale && f.version == ed.view.version
 	ed.view.sync(func(cs []change) {
+		ed.lineAnnotations = nil
 		if ed.snippet != nil && !ed.snippet.moved(cs) {
 			ed.snippet = nil
 		}
@@ -609,6 +631,7 @@ func (ed *editor) resetForBuffer() {
 	ed.selUndo, ed.selRedo = nil, nil
 	ed.folds, ed.autoclosed, ed.marked, ed.diags = nil, nil, nil, nil
 	ed.view.inlays, ed.suggestion = nil, ""
+	ed.lineAnnotations = nil
 	ed.view.repls, ed.view.replCross = nil, nil
 	ed.view.lineStyles, ed.view.stylesDirty = nil, true
 	ed.view.replsChanged()
@@ -1059,7 +1082,7 @@ func (ed *editor) numbersOn() bool {
 	return (ed.o.lineNumbers != LineNumbersOff) != ed.toggledNumbers
 }
 
-func (ed *editor) gutterWidth() float32 {
+func (ed *editor) gutterWidth(width float32) float32 {
 	v := &ed.view
 	w := float32(0)
 	if ed.numbersOn() {
@@ -1082,7 +1105,13 @@ func (ed *editor) gutterWidth() float32 {
 		// Room for the change bars at the gutter's left edge.
 		w += 6
 	}
-	return float32(math.Ceil(float64(w)))
+	ed.annotationW = 0
+	if len(ed.lineAnnotations) > 0 && ed.o.lineAnnotationWidth > 0 {
+		// Keep at least 45% of the editor for source text: a split pane or a
+		// small window stays usable.
+		ed.annotationW = min(ed.o.lineAnnotationWidth, max(0, width*0.55-w))
+	}
+	return float32(math.Ceil(float64(w + ed.annotationW)))
 }
 
 // visibleLines returns the lines that show in the frame's view, through
