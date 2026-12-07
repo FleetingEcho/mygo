@@ -38,6 +38,10 @@ type DiffSeparator struct {
 	// text keeps to, as the separator spans the new side too; 0 in a
 	// unified view.
 	oldWidth float32
+	// blank is set for the half of a separator over the new side of an
+	// unaligned split view, which shows the bar and nothing in it, as the
+	// old side's half has the text and the buttons.
+	blank bool
 }
 
 // ExpandUp shows Step more of its lines, those right above the change
@@ -66,6 +70,9 @@ func DefaultSeparator(sep ui.Element, s *DiffSeparator) {
 		style.Background(mixLab(ct.Background, ct.Text, 0.06)),
 	)
 	bar.Children(func() {
+		if s.blank {
+			return
+		}
 		if s.Lines == 0 {
 			st := style.Of(style.Font(s.Font().Family), style.FontSize(s.Font().Size-1), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 			if s.oldWidth > 0 {

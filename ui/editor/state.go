@@ -107,6 +107,12 @@ type State struct {
 	// Bindings add key bindings, or replace the default ones for their
 	// keys (DefaultBindings).
 	Bindings []Binding
+	// Snippets are the app's snippets by the prefix that expands one
+	// where the caret follows it, as "for" for a loop: Tab replaces the
+	// prefix with the snippet and steps through its fields, as a
+	// completion's snippet does. Elsewhere Tab indents as it always
+	// does.
+	Snippets map[string]*Snippet
 	// MultiCursorModifier is the modifier whose click adds or takes away a
 	// caret and, with Shift, whose drag selects columns: ui.Alt (the
 	// default, when zero) or ui.Cmd (Ctrl off macOS), which moves
@@ -124,6 +130,16 @@ type State struct {
 	// OnHover asks the app what to show for the text under the pointer
 	// once it rests there: answer with ShowHover.
 	OnHover func(HoverRequest)
+	// OnSignatureHelp is asked as the text typed asks for the signature
+	// of a call, at its "(" and ",": give it with ShowSignatureHelp.
+	OnSignatureHelp func(SignatureHelpRequest)
+	// OnCodeActions is asked what can be done to the text at the caret
+	// (CodeActions): give what can with ShowCodeActions.
+	OnCodeActions func(CodeActionRequest)
+	// OnRename is asked what the caret is on to rename (Rename), and
+	// again with the new name the bar typed: apply the edits it makes
+	// with ApplyEdits.
+	OnRename func(RenameRequest)
 	// HoverDelay is how long the pointer rests on the text before the
 	// hover is asked for: a tooltip's, 600 ms, when zero or less.
 	HoverDelay time.Duration
@@ -151,6 +167,14 @@ type State struct {
 	// GutterMarks marks lines in the gutter, as breakpoints or
 	// bookmarks: a dot of their color.
 	GutterMarks []GutterMark
+	// LineAnnotationWidth reserves room for SetLineAnnotations to the left
+	// of the line numbers. Zero hides the annotation column; on a narrow
+	// editor the column is capped so the source text retains room.
+	LineAnnotationWidth float32
+	// OnLineAnnotationResize is called with the clamped width as the pointer
+	// drags the annotation column's trailing separator. Assign it to
+	// LineAnnotationWidth to retain the new width.
+	OnLineAnnotationResize func(width float32)
 	// LineBackgrounds fill the rows of lines with colors, under the
 	// text and the selections, as the statement a key runs: not the
 	// gutter, nor the lines folds hide. They keep their line numbers as
@@ -164,6 +188,16 @@ type State struct {
 	// where they are as the text is edited: compute them again when the
 	// buffer's Version changes.
 	TextBackgrounds []TextBackground
+	// SemanticTokens optionally override syntax colors for byte ranges,
+	// using the editor's existing token palette, as what a language
+	// server knows. They stay where they are as the text is edited: set
+	// them again when the buffer's Version changes.
+	SemanticTokens []SemanticToken
+	// Symbols are the named parts of the text: the bar GoToSymbol opens
+	// finds one, and an app's own outline lists them. The app gives them,
+	// as the SemanticTokens.
+	Symbols     []Symbol
+	minimapDrag minimapDragState
 	// OnInput sees each input event before the editor, as keys for a
 	// mode of the app's such as Vim's: returning true takes it, and the
 	// editor leaves it. Text typed at the carets comes as InputText;
@@ -190,6 +224,16 @@ type State struct {
 	RenderGoToLine    func(bar ui.Element, g *GoToLineBar)
 	RenderCompletions func(panel ui.Element, m *CompletionMenu)
 	RenderHover       func(panel ui.Element, h *HoverCard)
+	// RenderPalette, RenderSymbols, RenderSignature, RenderActions and
+	// RenderRename build the command palette, the go to symbol bar, the
+	// signature card, the menu of code actions and the rename bar, as
+	// those above, in place of DefaultPalette, DefaultSymbols,
+	// DefaultSignature, DefaultCodeActions and DefaultRename.
+	RenderPalette   func(bar ui.Element, p *PaletteBar)
+	RenderSymbols   func(bar ui.Element, s *SymbolBar)
+	RenderSignature func(card ui.Element, s *SignatureCard)
+	RenderActions   func(panel ui.Element, m *ActionMenu)
+	RenderRename    func(bar ui.Element, b *RenameBar)
 
 	ed editor
 }
@@ -273,6 +317,13 @@ type TextBackground struct {
 	Color      style.Color
 }
 
+// SemanticToken colors bytes Start to End as Kind through the editor's
+// normal theme, so external semantic highlighting matches its lexer.
+type SemanticToken struct {
+	Start, End int
+	Kind       TokenKind
+}
+
 func (st *State) options() options {
 	scrollMargin := defaultScrollMargin
 	if st.ScrollMargin > 0 {
@@ -287,13 +338,16 @@ func (st *State) options() options {
 		scrollPastEnd: !st.NoScrollPastEnd && !st.FitContent, scrollMargin: scrollMargin,
 		keepScrollbars: st.KeepScrollbars, hideScrollbars: st.NoScrollbars, scrollbar: st.Scrollbar,
 		autoClose: !st.NoAutoClose, folding: !st.NoFolding, activeLine: !st.NoActiveLine, cursorShape: st.CursorShape, fitContent: st.FitContent,
-		placeholder: st.Placeholder, label: st.Label, theme: st.Theme, bindings: st.Bindings, multiCursorModifier: st.MultiCursorModifier, gutterMarks: st.GutterMarks,
-		backgrounds: st.LineBackgrounds, textBgs: st.TextBackgrounds, diffBase: st.DiffBase, onCompletion: st.OnCompletion, onHover: st.OnHover, onDefinition: st.OnDefinition,
+		placeholder: st.Placeholder, label: st.Label, theme: st.Theme, bindings: st.Bindings, multiCursorModifier: st.MultiCursorModifier, snippets: st.Snippets, gutterMarks: st.GutterMarks,
+		backgrounds: st.LineBackgrounds, textBgs: st.TextBackgrounds, semantic: st.SemanticTokens, diffBase: st.DiffBase, onCompletion: st.OnCompletion, onHover: st.OnHover, onSignatureHelp: st.OnSignatureHelp, onCodeActions: st.OnCodeActions, onRename: st.OnRename, symbols: st.Symbols, onDefinition: st.OnDefinition,
 		hoverDelay: st.HoverDelay, noPointerHover: st.NoPointerHover,
+		lineAnnotationWidth: st.LineAnnotationWidth, onLineAnnotationResize: st.OnLineAnnotationResize,
 		noDefinitionClick: st.NoDefinitionClick, noDefinitionLink: st.NoDefinitionLink,
 		onGutterClick: st.OnGutterClick, contextMenu: st.ContextMenu, onInput: st.OnInput, noInputMethod: st.NoInputMethod, minDigits: gutterDigits(st.GutterDigits),
 		renderFindBar: st.RenderFindBar, renderGoToLine: st.RenderGoToLine,
 		renderCompletions: st.RenderCompletions, renderHover: st.RenderHover,
+		renderPalette: st.RenderPalette, renderSymbols: st.RenderSymbols, renderSignature: st.RenderSignature,
+		renderActions: st.RenderActions, renderRename: st.RenderRename,
 	}
 }
 
@@ -683,6 +737,13 @@ func (st *State) ShowHover(start, end int, text string, build func()) {
 	st.ensure()
 	h := &st.ed.hover
 	h.shown, h.start, h.end, h.text, h.build = true, start, end, text, build
+	h.anchor = nil
+	if anchor := st.ed.annotationActionAnchor; anchor != nil {
+		// Called from a LineAnnotation's DetailsClick: the card attaches to
+		// its button rather than to the text.
+		copy := *anchor
+		h.anchor = &copy
+	}
 	if h.diags == nil {
 		h.diags = st.ed.diagnosticsAt(start)
 	}

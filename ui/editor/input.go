@@ -2,7 +2,6 @@ package editor
 
 import (
 	"slices"
-	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
@@ -75,6 +74,20 @@ func (ed *editor) dispatch(ev InputEvent) bool {
 	case InputPointerMove:
 		return ed.pointerMove(ev)
 	case InputPointerUp:
+		if ed.annotationResize.active {
+			ed.annotationResize.active = false
+			return true
+		}
+		if ed.gesture.active && ed.gesture.mode == 4 {
+			if ev.Canceled {
+				// The press taken away drops the text nowhere.
+				ed.gesture = gesture{}
+			} else {
+				ed.dropDragged(ev)
+			}
+			ed.endGroup()
+			return true
+		}
 		if ed.gesture.active || ed.scrollbar.active {
 			ed.gesture.active = false
 			ed.scrollbar.active = false
@@ -178,6 +191,7 @@ const (
 	regionGutter
 	regionVScroll
 	regionHScroll
+	regionAnnotationResize
 )
 
 func (ed *editor) regionAt(x, y float32) region {
@@ -187,6 +201,9 @@ func (ed *editor) regionAt(x, y float32) region {
 	}
 	if horizontal && y >= ed.hbarY && y < ed.hbarY+ed.barWidth() {
 		return regionHScroll
+	}
+	if ed.lineAnnotationResizeAt(x) {
+		return regionAnnotationResize
 	}
 	if x < ed.gutterW {
 		return regionGutter
@@ -212,11 +229,18 @@ func (ed *editor) pointerDown(ev InputEvent) bool {
 		}
 		return false
 	}
+	// A press on the scope headers pinned over the text goes to their line.
+	if ed.region != regionVScroll && ed.region != regionHScroll && ed.pressSticky(ev.Y) {
+		return true
+	}
 	switch ed.region {
 	case regionVScroll:
 		return ed.scrollbarPress(ev, false)
 	case regionHScroll:
 		return ed.scrollbarPress(ev, true)
+	case regionAnnotationResize:
+		ed.annotationResize = lineAnnotationResize{active: true, startX: ev.X, startWidth: ed.annotationW}
+		return true
 	case regionGutter:
 		return ed.gutterPress(ev)
 	}
@@ -230,6 +254,12 @@ func (ed *editor) pointerDown(ev InputEvent) bool {
 	// The fold placeholder unfolds.
 	if line, ok := ed.foldPlaceholderAt(cx, cy); ok {
 		ed.toggleFoldLine(line)
+		return true
+	}
+	// An inlay that does something takes the click, as a blame's opening
+	// its commit, rather than placing the caret.
+	if in, ok := ed.inlayAt(cx, cy); ok && in.click != nil {
+		in.click()
 		return true
 	}
 	off := ed.offsetAt(cx, cy)
@@ -285,6 +315,15 @@ func (ed *editor) pointerDown(ev InputEvent) bool {
 			ed.gesture.origin.head = r.Len()
 		}
 	}
+	// A press inside the selection takes it to move the text elsewhere,
+	// as Zed's: the drag decides between that and a click, which puts the
+	// caret where the press lets go.
+	if ev.Clicks == 1 && mods == 0 && !ed.o.readOnly && len(ed.sels) == 1 && !ed.sels[0].empty() &&
+		off > ed.sels[0].start() && off < ed.sels[0].end() {
+		ed.gesture.mode = 4
+		ed.gesture.origin = ed.sels[0]
+		return true
+	}
 	ed.extendGesture(off)
 	return true
 }
@@ -292,7 +331,7 @@ func (ed *editor) pointerDown(ev InputEvent) bool {
 // textAt returns the offset of the text at a point of the element, or -1
 // past the end of a line, below the last, or off the text.
 func (ed *editor) textAt(x, y float32) int {
-	if ed.regionAt(x, y) != regionText {
+	if ed.regionAt(x, y) != regionText || y < ed.stickyHeight() {
 		return -1
 	}
 	cx, cy := ed.toContent(x, y)
@@ -344,6 +383,39 @@ func (ed *editor) linkAt(mods ui.Modifiers) [2]int {
 		return [2]int{}
 	}
 	return [2]int{a, z}
+}
+
+// dropDragged puts the selection the gesture was dragging where the
+// pointer let it go, moving the text there in one edit, or puts the
+// caret where a click inside the selection would.
+func (ed *editor) dropDragged(ev InputEvent) {
+	g := ed.gesture
+	ed.gesture = gesture{}
+	r := &ed.view.text
+	cx, cy := ed.toContent(ev.X, ev.Y)
+	off := ed.offsetAt(cx, cy)
+	s := g.origin
+	if off > s.start() && off < s.end() {
+		ed.setSels([]sel{ed.newSel(off, off)}, revealNone)
+		return
+	}
+	a, z := s.start(), s.end()
+	text := r.Slice(a, z)
+	// One edit moves the text across the span from where it was to
+	// where it goes, undone as one step.
+	var e Edit
+	start := off
+	switch {
+	case off <= a:
+		e = Edit{Start: off, End: z, Text: text + r.Slice(off, a)}
+	default:
+		e = Edit{Start: a, End: off, Text: r.Slice(z, off) + text}
+		start = a + (off - z)
+	}
+	ed.apply([]Edit{e}, editOther, func(func(int, bias) int) []sel {
+		// The text moved keeps its selection where it landed.
+		return []sel{ed.newSel(start, start+len(text))}
+	})
 }
 
 // extendGesture extends the selection being dragged to off.
@@ -418,6 +490,10 @@ func (ed *editor) columnSelect(x float32, y float64) {
 
 func (ed *editor) pointerMove(ev InputEvent) bool {
 	ed.pointer, ed.pointerIn = ui.Point{X: ev.X, Y: ev.Y}, ev.X >= 0 && ev.Y >= 0 && ev.X < ed.r.W && ev.Y < ed.viewH
+	if ed.annotationResize.active {
+		ed.dragLineAnnotation(ev.X)
+		return true
+	}
 	if ed.scrollbar.active {
 		ed.dragScrollbar(ev)
 		return true
@@ -447,6 +523,9 @@ func (ed *editor) pointerMove(ev InputEvent) bool {
 		changed = true
 	}
 	h := &ed.hover
+	if ed.hoverAnnotationButton(ev.X, ev.Y) {
+		changed = true
+	}
 	off := ed.textAt(ev.X, ev.Y)
 	// Trailing inlays are the exception: their caret deliberately stays
 	// before them, but their rendered text is still a hover target. Not a
@@ -461,13 +540,20 @@ func (ed *editor) pointerMove(ev InputEvent) bool {
 		h.pending, h.restOff = false, -1
 	}
 	// Off the text hovered, the hover goes after a grace, so that the
-	// pointer can go into it, as the build sees (hideAt).
+	// pointer can go into it.
 	if h.shown {
-		if off >= 0 && off >= h.start && off <= h.end {
-			h.hideAt = time.Time{}
-		} else if h.hideAt.IsZero() {
-			h.hideAt = ed.frameNow.Add(hoverHideDelay)
-			changed = true
+		over := off >= 0 && off >= h.start && off <= h.end
+		if h.anchor != nil {
+			// A card opened from an annotation's button stays while the
+			// pointer is in the annotation's range.
+			a := ed.lineAnnotationRangeAt(ev.X, ev.Y)
+			over = a != nil && a.Line == h.anchor.line && a.LastLine == h.anchor.lastLine
+		}
+		switch {
+		case over:
+			ed.cancelHoverHide()
+		case h.byPointer || h.anchor != nil:
+			ed.scheduleHoverHide()
 		}
 	}
 	if off >= 0 && !ed.o.noPointerHover && (ed.o.onHover != nil || len(ed.diags) > 0) && off != h.restOff {
@@ -627,6 +713,9 @@ func (ed *editor) gutterPress(ev InputEvent) bool {
 		if ed.o.decor.blockInput(ed, nil, ev, ui.Rect{Y: float32(g.rows - ed.scrollY), H: ed.view.lineHeight, W: ed.gutterW}) {
 			return true
 		}
+	}
+	if ed.annotationW > 0 && ev.X < ed.annotationW && ed.pressLineAnnotation(ev.X, ev.Y) {
+		return true
 	}
 	if ed.o.folding && ed.o.decor == nil && ev.X >= ed.foldX() {
 		if ed.foldable(line) || ed.isFolded(line) {
@@ -986,6 +1075,8 @@ func (ed *editor) dragTo(cx float32, cy float64) {
 		ed.gesture.drag(cx, cy)
 	case ed.gesture.mode == 3:
 		ed.columnSelect(cx, cy)
+	case ed.gesture.mode == 4:
+		// The text goes where the press lets it go.
 	default:
 		ed.extendGesture(ed.offsetAt(cx, cy))
 	}

@@ -19,8 +19,11 @@ type frame struct {
 	matches     []diffRange
 	current     diffRange
 	// texts are the app's text backgrounds in the lines in view.
-	texts       []TextBackground
-	occurrence  string
+	texts      []TextBackground
+	occurrence string
+	// occSkip is the range of the word at a caret, which lights the
+	// others and not itself.
+	occSkip     [2]int
 	brackets    [2]Range
 	bracketsOK  bool
 	caretsOn    bool
@@ -36,7 +39,7 @@ type frame struct {
 func (ed *editor) layout(w, h, scale float32) {
 	v := &ed.view
 	v.setStyle(ed.o.font, ed.o.lineHeight, scale, ed.tabSize())
-	ed.gutterW = ed.gutterWidth()
+	ed.gutterW = ed.gutterWidth(w)
 	pad := float32(4)
 	if ed.gutterW == 0 {
 		pad = 8
@@ -94,6 +97,10 @@ func (ed *editor) paintBackground(p *ui.Painter, r ui.Rect) {
 	ed.followTheme(p)
 	if ed.theme.Background.A > 0 {
 		p.Fill(r, ed.theme.Background, 0)
+	}
+	if ed.annotationW > 0 {
+		// The column's separator runs on below the last line.
+		p.Fill(ui.Rect{X: r.X + ed.annotationW - 1, Y: r.Y, W: 1, H: r.H}, ed.theme.StickyBorder, 0)
 	}
 }
 
@@ -155,6 +162,18 @@ func (ed *editor) paintRow(p *ui.Painter, box ui.Rect, line int) {
 	ed.paintGutterLine(p, r, f, line, g)
 }
 
+// paintEdges paints a line's lines across (lineLook's edges) in the part
+// of a row from x, w wide, at y, h high: inside the row, which paints
+// alone.
+func paintEdges(p *ui.Painter, st *lineLook, x, w, y, h float32, first, last bool) {
+	if first && st.edgeTop.A > 0 {
+		p.Fill(ui.Rect{X: x, Y: y, W: w, H: 2}, st.edgeTop, 0)
+	}
+	if last && st.edgeBottom.A > 0 {
+		p.Fill(ui.Rect{X: x, Y: y + h - 2, W: w, H: 2}, st.edgeBottom, 0)
+	}
+}
+
 // paintStandIn paints what shows of the selections on a block standing
 // in for lines: as selected behind it when a selection covers it. r is
 // the editor's box as paintLine takes it.
@@ -189,7 +208,9 @@ func (ed *editor) paintOverlay(p *ui.Painter, r ui.Rect) {
 		text := ui.Rect{X: r.X + ed.gutterW, Y: r.Y, W: r.W - ed.gutterW, H: r.H}
 		p.Clip(text, 0, func() { ed.paintCarets(p, r) })
 	}
+	ed.paintSticky(p, r)
 	ed.paintScrollbars(p, r, &ed.frame)
+	ed.paintAnnotationTip(p, r)
 }
 
 // paintCarets paints the carets in view, r the editor's box.
@@ -239,7 +260,7 @@ func (ed *editor) prepare(f *frame) {
 		i := sort.Search(len(m), func(i int) bool { return m[i].end >= a })
 		j := sort.Search(len(m), func(i int) bool { return m[i].start > z })
 		f.matches = m[i:j]
-		if ed.find.current < len(m) {
+		if ed.find.current < len(m) && ed.find.ownsCurrent() {
 			f.current = m[ed.find.current]
 		}
 	}
@@ -249,9 +270,18 @@ func (ed *editor) prepare(f *frame) {
 		}
 	}
 	p := ed.primary()
-	if !p.empty() && p.end()-p.start() <= 200 && t.LineOf(p.start()) == t.LineOf(p.end()) {
+	switch {
+	case !p.empty() && p.end()-p.start() <= 200 && t.LineOf(p.start()) == t.LineOf(p.end()):
 		if s := t.Slice(p.start(), p.end()); strings.TrimSpace(s) != "" {
 			f.occurrence = s
+		}
+	case p.empty():
+		// A caret in a word lights its other occurrences, as a
+		// selection's does.
+		if a, z := wordAt(*t, p.head, ed.wordChars()); a < z && z-a <= 200 {
+			if s := t.Slice(a, z); strings.TrimSpace(s) != "" {
+				f.occurrence, f.occSkip = s, [2]int{a, z}
+			}
 		}
 	}
 	if p.empty() && len(ed.sels) == 1 {
@@ -429,6 +459,7 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 		if st.bg.A > 0 {
 			p.Fill(ui.Rect{X: textRect.X, Y: y, W: textRect.W, H: lh}, st.bg, 0)
 		}
+		paintEdges(p, &st, textRect.X, textRect.W, y, lh, ri == 0, ri == len(l.rows)-1)
 		for _, b := range ed.o.backgrounds {
 			if line >= b.First && line <= b.Last && b.Color.A > 0 {
 				p.Fill(ui.Rect{X: textRect.X, Y: y, W: textRect.W, H: lh}, b.Color, 0)
@@ -462,6 +493,10 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 			}
 			a, b := max(m.start-l.start, 0), min(m.end-l.start, len(l.text))
 			ed.fillRange(p, f, l, row, ox, y, l.toDisp(a, false), l.toDisp(b, false), c, 2)
+			if m == f.current {
+				// A ring in the text's own color, which reads on any background.
+				ed.outlineRange(p, f, l, row, ox, y, l.toDisp(a, false), l.toDisp(b, false), ct.Text.Alpha(0.9))
+			}
 		}
 		if f.occurrence != "" {
 			for at := 0; ; {
@@ -471,6 +506,9 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 				}
 				a := at + i
 				at = a + len(f.occurrence)
+				if l.start+a < f.occSkip[1] && l.start+at > f.occSkip[0] {
+					continue
+				}
 				if isWholeWord(l.text, a, at, "") || !isWordRune(firstRune(f.occurrence)) {
 					ed.fillRange(p, f, l, row, ox, y, l.toDisp(a, false), l.toDisp(at, false), ct.Occurrence, 2)
 				}
@@ -647,6 +685,22 @@ func (ed *editor) fillRange(p *ui.Painter, f *frame, l *lineLayout, row *rowLayo
 	f.rects = mergeRects(ed.view.rangeRects(l, row, a, b, f.rects[:0]))
 	for _, rc := range f.rects {
 		p.Fill(ui.Rect{X: ox + rc.X, Y: y, W: rc.W, H: l.rowHeight}, c, radius)
+	}
+}
+
+// outlineRange draws a 2 DIP frame round displayed bytes a to b of a row.
+func (ed *editor) outlineRange(p *ui.Painter, f *frame, l *lineLayout, row *rowLayout, ox, y float32, a, b int, c style.Color) {
+	if b <= a {
+		return
+	}
+	f.rects = mergeRects(ed.view.rangeRects(l, row, a, b, f.rects[:0]))
+	const w = float32(2)
+	for _, rc := range f.rects {
+		x, top, width, height := ox+rc.X, y, rc.W, l.rowHeight
+		p.Fill(ui.Rect{X: x, Y: top, W: width, H: w}, c, 0)
+		p.Fill(ui.Rect{X: x, Y: top + height - w, W: width, H: w}, c, 0)
+		p.Fill(ui.Rect{X: x, Y: top, W: w, H: height}, c, 0)
+		p.Fill(ui.Rect{X: x + width - w, Y: top, W: w, H: height}, c, 0)
 	}
 }
 
@@ -955,8 +1009,12 @@ func (ed *editor) paintGutterLine(p *ui.Painter, r ui.Rect, f *frame, line int, 
 			if st.gutter.A > 0 {
 				p.Fill(ui.Rect{X: r.X, Y: y, W: ed.gutterW, H: rowsH}, st.gutter, 0)
 			}
+			// The lines across a change the side lacks go over its gutter
+			// too.
+			paintEdges(p, &st, r.X, ed.gutterW, y, rowsH, true, true)
 		}
 		active := f.activeLines[line]
+		ed.paintLineAnnotationRow(p, r, line, y, rowsH, active || ed.hoverLine == line)
 		if numbersOn {
 			n := line + 1
 			if ed.o.decor != nil {
@@ -982,7 +1040,7 @@ func (ed *editor) paintGutterLine(p *ui.Painter, r ui.Rect, f *frame, line int, 
 		for _, m := range ed.o.gutterMarks {
 			if m.Line == line {
 				d := lh * 0.45
-				p.Fill(ui.Rect{X: r.X + 3, Y: ny + (lh-d)/2, W: d, H: d}, m.Color, d/2)
+				p.Fill(ui.Rect{X: r.X + ed.annotationW + 3, Y: ny + (lh-d)/2, W: d, H: d}, m.Color, d/2)
 			}
 		}
 		// Change bars.

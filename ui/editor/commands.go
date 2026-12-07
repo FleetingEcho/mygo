@@ -37,6 +37,10 @@ func (ed *editor) run(cmd Command) bool {
 			ed.complete.step(direction(cmd == MoveUp))
 			return true
 		}
+		if ed.acting() && (cmd == MoveUp || cmd == MoveDown) {
+			ed.actions.step(direction(cmd == MoveUp))
+			return true
+		}
 		rows := 1
 		page := max(1, int(ed.viewH/ed.view.lineHeight)-2)
 		switch cmd {
@@ -168,6 +172,16 @@ func (ed *editor) run(cmd Command) bool {
 			ed.complete.close()
 		case ed.hover.open():
 			ed.hover.close()
+		case ed.sig.shown:
+			ed.sig.close()
+		case ed.actions.shown:
+			ed.actions.close()
+		case ed.rename.open:
+			ed.rename.close(ed)
+		case ed.palette.open:
+			ed.palette.close(ed)
+		case ed.symbols.open:
+			ed.symbols.close(ed)
 		case ed.goTo.open:
 			ed.goTo.close(ed)
 		case ed.find.open:
@@ -248,6 +262,9 @@ func (ed *editor) run(cmd Command) bool {
 		if ed.completing() {
 			return ed.acceptCompletion()
 		}
+		if ed.acting() {
+			return ed.acceptAction()
+		}
 		if ed.markdownNewline() {
 			return true
 		}
@@ -277,6 +294,8 @@ func (ed *editor) run(cmd Command) bool {
 			return true
 		}
 		return ed.indentLines(-1)
+	case Reindent:
+		return ed.reindentLines()
 	case Tab:
 		if ed.completing() {
 			return ed.acceptCompletion()
@@ -285,6 +304,9 @@ func (ed *editor) run(cmd Command) bool {
 			return true
 		}
 		if ed.acceptSuggestion() {
+			return true
+		}
+		if ed.expandSnippetTrigger() {
 			return true
 		}
 		return ed.tab()
@@ -356,6 +378,12 @@ func (ed *editor) run(cmd Command) bool {
 		ed.find.scope = nil
 		ed.find.stale = true
 		return true
+	case CommandPalette:
+		ed.palette.show()
+		return true
+	case GoToSymbol:
+		ed.symbols.show(ed)
+		return true
 	case GoToLine:
 		ed.goTo.show(ed)
 		return true
@@ -378,6 +406,12 @@ func (ed *editor) run(cmd Command) bool {
 	case ShowHover:
 		ed.hover.byPointer = false
 		return ed.requestHover(ed.primary().head)
+	case NextDiagnostic, PreviousDiagnostic:
+		return ed.gotoDiagnostic(direction(cmd == PreviousDiagnostic))
+	case Rename:
+		return ed.requestRename()
+	case CodeActions:
+		return ed.requestCodeActions()
 	case NextHunk, PreviousHunk:
 		return ed.gotoHunk(direction(cmd == PreviousHunk))
 	case RevertHunk:

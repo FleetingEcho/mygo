@@ -44,6 +44,16 @@ type parts struct {
 	focusGoTo                             bool
 	hoverWait, hoverHide                  func()
 	hoverAsked                            int
+
+	palOpen, symOpen, renameOpen *ui.Signal[bool]
+	palText, symText, renameText *ui.Signal[string]
+	palSel, symSel, actSel       *ui.Signal[int]
+	palGen, symGen               *ui.Signal[int]
+	sigOpen, actOpen             *ui.Signal[bool]
+	sigGen, actGen               *ui.Signal[int]
+	palBox, symBox, renameBox    ui.Element
+	palIn, symIn, renameIn       *ui.TextInputElement
+	sigAnchor, actAnchor         ui.Element
 }
 
 // mountParts makes the parts of the editor around its text.
@@ -57,7 +67,65 @@ func (ed *editor) mountParts(c *ui.Context) {
 	p.compOpen, p.hoverOpen, p.popupOpen = mirror(false), mirror(false), mirror(false)
 	p.compGen, p.compSel, p.hoverGen, p.popupGen = mirror(0), mirror(0), mirror(0), mirror(0)
 	p.hoverAsked = -1
+	p.palOpen, p.symOpen, p.renameOpen = mirror(false), mirror(false), mirror(false)
+	p.palText, p.symText, p.renameText = mirror(""), mirror(""), mirror("")
+	p.palSel, p.symSel, p.actSel = mirror(0), mirror(0), mirror(0)
+	p.palGen, p.symGen = mirror(0), mirror(0)
+	p.sigOpen, p.actOpen, p.sigGen, p.actGen = mirror(false), mirror(false), mirror(0), mirror(0)
 	ed.syncParts()
+
+	// What is typed in the palette's and the symbols' fields searches.
+	ui.Effect(func() {
+		s := p.palText.Get()
+		ui.Untrack(func() struct{} {
+			if ed.palette.open && s != ed.palette.text {
+				ed.palette.text = s
+				ed.palette.search()
+				ed.update()
+			}
+			return struct{}{}
+		})
+	})
+	ui.Effect(func() {
+		s := p.symText.Get()
+		ui.Untrack(func() struct{} {
+			if ed.symbols.open && s != ed.symbols.text {
+				ed.symbols.text = s
+				ed.symbols.search(ed)
+				ed.update()
+			}
+			return struct{}{}
+		})
+	})
+	ui.Effect(func() {
+		s := p.renameText.Get()
+		ui.Untrack(func() struct{} {
+			if ed.rename.open {
+				ed.rename.text = s
+			}
+			return struct{}{}
+		})
+	})
+	ui.Effect(func() {
+		open := p.sigOpen.Get()
+		ui.Untrack(func() struct{} {
+			if !open && ed.sig.shown {
+				ed.sig.close()
+				ed.update()
+			}
+			return struct{}{}
+		})
+	})
+	ui.Effect(func() {
+		open := p.actOpen.Get()
+		ui.Untrack(func() struct{} {
+			if !open && ed.actions.shown {
+				ed.actions.close()
+				ed.update()
+			}
+			return struct{}{}
+		})
+	})
 
 	// What the fields and toggles change goes to the finder.
 	ui.Effect(func() {
@@ -135,6 +203,35 @@ func (ed *editor) mountParts(c *ui.Context) {
 	// The anchors the popovers attach to: a box a DIP wide at the text.
 	anchor := func() ui.Element { return ui.Box() }
 	p.caretAnchor, p.hoverAnchor, p.popupAnchor = anchor(), anchor(), anchor()
+	p.sigAnchor, p.actAnchor = anchor(), anchor()
+	ui.Popover(p.sigAnchor, p.sigOpen, func(panel ui.Element) {
+		panel.Role(ui.RoleTooltip).KeepFocus()
+		ui.Dynamic(func() {
+			p.sigGen.Get()
+			render := ed.o.renderSignature
+			if render == nil {
+				render = DefaultSignature
+			}
+			ui.Untrack(func() struct{} {
+				render(panel, &SignatureCard{c: c, ed: ed})
+				return struct{}{}
+			})
+		})
+	}, ui.Placement{Side: ui.SideTop, Align: style.Start, Offset: 2})
+	ui.Popover(p.actAnchor, p.actOpen, func(panel ui.Element) {
+		panel.Role(ui.RoleList).Label(tx.CodeActions()).KeepFocus().Style(style.Cursor(style.CursorDefault))
+		ui.Dynamic(func() {
+			p.actGen.Get()
+			render := ed.o.renderActions
+			if render == nil {
+				render = DefaultCodeActions
+			}
+			ui.Untrack(func() struct{} {
+				render(panel, &ActionMenu{c: c, ed: ed})
+				return struct{}{}
+			})
+		})
+	}, ui.Placement{Side: ui.SideBottom, Align: style.Start, Offset: 2})
 	ui.Popover(p.caretAnchor, p.compOpen, func(panel ui.Element) {
 		panel.Role(ui.RoleList).Label(tx.Completions()).Style(style.Cursor(style.CursorDefault))
 		ui.Dynamic(func() {
@@ -221,6 +318,42 @@ func (ed *editor) mountBars(c *ui.Context) {
 			})
 		})
 	})
+	p.palBox = ed.mountTopBar(tx.CommandPalette(), p.palOpen, func(bar ui.Element) {
+		render := ed.o.renderPalette
+		if render == nil {
+			render = DefaultPalette
+		}
+		render(bar, &PaletteBar{c: c, ed: ed})
+	})
+	p.symBox = ed.mountTopBar(tx.GoToSymbol(), p.symOpen, func(bar ui.Element) {
+		render := ed.o.renderSymbols
+		if render == nil {
+			render = DefaultSymbols
+		}
+		render(bar, &SymbolBar{c: c, ed: ed})
+	})
+	p.renameBox = ed.mountTopBar(tx.Rename(), p.renameOpen, func(bar ui.Element) {
+		render := ed.o.renderRename
+		if render == nil {
+			render = DefaultRename
+		}
+		render(bar, &RenameBar{c: c, ed: ed})
+	})
+}
+
+// mountTopBar makes a bar over the top middle of the text, shown while
+// open, which fill fills each time it opens.
+func (ed *editor) mountTopBar(label string, open *ui.Signal[bool], fill func(bar ui.Element)) ui.Element {
+	box := ui.Box().Style(style.Direction(style.Horizontal), style.Justify(style.Center), style.Align(style.Start), style.Padding(6, 8)).
+		Hidden(func() bool { return !open.Get() })
+	box.Children(func() {
+		bar := ui.Box().Role(ui.RoleDialog).Label(label).Style(style.Cursor(style.CursorDefault)).
+			OnPointer(func(ui.PointerEvent) {}).OnKey(ed.barKey)
+		bar.Children(func() {
+			ui.Show(open, func() { fill(bar) })
+		})
+	})
+	return box
 }
 
 // mountBarsIn makes the bars in el, a diff's box over the side.
@@ -234,7 +367,13 @@ func (ed *editor) mountBarsIn(c *ui.Context, el ui.Element) {
 func (ed *editor) barKey(k ui.KeyEvent) bool {
 	switch {
 	case k.Key == ui.KeyEscape && k.Mods == 0:
-		if ed.goTo.open {
+		if ed.rename.open {
+			ed.rename.close(ed)
+		} else if ed.palette.open {
+			ed.palette.close(ed)
+		} else if ed.symbols.open {
+			ed.symbols.close(ed)
+		} else if ed.goTo.open {
 			ed.goTo.close(ed)
 		} else {
 			ed.closeFind()
@@ -287,13 +426,17 @@ func (ed *editor) closeFind() {
 
 // syncParts sets the parts' signals to the editor's state.
 func (ed *editor) syncParts() {
+	if ed.beforeParts != nil {
+		// A diff's side: the sides share one find.
+		ed.beforeParts()
+	}
 	p := &ed.parts
 	if p.findOpen == nil {
 		return
 	}
 	f := &ed.find
 	reactive.Batch(func() {
-		p.findOpen.Set(f.open)
+		p.findOpen.Set(f.open && f.master == nil)
 		p.replacing.Set(f.replacing && !ed.o.readOnly)
 		p.query.Set(f.query)
 		p.replacement.Set(f.replace)
@@ -332,6 +475,26 @@ func (ed *editor) syncParts() {
 			p.popupGen.Set(p.popupGen.Peek() + 1)
 		}
 		p.popupOpen.Set(ed.popup.shown)
+
+		pal := &ed.palette
+		p.palText.Set(pal.text)
+		p.palGen.Set(pal.gen)
+		p.palSel.Set(pal.chosen)
+		p.palOpen.Set(pal.open)
+		sym := &ed.symbols
+		p.symText.Set(sym.text)
+		p.symGen.Set(sym.gen)
+		p.symSel.Set(sym.chosen)
+		p.symOpen.Set(sym.open)
+		p.renameText.Set(ed.rename.text)
+		p.renameOpen.Set(ed.rename.open)
+		ed.followSignature()
+		p.sigGen.Set(ed.sig.gen)
+		p.sigOpen.Set(ed.sig.shown)
+		acting := ed.acting()
+		p.actGen.Set(ed.actions.gen)
+		p.actSel.Set(ed.actions.chosen)
+		p.actOpen.Set(acting)
 	})
 }
 
@@ -358,7 +521,7 @@ func (ed *editor) placeParts(w, h float32) {
 		vh = max(float32(ed.shownY[1]-ed.shownY[0]), 0)
 	}
 	p.barPad.Set(ed.trackWidth() + 8)
-	if ed.find.open {
+	if ed.find.open && ed.find.master == nil {
 		p.findBox.Place(0, top, w, vh)
 		if ed.find.focusQuery && p.queryIn.Valid() {
 			ed.find.focusQuery = false
@@ -376,6 +539,23 @@ func (ed *editor) placeParts(w, h float32) {
 	} else {
 		p.goBox.Place(0, 0, 0, 0)
 	}
+	bar := func(box ui.Element, open bool, focus *bool, in *ui.TextInputElement, selected string) {
+		if !open {
+			box.Place(0, 0, 0, 0)
+			return
+		}
+		box.Place(0, top, w, vh)
+		if *focus && in != nil && in.Valid() {
+			*focus = false
+			in.Focus()
+			if selected != "" {
+				selectAll(in, selected)
+			}
+		}
+	}
+	bar(p.palBox, ed.palette.open, &ed.palette.focus, p.palIn, "")
+	bar(p.symBox, ed.symbols.open, &ed.symbols.focus, p.symIn, "")
+	bar(p.renameBox, ed.rename.open, &ed.rename.focus, p.renameIn, ed.rename.text)
 	at := func(a ui.Element, off int, open bool) {
 		if !open {
 			a.Place(-10, -10, 1, 1)
@@ -400,14 +580,21 @@ func (ed *editor) placeParts(w, h float32) {
 			ed.complete.close()
 		}
 	}
-	if ed.hover.shown {
+	if ed.hover.shown && ed.hover.anchor == nil {
 		if _, ok := ed.caretRect(ed.hover.start); !ok {
 			ed.hover.close()
 		}
 	}
 	at(p.caretAnchor, ed.complete.at, ed.complete.open())
-	at(p.hoverAnchor, ed.hover.start, ed.hover.shown)
+	if a := ed.hover.anchor; ed.hover.shown && a != nil {
+		p.hoverAnchor.Place(a.bounds.X, a.bounds.Y, a.bounds.W, a.bounds.H)
+	} else {
+		// The card centers on the range hovered.
+		at(p.hoverAnchor, ed.hover.start+(ed.hover.end-ed.hover.start)/2, ed.hover.shown)
+	}
 	at(p.popupAnchor, ed.popup.at, ed.popup.shown)
+	at(p.sigAnchor, ed.sig.start, ed.sig.shown)
+	at(p.actAnchor, ed.actions.at, ed.actions.shown)
 	if ed.popup.shown && !ed.popup.focused && p.popupPanel.Valid() {
 		ed.popup.focused = true
 		p.popupPanel.Focus()
@@ -498,10 +685,15 @@ func (f *FindBar) Replacing() *ui.Signal[bool] { return f.ed.parts.replacing }
 func (f *FindBar) CanReplace() bool            { return !f.ed.o.readOnly }
 
 // Matches returns how many matches there are, and the index of the one
-// selected, -1 without matches.
+// selected, -1 without matches. In a split diff it counts both sides',
+// the old side's first.
 func (f *FindBar) Matches() (count, current int) {
 	fd := &f.ed.find
 	fd.search(f.ed)
+	if fd.peer != nil {
+		fd.peer.search(fd.peerEd)
+		return fd.together()
+	}
 	if len(fd.matches) == 0 {
 		return 0, -1
 	}
@@ -885,6 +1077,11 @@ type HoverCard struct {
 	c  *ui.Context
 	ed *editor
 }
+
+// Anchor is the element the card points at: a box at the text hovered, or
+// over the button of the line annotation it opened from. A renderer can
+// attach a card of its own to it.
+func (h *HoverCard) Anchor() ui.Element { return h.ed.parts.hoverAnchor }
 
 // Diagnostics are the diagnostics of the text hovered.
 func (h *HoverCard) Diagnostics() []Diagnostic { return h.ed.hover.diags }

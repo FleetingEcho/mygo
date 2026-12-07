@@ -35,6 +35,14 @@ type Completion struct {
 	Kind   CompletionKind
 	// Insert replaces the word before the caret, Label when empty.
 	Insert string
+	// Replace, when set, is the range Insert replaces in its place, as a
+	// language server's textEdit: offsets of the text the completion was
+	// requested for.
+	Replace *Range
+	// Additional are edits the completion makes with it beyond the
+	// insertion, as an import it adds: a language server's
+	// additionalTextEdits.
+	Additional []Edit
 	// Snippet inserts a parsed template, overriding Insert and Label.
 	// Kind alone only chooses an icon; it never interprets Insert.
 	Snippet *Snippet
@@ -98,6 +106,9 @@ type Inlay struct {
 	// Ellipsis shortens trailing text to the room left on its last display
 	// row rather than wrapping it onto another row. Empty disables elision.
 	Ellipsis string
+	// Click runs when the inlay is clicked, which takes the click away
+	// from the text, as a blame's opening its commit.
+	Click func()
 }
 
 // completions is the list of completions the editor shows.
@@ -310,18 +321,27 @@ func (ed *editor) acceptCompletion() bool {
 	typed := ed.slice(cc.at, p.head)
 	cc.close()
 	// The word typed goes where the other carets have it before them too,
-	// as Zed's; elsewhere the completion goes in at the caret.
+	// as Zed's; elsewhere the completion goes in at the caret. A range of
+	// its own, as a language server's textEdit, replaces that instead.
 	var edits []Edit
-	for _, s := range ed.sels {
-		a := s.start()
-		if s.head-n >= 0 && ed.slice(s.head-n, s.head) == typed {
-			a = s.head - n
+	if it.Replace != nil {
+		edits = append(edits, Edit{Start: it.Replace.Start, End: it.Replace.End, Text: ins})
+	} else {
+		for _, s := range ed.sels {
+			a := s.start()
+			if s.head-n >= 0 && ed.slice(s.head-n, s.head) == typed {
+				a = s.head - n
+			}
+			edits = append(edits, Edit{Start: a, End: s.end(), Text: ins})
 		}
-		edits = append(edits, Edit{Start: a, End: s.end(), Text: ins})
 	}
 	if it.Snippet != nil {
-		return ed.insertSnippet(it.Snippet, edits)
+		return ed.insertSnippetExtra(it.Snippet, edits, it.Additional)
 	}
+	// Its additional edits go with it in one step, undone together. An
+	// edit of no range at an offset goes before one of a range there.
+	edits = append(edits, it.Additional...)
+	sortEdits(edits)
 	sels := slices.Clone(ed.sels)
 	ed.apply(edits, editOther, func(move func(int, bias) int) []sel {
 		for i := range sels {
@@ -350,12 +370,11 @@ type hover struct {
 	// byPointer marks a hover the resting pointer asked for, which goes
 	// as the pointer leaves, rather than the keyboard.
 	byPointer bool
-	// hideAt is when the hover goes, the pointer having left the text
-	// hovered, unless it goes into the hover first; focused reports the
-	// keyboard in the hover, as its text is selected and copied, which
-	// keeps it.
-	hideAt  time.Time
+	// focused reports the keyboard in the hover, as its text is selected and
+	// copied, which keeps it.
 	focused bool
+	// anchor is the line annotation's button the hover opened from.
+	anchor *lineAnnotationHoverAnchor
 }
 
 // defaultHoverDelay is how long the pointer rests before a hover is asked
@@ -371,7 +390,8 @@ func (h *hover) open() bool { return h.shown }
 
 func (h *hover) close() {
 	h.shown, h.build, h.text, h.diags, h.byPointer = false, nil, "", nil, false
-	h.hideAt, h.focused = time.Time{}, false
+	h.focused = false
+	h.anchor = nil
 	h.asked = -1
 	h.pending = false
 }
@@ -398,6 +418,41 @@ func (ed *editor) requestHover(off int) bool {
 		ed.needsBuild = true
 	}
 	return ed.o.onHover != nil || len(ed.hover.diags) > 0
+}
+
+// gotoDiagnostic moves the caret to the next diagnostic after it (dir
+// 1) or the one before, wrapping around the ends of the text. The
+// diagnostics are those SetDiagnostics sorted by their start.
+func (ed *editor) gotoDiagnostic(dir int) bool {
+	if len(ed.diags) == 0 {
+		return false
+	}
+	head := ed.primary().head
+	target := -1
+	if dir > 0 {
+		for i, d := range ed.diags {
+			if d.Start > head {
+				target = i
+				break
+			}
+		}
+		if target < 0 {
+			target = 0
+		}
+	} else {
+		for i := len(ed.diags) - 1; i >= 0; i-- {
+			if ed.diags[i].Start < head {
+				target = i
+				break
+			}
+		}
+		if target < 0 {
+			target = len(ed.diags) - 1
+		}
+	}
+	d := ed.diags[target]
+	ed.setSels([]sel{ed.newSel(d.Start, d.Start)}, revealCenter)
+	return true
 }
 
 // diagnosticsAt returns the diagnostics holding off.
@@ -496,7 +551,7 @@ func (v *view) inlaysChanged(old []inlay) {
 		for j < len(b) && b[j].at == at {
 			j++
 		}
-		if !slices.Equal(a[:i], b[:j]) {
+		if !slices.EqualFunc(a[:i], b[:j], inlay.looks) {
 			line := v.text.LineOf(at)
 			v.measured.forget(line, line)
 		}
@@ -513,7 +568,7 @@ func (ed *editor) setInlays(hints []Inlay) {
 		if h.Trailing {
 			kind = inlayTrailing
 		}
-		ed.view.inlays = append(ed.view.inlays, inlay{at: h.Offset, text: h.Text, kind: kind, ellipsis: h.Ellipsis})
+		ed.view.inlays = append(ed.view.inlays, inlay{at: h.Offset, text: h.Text, kind: kind, ellipsis: h.Ellipsis, click: h.Click})
 	}
 	sortInlays(ed.view.inlays)
 	ed.view.inlaysChanged(old)

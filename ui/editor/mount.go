@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/internal/l10n"
@@ -130,6 +131,11 @@ func (ed *editor) watchBuffer(edit bool) {
 			// The editor's own edit, which it follows already.
 			return
 		}
+		if !edit {
+			// The highlighter found tokens anew: brackets may be in
+			// strings now, or out of them.
+			ed.view.depths = bracketDepths{}
+		}
 		ed.update()
 	})
 }
@@ -137,6 +143,9 @@ func (ed *editor) watchBuffer(edit bool) {
 // update has the editor show its state in the next frame: it places its
 // lines again, which paint again only where what they show changed.
 func (ed *editor) update() {
+	for _, m := range ed.minimaps {
+		m.el.Relayout()
+	}
 	if ed.c == nil || !ed.root.Valid() {
 		return
 	}
@@ -282,6 +291,7 @@ func (ed *editor) Place(w, h float32) {
 		ed.scrollX, ed.unclampedX = ed.unclampedX, 0
 	}
 	ed.scrollX = max(0, min(ed.scrollX, ed.maxScrollX()))
+	ed.followSticky()
 	ed.frame = frame{}
 	ed.frame.first, ed.frame.last = first, last
 	ed.prepare(&ed.frame)
@@ -347,6 +357,7 @@ func (ed *editor) Place(w, h float32) {
 	}
 	ed.placeParts(w, h)
 	ed.syncParts()
+	ed.followMinimaps()
 	if ed.afterPlace != nil {
 		ed.afterPlace()
 	}
@@ -493,6 +504,7 @@ func (ed *editor) followOptions() {
 	if ed.opts != nil {
 		ed.o = ed.opts()
 	}
+	ed.view.semantic = ed.o.semantic
 	if ed.c == nil {
 		return
 	}
@@ -665,8 +677,18 @@ func (ed *editor) rowKey(line int, g lineGeometry) uint64 {
 		h.int(int(t.Kind))
 	}
 	h.f32(l.rowHeight)
+	depth, known := ed.bracketDepth(line)
+	h.int(depth)
+	h.bool(known)
 	// Offsets relative to the line's start, which an edit above moves.
 	a, z := l.start, l.start+len(l.text)
+	for _, t := range v.semantic {
+		if t.Start < z && t.End > a {
+			h.int(max(t.Start, a) - a)
+			h.int(min(t.End, z) - a)
+			h.int(int(t.Kind))
+		}
+	}
 	// The gutter: the number, the caret's line, marks, folds, changes.
 	cur := v.text.LineOf(ed.primary().head)
 	n := line + 1
@@ -678,6 +700,7 @@ func (ed *editor) rowKey(line int, g lineGeometry) uint64 {
 	}
 	h.int(n)
 	h.bool(f.activeLines[line])
+	ed.hashLineAnnotation(h, line)
 	for _, m := range ed.o.gutterMarks {
 		if m.Line == line {
 			h.color(m.Color)
@@ -700,6 +723,8 @@ func (ed *editor) rowKey(line int, g lineGeometry) uint64 {
 		h.color(s.bar)
 		h.bool(s.stripes)
 		h.str(s.sign)
+		h.color(s.edgeTop)
+		h.color(s.edgeBottom)
 		for _, w := range ed.o.decor.words(line) {
 			h.int(w.start)
 			h.int(w.end)
@@ -740,7 +765,15 @@ func (ed *editor) rowKey(line int, g lineGeometry) uint64 {
 			h.bool(m == f.current)
 		}
 	}
-	h.str(f.occurrence)
+	// Only a line holding the occurrence paints it: the others stay as
+	// the word at the caret changes.
+	if f.occurrence != "" && strings.Contains(l.text, f.occurrence) {
+		h.str(f.occurrence)
+		if f.occSkip[0] < z && f.occSkip[1] > a {
+			h.int(f.occSkip[0] - a)
+			h.int(f.occSkip[1] - a)
+		}
+	}
 	if f.bracketsOK {
 		for _, b := range f.brackets {
 			if b.Start >= a && b.Start < z {
@@ -809,6 +842,7 @@ func (ed *editor) overlayKey() uint64 {
 	}
 	h.f64(ed.scrollMax())
 	h.f32(ed.contentWidth())
+	ed.hashSticky(h)
 	h.bool(ed.pointerIn)
 	h.int(int(ed.region))
 	h.bool(ed.scrollbar.active)
@@ -817,6 +851,11 @@ func (ed *editor) overlayKey() uint64 {
 	h.int(len(ed.find.matches))
 	h.int(len(ed.diags))
 	h.int(len(ed.sels))
+	if ed.annotationTipDue() {
+		h.str(ed.annotationTip)
+		h.f32(ed.annotationTipX)
+		h.f32(ed.annotationTipRow)
+	}
 	if ed.view.buf != nil {
 		h.int(int(ed.view.version))
 	}
@@ -832,6 +871,7 @@ func (ed *editor) backgroundKey(w, h float32) uint64 {
 	hs.f32(w)
 	hs.f32(h)
 	hs.f32(ed.gutterW)
+	hs.f32(ed.annotationW)
 	hs.color(ed.theme.Background)
 	return hs.sum()
 }
@@ -879,8 +919,11 @@ func (ed *editor) PointerCursor(x, y float32) style.CursorShape {
 		ed.afterInput()
 	}
 	ed.armHover()
+	if cursor, ok := ed.annotationCursor(x, y); ok {
+		return cursor
+	}
 	switch {
-	case ed.link[1] > ed.link[0]:
+	case ed.link[1] > ed.link[0], y < ed.stickyHeight():
 		return style.CursorPointer
 	case ed.region == regionText:
 		return style.CursorText
@@ -901,6 +944,7 @@ func (ed *editor) onHover(in bool) {
 	}
 	// The pointer left: the scroll bars' thumbs go, and what rested.
 	ed.pointerIn = false
+	ed.annotationTip = ""
 	ed.hoverLine = -1
 	ed.link = [2]int{}
 	h := &ed.hover

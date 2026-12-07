@@ -785,6 +785,29 @@ func (b *Buffer) changesTo(since uint64) (changes [][]change, version uint64, te
 	return changes, version, b.text, ok
 }
 
+// ChangesSince returns the changes each version after since made, oldest
+// first, and the Snapshot of the version they lead to, read together. The
+// changes of one version are as Change describes. ok is false when since is
+// later than the buffer's version, or the log of versions no longer reaches
+// back to it: the text must then be read whole.
+//
+// It is what a mirror of the buffer follows it with, without comparing the
+// two texts.
+func (b *Buffer) ChangesSince(since uint64) (changes [][]Change, now Snapshot, ok bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	entries, _, ok := b.entriesSinceLocked(since)
+	now = b.snapshotLocked()
+	if !ok {
+		return nil, now, false
+	}
+	changes = make([][]Change, len(entries))
+	for i, e := range entries {
+		changes[i] = publicChanges(e.changes)
+	}
+	return changes, now, true
+}
+
 // reloadChange returns the change from old to s of the lines between
 // those they start and end with alike, and false when they are alike.
 func reloadChange(old rope.Text, s string) (change, bool) {
