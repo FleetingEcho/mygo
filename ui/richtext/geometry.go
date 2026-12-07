@@ -182,7 +182,7 @@ func (d *Document) ScrollViewport() (ui.TextScrollViewport, bool) {
 		v.scrolls++
 	}
 	ed.viewport.anchor, ed.viewport.version, ed.viewport.seen = anchor, ed.version, true
-	return ui.TextScrollViewport{Anchor: anchor, ScrollVersion: ed.viewport.scrolls, TextVersion: ed.version}, true
+	return ui.TextScrollViewport{Ready: true, Anchor: anchor, ScrollVersion: ed.viewport.scrolls, TextVersion: ed.version}, true
 }
 
 // SetScrollAnchor scrolls the editor to a paragraph and an offset within it
