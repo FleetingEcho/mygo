@@ -146,7 +146,7 @@ func (ed *editor) attachmentRect(at int) ui.Rect {
 // ScrollViewport returns the editor's scroll anchor: the paragraph at the top
 // of the view and how far through it the view starts. Its ScrollVersion
 // advances when a call finds the view moved with the text as it was, other
-// than by SetScrollAnchor.
+// than by SetScrollAnchor and RevealTextPosition.
 func (d *Document) ScrollViewport() (ui.TextScrollViewport, bool) {
 	ed := d.shown
 	if ed == nil || ed.width <= 0 {
@@ -215,6 +215,7 @@ func (d *Document) RevealTextPosition(at int, alignment func() (float64, bool)) 
 	}
 	ed.sync()
 	ed.reveal = false
+	ed.viewport.seen = false // not a scroll of the user's
 	at = max(0, min(at, ed.text.Len()))
 	i := ed.text.paraAt(at)
 	pv := ed.view(i, ed.width)
