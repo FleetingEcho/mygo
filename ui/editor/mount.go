@@ -131,6 +131,11 @@ func (ed *editor) watchBuffer(edit bool) {
 			// The editor's own edit, which it follows already.
 			return
 		}
+		if !edit {
+			// The highlighter found tokens anew: brackets may be in
+			// strings now, or out of them.
+			ed.view.depths = bracketDepths{}
+		}
 		ed.update()
 	})
 }
@@ -286,6 +291,7 @@ func (ed *editor) Place(w, h float32) {
 		ed.scrollX, ed.unclampedX = ed.unclampedX, 0
 	}
 	ed.scrollX = max(0, min(ed.scrollX, ed.maxScrollX()))
+	ed.followSticky()
 	ed.frame = frame{}
 	ed.frame.first, ed.frame.last = first, last
 	ed.prepare(&ed.frame)
@@ -671,6 +677,9 @@ func (ed *editor) rowKey(line int, g lineGeometry) uint64 {
 		h.int(int(t.Kind))
 	}
 	h.f32(l.rowHeight)
+	depth, known := ed.bracketDepth(line)
+	h.int(depth)
+	h.bool(known)
 	// Offsets relative to the line's start, which an edit above moves.
 	a, z := l.start, l.start+len(l.text)
 	for _, t := range v.semantic {
@@ -833,6 +842,7 @@ func (ed *editor) overlayKey() uint64 {
 	}
 	h.f64(ed.scrollMax())
 	h.f32(ed.contentWidth())
+	ed.hashSticky(h)
 	h.bool(ed.pointerIn)
 	h.int(int(ed.region))
 	h.bool(ed.scrollbar.active)
@@ -913,7 +923,7 @@ func (ed *editor) PointerCursor(x, y float32) style.CursorShape {
 		return cursor
 	}
 	switch {
-	case ed.link[1] > ed.link[0]:
+	case ed.link[1] > ed.link[0], y < ed.stickyHeight():
 		return style.CursorPointer
 	case ed.region == regionText:
 		return style.CursorText

@@ -295,6 +295,9 @@ type editor struct {
 	beforeParts func()
 	// minimaps are the minimaps mounted of the editor.
 	minimaps []*minimap
+	// sticky are the scope headers pinned to the top of the view, the
+	// outermost first (stickyLines).
+	sticky []int
 	// barsIn holds the bars in place of the editor's element: a diff's
 	// box over its side, above what it shows over its lines.
 	barsIn    ui.Element
@@ -1024,16 +1027,22 @@ func (ed *editor) doReveal() {
 	h := float64(ed.viewH)
 	height := min(float64(cr.H), h)
 	margin := min(float64(ed.o.scrollMargin)*lh, max(0, (h-height)/2))
+	// Above, the headers pinned over the text take of the margin.
+	above := margin
+	if ed.o.decor == nil && !ed.o.fitContent {
+		pinned := float64(len(ed.scopeHeaders(line))) * lh
+		above = max(above, min(pinned, max(0, (h-height)/2)))
+	}
 	switch mode {
 	case revealCenter:
 		if top < ed.scrollY || bottom > ed.scrollY+h {
 			ed.setScroll(top - (h-height)/2)
 		}
 	case revealTop:
-		ed.setScroll(top - margin)
+		ed.setScroll(top - above)
 	default:
-		if top-margin < ed.scrollY {
-			ed.setScroll(top - margin)
+		if top-above < ed.scrollY {
+			ed.setScroll(top - above)
 		} else if bottom+margin > ed.scrollY+h {
 			ed.setScroll(bottom + margin - h)
 		}

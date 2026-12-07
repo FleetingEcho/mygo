@@ -23,7 +23,11 @@ type bracketCache struct {
 
 // bracketPairs returns the language's brackets of one byte each.
 func (ed *editor) bracketPairs() (opens, closes string) {
-	l := ed.language()
+	return bracketPairsOf(ed.language())
+}
+
+// bracketPairsOf returns the brackets of l of one byte each.
+func bracketPairsOf(l *Language) (opens, closes string) {
 	if l == nil {
 		return "([{", ")]}"
 	}
@@ -38,6 +42,119 @@ func (ed *editor) bracketPairs() (opens, closes string) {
 
 func bracketToken(k TokenKind) bool {
 	return k != TokenString && k != TokenComment && k != TokenRegexp && k != TokenEscape && k != TokenCode
+}
+
+// walkBrackets calls fn for each bracket of one line of code, outside
+// the tokens that are not code, with the depth of its pair: a closing
+// bracket takes its opener's. From depth, it returns the depth the line
+// ends at, and the lowest it comes down to.
+func walkBrackets(text string, toks []Token, opens, closes string, depth int, fn func(at, depth int)) (end, low int) {
+	low = depth
+	at := 0
+	run := func(to int) {
+		for ; at < to; at++ {
+			c := text[at]
+			switch o, cl := indexByte(opens, c), indexByte(closes, c); {
+			case o >= 0 && cl < 0:
+				if fn != nil {
+					fn(at, depth)
+				}
+				depth++
+			case cl >= 0 && o < 0:
+				depth--
+				low = min(low, depth)
+				if fn != nil {
+					fn(at, depth)
+				}
+			}
+		}
+	}
+	for _, t := range toks {
+		if to := min(t.End, len(text)); bracketToken(t.Kind) {
+			run(to)
+		} else {
+			at = max(at, to)
+		}
+	}
+	run(len(text))
+	return depth, low
+}
+
+// bracketDepthLines bounds how far into a text the depths of brackets
+// are worked out: lines past it have no rainbow and pin no headers.
+const bracketDepthLines = 50_000
+
+// bracketDepths is how deep the brackets nest at each line's start,
+// worked out a line at a time as the lines are shown.
+type bracketDepths struct {
+	// starts holds the depth of each line's start from the first through
+	// the last it holds, and lows the lowest each line comes down to.
+	starts, lows []int
+}
+
+// invalidate takes the depths after the start of line as unknown: a
+// change leaves the depth the line it starts at started with.
+func (d *bracketDepths) invalidate(line int) {
+	if line+1 < len(d.starts) {
+		d.starts, d.lows = d.starts[:line+1], d.lows[:line]
+	}
+}
+
+// of returns how deep the brackets nest at the start of line, and false
+// when that is not known: past bracketDepthLines, or past what the
+// highlighter has read.
+func (d *bracketDepths) of(v *view, line int, opens, closes string) (int, bool) {
+	if line < 0 || line >= v.text.LineCount() || line > bracketDepthLines {
+		return 0, false
+	}
+	if len(d.starts) == 0 {
+		d.starts = append(d.starts, 0)
+	}
+	for len(d.starts) <= line {
+		i := len(d.starts) - 1
+		if th, ok := v.hl.(*tokenHighlighter); ok {
+			if _, known := th.stateOf(i); !known {
+				return 0, false
+			}
+		}
+		s := v.text.Line(i)
+		var toks []Token
+		if hasAnyByte(s, opens, closes) {
+			toks = v.lineTokens(i, s)
+		}
+		end, low := walkBrackets(s, toks, opens, closes, d.starts[i], nil)
+		d.starts, d.lows = append(d.starts, end), append(d.lows, low)
+	}
+	return d.starts[line], true
+}
+
+// bracketDepth is the depth at the start of line, as of knows it.
+func (ed *editor) bracketDepth(line int) (int, bool) {
+	opens, closes := ed.bracketPairs()
+	if opens == "" {
+		return 0, false
+	}
+	return ed.view.depths.of(&ed.view, line, opens, closes)
+}
+
+// rainbowBrackets colors the brackets of l by the depth their pair
+// nests at, as VS Code's bracket pair colorization.
+func (v *view) rainbowBrackets(l *lineLayout, out *runColors) {
+	if v.buf == nil {
+		return
+	}
+	opens, closes := bracketPairsOf(v.buf.Language())
+	if opens == "" || !hasAnyByte(l.text, opens, closes) {
+		return
+	}
+	depth, ok := v.depths.of(v, l.n, opens, closes)
+	if !ok {
+		return
+	}
+	walkBrackets(l.text, l.toks, opens, closes, depth, func(at, d int) {
+		n := len(v.theme.Brackets)
+		out.overlay(l.toDisp(at, false), l.toDisp(at+1, false), v.theme.Brackets[(d%n+n)%n])
+	})
 }
 
 // matchBracket finds the bracket matching the one at off.

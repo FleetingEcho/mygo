@@ -28,6 +28,9 @@ type Theme struct {
 	Cursor            style.Color
 	// MatchingBracket outlines the brackets around the caret.
 	MatchingBracket style.Color
+	// Brackets colors the brackets of each nesting depth, around again
+	// from the fourth pair: the rainbow of bracket pairs.
+	Brackets [4]style.Color
 	// Match highlights the matches of the find bar, CurrentMatch the one
 	// chosen; Occurrence other occurrences of the selected text.
 	Match        style.Color
@@ -77,6 +80,7 @@ func DefaultTheme(t *ui.Theme) *Theme {
 	if t.Dark {
 		ct.ActiveLine = style.RGBA(255, 255, 255, 0.045)
 		ct.MatchingBracket = style.RGBA(255, 255, 255, 0.35)
+		ct.Brackets = [4]style.Color{style.Hex("#e5c07b"), style.Hex("#e06c9f"), style.Hex("#61afef"), style.Hex("#98c379")}
 		ct.Match = style.RGBA(255, 210, 60, 0.3)
 		// The match the find is at is solid, so it stands out over the tint of a
 		// changed line and over the other matches.
@@ -107,6 +111,7 @@ func DefaultTheme(t *ui.Theme) *Theme {
 	} else {
 		ct.ActiveLine = style.RGBA(0, 0, 0, 0.035)
 		ct.MatchingBracket = style.RGBA(0, 0, 0, 0.3)
+		ct.Brackets = [4]style.Color{style.Hex("#8a6d00"), style.Hex("#c2185b"), style.Hex("#1565c0"), style.Hex("#2e7d32")}
 		ct.Match = style.RGBA(255, 200, 0, 0.38)
 		ct.CurrentMatch = style.RGBA(255, 150, 0, 0.9)
 		ct.Occurrence = style.RGBA(0, 0, 0, 0.07)
@@ -161,6 +166,9 @@ func (ct *Theme) resolve(t *ui.Theme) *Theme {
 	fill(&out.InactiveSelection, def.InactiveSelection)
 	fill(&out.Cursor, def.Cursor)
 	fill(&out.MatchingBracket, def.MatchingBracket)
+	for i := range out.Brackets {
+		fill(&out.Brackets[i], def.Brackets[i])
+	}
 	fill(&out.Match, def.Match)
 	fill(&out.CurrentMatch, def.CurrentMatch)
 	fill(&out.Occurrence, def.Occurrence)
