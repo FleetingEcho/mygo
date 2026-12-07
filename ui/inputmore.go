@@ -654,9 +654,14 @@ func (e *engine) overlayKey(list []*overlayShortcut, k KeyEvent) bool {
 	if best == nil {
 		return false
 	}
+	at := best.el.node()
+	receiver := e.labelOf(at)
 	e.repeat = k.Repeat
 	e.handle(best.fn)
 	e.repeat = false
+	if e.keyTaken != nil {
+		e.keyTaken(at, false, receiver, k)
+	}
 	return true
 }
 

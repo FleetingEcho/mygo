@@ -319,6 +319,8 @@ type engine struct {
 	// one at a time. An any, so that apps without menus do not link the
 	// trigger's type through the engine's.
 	menuOpen any
+	// menuSig tells those that read PopoverMenuOpen, nil until one does.
+	menuSig changeSig
 
 	// motion is the code that animates, once an element has a transition
 	// (transition.go): nil in apps without, which do not link it. moving
@@ -467,6 +469,16 @@ type engine struct {
 	// view reads it.
 	zoom    *zoomState
 	sizeSig *reactive.Signal[Size]
+	// keyTaken tells the observer of shortcuts a key an element, or the
+	// window's shortcuts made in it, took; nil without an observer
+	// (ObserveShortcuts). described are the shortcuts' descriptions.
+	keyTaken  func(at nodeID, window bool, receiver string, k KeyEvent)
+	described map[shortcutPlace][]*ShortcutDescriptor
+
+	// viewportTracks are the text areas tracking what they scroll
+	// (*viewportTracks), nil until one does.
+	viewportTracks any
+
 	// themeSig, prefsSig, zoomSig, localeSig, modsSig and dirSig are what
 	// the Context's getters of them read, so that a binding reading one
 	// follows its changes (tracked.go): nil until one is read.

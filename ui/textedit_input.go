@@ -161,8 +161,8 @@ func (ed *textEdit) snapshot() textSnapshot {
 // buffer, and runs the input's OnChange.
 func (ed *textEdit) commit() {
 	if ed.buf != nil {
-		v, ok := ed.buf.commit(ed.bver, ed.doc.Root())
-		ed.bver = v
+		v, ok := ed.buf.commit(ed.bver, ed.doc.Root(), ed.pending)
+		ed.bver, ed.pending = v, nil
 		if !ok {
 			// The buffer changed under the editor: its text wins.
 			snap := ed.buf.Snapshot()
@@ -188,6 +188,10 @@ func (ed *textEdit) restore(s textSnapshot) {
 	if ed.buf == nil {
 		ed.setText(s.doc.String())
 	} else {
+		if ed.buf.tracking.Load() {
+			// A whole version back: what it changes, for those following.
+			ed.pending = ed.buf.diff(ed.doc.Root(), s.doc.Root())
+		}
 		ed.load(s.doc)
 	}
 	ed.doc = s.doc
@@ -562,7 +566,11 @@ func (ed *textEdit) editKey(k KeyEvent) bool {
 		if ed.submit == nil {
 			return false
 		}
+		receiver := ed.e.labelOf(ed.id)
 		ed.submit()
+		if ed.e.keyTaken != nil {
+			ed.e.keyTaken(ed.id, false, receiver, k)
+		}
 	case k.Key == KeyEnter && mods == 0 && ed.multi:
 		ed.editSelection("\n", editOther)
 	default:
