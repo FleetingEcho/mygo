@@ -331,6 +331,14 @@ func buildFindBar(state *editorState, readOnly bool) {
 	}
 	ui.Show(func() bool { state.follow(); return f.open.Get() && state.mode() == modeText }, func() {
 		ui.Untrack(func() struct{} { search(); return struct{}{} })
+		// What the app or a key sets is searched for as what is typed is.
+		type asked struct {
+			query                       string
+			matchCase, wholeWord, regex bool
+		}
+		ui.Watch(func() asked {
+			return asked{f.query.Get(), f.matchCase.Get(), f.wholeWord.Get(), f.regex.Get()}
+		}, func(_, _ asked) { search() })
 		count := func() int { state.follow(); return len(f.matches) }
 		ui.Column().Style(style.MinWidth(0), style.Align(style.Stretch), style.NoShrink(true)).Children(func() {
 			ui.Row().Style(style.Align(style.Center), style.Gap(4), style.Padding(5, 8)).Children(func() {

@@ -131,7 +131,7 @@ func (ed *editor) attachmentRect(at int) ui.Rect {
 						continue
 					}
 					if rl := pv.runAt(local); rl != nil && rl.attachment != nil {
-						out = ui.Rect{X: b.X - eb.X + pv.left + lx + g.X, Y: b.Y - eb.Y + pv.above + ly + line.Baseline - rl.oh, W: rl.ow, H: rl.oh}
+						out = ui.Rect{X: b.X - eb.X + pv.left + lx + g.X, Y: b.Y - eb.Y + pv.above + ly + line.Baseline - rl.oh, W: rl.ow, H: rl.oh + rl.od}
 					}
 				}
 			}

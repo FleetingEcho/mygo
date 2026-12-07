@@ -112,6 +112,7 @@ type runLook struct {
 	radius     float32
 	attachment *Attachment
 	ow, oh     float32
+	od         float32 // how far an object's box hangs under the baseline
 	// box is how an object that is no image draws.
 	box *ObjectBox
 	// own says the color is the document's own, which stays on a
@@ -650,6 +651,7 @@ func (ed *editor) layout(pv *paraView, p int, para *richPara, width float32) {
 				r.oh, r.ow, sp.ObjectDescent = r.oh*k, w, sp.ObjectDescent*k
 			}
 			r.ow, r.oh = max(r.ow, 1), max(r.oh, 1)
+			r.od = sp.ObjectDescent
 		} else if at != nil && r.ow > w {
 			r.oh, r.ow = r.oh*w/r.ow, w
 		}
@@ -808,7 +810,7 @@ func (ed *editor) restyle(p int, st ParagraphStyle, s string, spans []text.Span,
 			// dragged larger.
 			if rl.attachment != nil && o.ObjectWidth > 0 {
 				sp.ObjectWidth, sp.ObjectHeight, sp.ObjectDescent = o.ObjectWidth, o.ObjectHeight, o.ObjectDescent
-				rl.ow, rl.oh = o.ObjectWidth, o.ObjectHeight
+				rl.ow, rl.oh, rl.od = o.ObjectWidth, o.ObjectHeight, o.ObjectDescent
 			}
 			sp.End, rl.end = seg, seg
 			ns, nr = append(ns, sp), append(nr, rl)
