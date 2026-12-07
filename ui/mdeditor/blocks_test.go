@@ -127,7 +127,7 @@ func TestHandlesInsertAndOutline(t *testing.T) {
 	var bounds ui.Rect
 	tt := ui.NewTester(func() {
 		view = Editor(doc, Options{Preset: Notion})
-		bounds = view.Bounds()
+		trackBounds(&bounds, view)
 	}, 900, 600)
 	openInsert := func() {
 		t.Helper()
@@ -146,7 +146,7 @@ func TestHandlesInsertAndOutline(t *testing.T) {
 		t.Fatal("dismissing the menu edited the document")
 	}
 	openInsert()
-	if err := tt.ChooseMenuItem("Heading 2"); err != nil {
+	if err := tt.Click("Heading 2"); err != nil {
 		t.Fatal(err)
 	}
 	if text := doc.Text(); text.String() != "Heading\n\nBody" || text.ParagraphStyleAt(len("Heading\n")).Heading != 2 {

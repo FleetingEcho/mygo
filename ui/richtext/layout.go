@@ -765,6 +765,7 @@ func (ed *editor) restyle(p int, st ParagraphStyle, s string, spans []text.Span,
 		in[k] = ui.Span{Text: s[at:e], Style: style.Of(style.Font(sp.Family), style.FontSize(sp.Size), style.FontWeight(style.Weight(sp.Weight)),
 			style.Italic(sp.Italic), style.LetterSpacing(sp.LetterSpacing), style.TextColor(rl.color), style.Background(rl.bg),
 			style.Underline(rl.under), style.Strikethrough(rl.strike))}
+		in[k].ObjectWidth, in[k].ObjectHeight, in[k].ObjectDescent = sp.ObjectWidth, sp.ObjectHeight, sp.ObjectDescent
 		if sp.PaddingX > 0 || sp.PaddingStart > 0 {
 			in[k].Style = style.Of(in[k].Style, style.Padding(0, sp.PaddingX, 0, sp.PaddingX+sp.PaddingStart))
 		}
@@ -803,6 +804,12 @@ func (ed *editor) restyle(p int, st ParagraphStyle, s string, spans []text.Span,
 				sp.PaddingX, sp.PaddingStart = min(l, r), max(l, r)-min(l, r)
 			}
 			rl.color, rl.bg, rl.under, rl.strike = os.TextColor(), os.Background(), os.Underline(), os.Strikethrough()
+			// An object may be given another size, as a picture being
+			// dragged larger.
+			if rl.attachment != nil && o.ObjectWidth > 0 {
+				sp.ObjectWidth, sp.ObjectHeight, sp.ObjectDescent = o.ObjectWidth, o.ObjectHeight, o.ObjectDescent
+				rl.ow, rl.oh = o.ObjectWidth, o.ObjectHeight
+			}
 			sp.End, rl.end = seg, seg
 			ns, nr = append(ns, sp), append(nr, rl)
 			start = seg

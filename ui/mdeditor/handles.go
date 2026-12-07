@@ -1,6 +1,8 @@
 package mdeditor
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
@@ -31,6 +33,8 @@ type handleState struct {
 	// where they are.
 	blockMenu, insertMenu *ui.Signal[bool]
 	menuBlock             block
+	// controls is the row of the two buttons.
+	controls ui.Element
 	// dropAt is where a block dragged would go, as the top of a line, or
 	// less than zero.
 	dropAt *ui.Signal[float32]
@@ -50,6 +54,7 @@ type handleAt struct {
 const (
 	gutterWidth  = 56
 	handleHeight = 24
+	handleSlide  = 120 * time.Millisecond
 )
 
 func buildHandles(doc *Document, state *editorState, opts Options, host ui.Element) {
@@ -64,7 +69,8 @@ func buildHandles(doc *Document, state *editorState, opts Options, host ui.Eleme
 		dropAt:     ui.NewSignal(float32(-1)).OwnedWrite(),
 	}
 	blocks := func() []block { return visibleBlocks(g.boxes.Peek(), ui.Untrack(doc.Text)) }
-	frozen := func() bool { return h.blockMenu.Peek() || h.insertMenu.Peek() }
+	// An open menu, a table's too, leaves the controls where they are.
+	frozen := func() bool { return h.blockMenu.Peek() || h.insertMenu.Peek() || ui.Untrack(state.c.PopoverMenuOpen) }
 	hover := func(y float32) {
 		if frozen() {
 			return
@@ -76,7 +82,20 @@ func buildHandles(doc *Document, state *editorState, opts Options, host ui.Eleme
 			}
 		}
 	}
-	host.OnPointerMove(func(_, y float32) { hover(y) })
+	// onControls reports whether a point of the window is on the controls, which
+	// the pointer leaves beside their block: they may be on the way to it.
+	onControls := func(x, y float32) bool {
+		if !h.controls.Valid() {
+			return false
+		}
+		r := h.controls.Bounds()
+		return x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H
+	}
+	host.OnPointerMove(func(x, y float32) {
+		if at := host.Bounds(); !onControls(at.X+x, at.Y+y) {
+			hover(y)
+		}
+	})
 
 	selected := ui.NewMemo(func() handleAt {
 		state.follow()
@@ -147,23 +166,47 @@ func buildHandles(doc *Document, state *editorState, opts Options, host ui.Eleme
 		stopScroll()
 		h.dropAt.Set(-1)
 	}
-	host.OnDragMove(func(_ blockDrag, at ui.Point) { over(at) }).
-		OnDragOver(func(_ blockDrag, in bool) {
-			if !in {
+	// A block is dropped on the text or on the gutter beside it.
+	takeDrops := func(el ui.Element) {
+		el.OnDragMove(func(_ blockDrag, at ui.Point) { over(at) }).
+			OnDragOver(func(_ blockDrag, in bool) {
+				if !in {
+					leave()
+				}
+			}).
+			OnDrop(func(v blockDrag, at ui.Point) {
+				y := at.Y - host.Bounds().Y
 				leave()
-			}
-		}).
-		OnDrop(func(v blockDrag, at ui.Point) {
-			y := at.Y - host.Bounds().Y
-			leave()
-			moveBlock(doc, v.Block, blockGap(blocks(), y))
-		})
+				moveBlock(doc, v.Block, blockGap(blocks(), y))
+			})
+	}
+	takeDrops(host)
 	ui.OnCleanup(stopScroll)
 
-	ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(-gutterWidth), style.Width(gutterWidth)).Children(func() {
+	// Only a move of the pointer to another block slides the controls there:
+	// they follow the layout and the scrolling at once.
+	top := ui.NewAnimated(ui.Untrack(selected.Get).top, ui.Animation{Duration: handleSlide})
+	ui.Watch(selected.Get, func(now, was handleAt) {
+		switch {
+		case !now.ok:
+		case was.ok && now.block.Index != was.block.Index && now.block.Index == h.hovered.Peek():
+			top.Set(now.top)
+		default:
+			top.Jump(now.top)
+		}
+	})
+	gutter := ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(-gutterWidth), style.Width(gutterWidth))
+	takeDrops(gutter)
+	gutter.OnPointerMove(func(x, y float32) {
+		if at := gutter.Bounds(); !onControls(at.X+x, at.Y+y) {
+			hover(at.Y + y - host.Bounds().Y)
+		}
+	})
+	gutter.Children(func() {
 		ui.Show(func() bool { return selected.Get().ok }, func() {
-			ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Top(func() float32 { return selected.Get().top }),
-				style.Gap(4), style.Height(handleHeight), style.Align(style.Center)).Children(func() {
+			h.controls = ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Top(top.Get),
+				style.Gap(4), style.Height(handleHeight), style.Align(style.Center))
+			h.controls.Children(func() {
 				buildInsertMenu(doc, state, opts, h, selected)
 				buildBlockMenu(doc, state, h, selected)
 			})

@@ -97,6 +97,7 @@ func buildOutlineRail(doc *Document, state *editorState) {
 		}
 		return currentHeading(h, boxes, ui.Untrack(doc.Text).ParagraphCount(), g.view.Get().Height)
 	})
+	state.outlineCurrent = current
 	height := func() float32 {
 		if h := g.view.Get().Height; h > 0 {
 			return h

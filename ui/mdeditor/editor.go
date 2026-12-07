@@ -126,6 +126,7 @@ type editorState struct {
 	codeLanguage    codeLanguageDialog
 
 	outlinePinned   *ui.Signal[bool]
+	outlineCurrent  *ui.Memo[int] // the heading the rail faces
 	outlineHeadings richtext.HeadingIndex
 
 	syntax               *syntaxState
