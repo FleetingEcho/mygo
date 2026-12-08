@@ -302,7 +302,11 @@ func (d *dynamic) run(fn func()) {
 				return
 			}
 			if n := e.at(focus); n != 0 && e.n(n).flags&(flagFocusable|flagTextInput) != 0 {
-				e.setFocus(n, visible)
+				// Rebuilding can put a plain container at an old control's position.
+				// Restore a widget or a named control, never that positional placeholder.
+				if x := e.ext[n]; x != nil && (x.widget != nil || x.role != 0) {
+					e.setFocus(n, visible)
+				}
 			}
 		})
 	}

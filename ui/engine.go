@@ -1978,8 +1978,12 @@ func (el Element) Focus(options ...FocusOptions) {
 			e.focusAfter = &heldFocus{el, e.n(id).gen, options}
 			return
 		}
+		visible := true
+		if len(options) > 0 && options[0].Silent {
+			visible = false
+		}
 		moved := e.focused != id
-		e.setFocus(id, true)
+		e.setFocus(id, visible)
 		if moved && e.focused == id && e.pressed == 0 && (len(options) == 0 || !options[0].PreventScroll) {
 			e.revealFocus = true
 			e.wake()
@@ -1992,6 +1996,9 @@ func (el Element) Focus(options ...FocusOptions) {
 // element where they are.
 type FocusOptions struct {
 	PreventScroll bool
+	// Silent gives focus without keyboard focus rings or tooltips, as when
+	// a pointer chooses where keyboard navigation should continue.
+	Silent bool
 }
 
 // Ref keeps the element in r, to reach it from elsewhere.
