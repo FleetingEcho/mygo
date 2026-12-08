@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/internal/l10n"
 	"github.com/egoist/mygo/legacy/ui"
@@ -54,7 +55,7 @@ func Minimap(c *ui.Context, st *State) ui.Element {
 				scratch = tokens
 			}
 			lineStart := buffer.Offset(Pos{Line: line})
-			runs := minimapRuns(text, tokens, st.ed.view.semantic, lineStart)
+			runs := minimapRuns(minimapShown(text), tokens, st.ed.view.semantic, lineStart)
 			button := ui.ButtonBase(c).FillWidth().Justify(ui.Start).Height(minimapRowStep).Padding(0).
 				Label(l10n.In(c.Locale()).GoToLine() + " " + strconv.Itoa(line+1)).
 				HandleInput(func(ev ui.InputEvent) bool {
@@ -140,6 +141,21 @@ func minimapBand(ed *editor, rows, lineCount int) (firstRow, lastRow int, blankD
 type minimapRun struct {
 	text string
 	kind TokenKind
+}
+
+// minimapShown is the part of a line a minimap has room for. A row is a few
+// dozen DIPs of tiny text, and laying out all of a long line, as of minified
+// JSON, would take seconds to show none of it.
+func minimapShown(line string) string {
+	const limit = 240
+	if len(line) <= limit {
+		return line
+	}
+	end := limit
+	for end > 0 && !utf8.RuneStart(line[end]) {
+		end--
+	}
+	return line[:end]
 }
 
 func minimapRuns(text string, tokens []Token, semantic []SemanticToken, lineStart int) []minimapRun {

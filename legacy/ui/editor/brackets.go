@@ -48,43 +48,25 @@ func bracketToken(k TokenKind) bool {
 // once, as VS Code's sticky scroll.
 const stickyRows = 5
 
-// bracketAt is one bracket found on a line.
-type bracketAt struct {
-	at   int
-	open bool
-}
-
 // scopeHeaders returns the lines whose brackets enclose the start of
 // line, innermost first: the headers of the scopes it is inside, which
 // stick to the top of the view as it scrolls into them.
 func (ed *editor) scopeHeaders(line int) []int {
 	v := &ed.view
 	opens, closes := ed.bracketPairs()
-	if opens == "" || v.depths.of(v, line, opens, closes) == 0 {
+	if opens == "" {
 		return nil
 	}
+	// A line before this one opens a scope around it where it reaches below
+	// the depth of everything between them. The depths are kept, so this
+	// reads no line: a scope opened at the top of a long file, as the object
+	// around all of a JSON file, would otherwise lex the file every frame.
+	depth := v.depths.of(v, line, opens, closes)
 	var headers []int
-	rel := 0
-	for i := line - 1; i >= 0 && len(headers) < stickyRows; i-- {
-		s := v.text.Line(i)
-		var brackets []bracketAt
-		walkBrackets(s, v.lineTokens(i, s), opens, closes, 0, func(at, _ int, open bool) {
-			brackets = append(brackets, bracketAt{at, open})
-		})
-		for j := len(brackets) - 1; j >= 0; j-- {
-			if !brackets[j].open {
-				rel++
-				continue
-			}
-			if rel > 0 {
-				rel--
-				continue
-			}
-			// The line is one header however many of its brackets open
-			// the scopes around the line asked of.
-			if n := len(headers); n == 0 || headers[n-1] != i {
-				headers = append(headers, i)
-			}
+	for i := min(line, v.text.LineCount()) - 1; i >= 0 && depth > 0 && len(headers) < stickyRows; i-- {
+		if low := v.depths.lows[i]; low < depth {
+			headers = append(headers, i)
+			depth = low
 		}
 	}
 	return headers
@@ -159,6 +141,8 @@ type bracketDepths struct {
 	// starts holds the depth of each line's start from the first line
 	// through the last it holds.
 	starts []int
+	// lows holds the lowest depth each line but the last of starts reaches.
+	lows []int
 }
 
 // invalidate takes the depths of line and those after it as unknown: a
@@ -166,6 +150,7 @@ type bracketDepths struct {
 // highlighter leaves its states.
 func (d *bracketDepths) invalidate(line int) {
 	d.starts = d.starts[:max(0, min(len(d.starts), line))]
+	d.lows = d.lows[:max(0, min(len(d.lows), len(d.starts)-1))]
 }
 
 // of returns the depth the brackets nest at the start of line.
@@ -177,7 +162,10 @@ func (d *bracketDepths) of(v *view, line int, opens, closes string) int {
 	for len(d.starts) <= line {
 		i := len(d.starts) - 1
 		s := v.text.Line(i)
-		d.starts = append(d.starts, d.starts[i]+walkBrackets(s, v.lineTokens(i, s), opens, closes, 0, nil))
+		low := d.starts[i]
+		end := walkBrackets(s, v.lineTokens(i, s), opens, closes, low, func(_, depth int, _ bool) { low = min(low, depth) })
+		d.starts = append(d.starts, end)
+		d.lows = append(d.lows, low)
 	}
 	return d.starts[line]
 }
@@ -194,13 +182,17 @@ func (v *view) rainbowBrackets(l *lineLayout, out *runColors) {
 	}
 	ct := v.theme
 	depth := v.depths.of(v, l.n, opens, closes)
+	var spans []colorSpan
 	walkBrackets(l.text, l.toks, opens, closes, depth, func(at, d int, _ bool) {
 		i := d % len(ct.Brackets)
 		if i < 0 {
 			i += len(ct.Brackets)
 		}
-		out.overlay(l.toDisp(at, false), l.toDisp(at+1, false), ct.Brackets[i])
+		if a, b := l.toDisp(at, false), l.toDisp(at+1, false); a < b {
+			spans = append(spans, colorSpan{a, b, ct.Brackets[i]})
+		}
 	})
+	out.overlayAll(spans)
 }
 
 // matchBracket finds the bracket matching the one at off.

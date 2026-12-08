@@ -239,7 +239,7 @@ func Editor(c *ui.Context, doc *Document, options ...Options) View {
 						OnKey:                   editorKeymap(doc, state, readOnly),
 						OnCommand:               func(name string) bool { return name == "selectAll" && selectCodeBlock(doc) },
 						OnPaste:                 func() bool { return pasteImage(state, readOnly) },
-						OnLink:                  func(link string) { openClicked(state, link) },
+						OnLink:                  func(link string) { openClicked(doc, state, link) },
 						PictureLinksNeedCommand: true,
 						ParseText:               pasteParser(doc, opts),
 						AutoPair:                !opts.NoAutoPair,
@@ -359,10 +359,12 @@ func defaultTextTheme(t *ui.Theme) *richtext.Theme {
 	return &richtext.Theme{ParagraphSpacing: 0.65, InlineCode: code, CodeBackground: t.Text.Alpha(0.09), CodePadding: 3}
 }
 
-// openClicked opens a link of the document: web and mail addresses with the
-// system, others as the app does.
-func openClicked(state *editorState, link string) {
+// openClicked opens a link of the document: an anchor goes to its heading,
+// web and mail addresses open with the system, others as the app does.
+func openClicked(doc *Document, state *editorState, link string) {
 	switch {
+	case strings.HasPrefix(link, "#"):
+		followAnchor(doc, state, link)
 	case ui.SafeToOpen(link):
 		state.services.OpenURL(link)
 	case state.canOpenLocal(link):

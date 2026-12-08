@@ -428,3 +428,19 @@ func TestGrayscaleFontPreservesColorGlyphs(t *testing.T) {
 		t.Fatal("no emoji glyphs drawn")
 	}
 }
+
+func TestPangoUserHan(t *testing.T) {
+	for _, c := range []struct {
+		lcAll, lcCtype, lang, languages, want string
+	}{
+		{"", "", "en_US.UTF-8", "", "zh-cn"},
+		{"", "", "en_US.UTF-8", "en_US:ja_JP:zh_CN", "ja-JP"},
+		{"", "", "zh_TW.UTF-8", "", ""},
+		{"", "zh_CN.UTF-8", "en_US.UTF-8", "", ""},
+		{"C", "", "ja_JP.UTF-8", "", "zh-cn"},
+	} {
+		if got := pangoUserHan(c.lcAll, c.lcCtype, c.lang, c.languages); got != c.want {
+			t.Errorf("pangoUserHan(%q, %q, %q, %q) = %q, want %q", c.lcAll, c.lcCtype, c.lang, c.languages, got, c.want)
+		}
+	}
+}

@@ -3,6 +3,7 @@
 package text
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -1012,6 +1013,20 @@ func (e *pangoEngine) attributes(style Style, spans []Span, text []rune, kept []
 	}
 	runs := langRuns(text, style.Lang, spans)
 	han := hanPunctRuns(text, style, spans)
+	if !writesHan(style.Lang) && !spansWriteHan(spans) {
+		// Han characters in no language that writes them, as Chinese in an
+		// English app, would take whichever CJK font fontconfig has first,
+		// often a Traditional Chinese one, whose full stop sits in the
+		// middle of the line. Draw them in the user's language instead.
+		if lang := pangoUserHan(os.Getenv("LC_ALL"), os.Getenv("LC_CTYPE"), os.Getenv("LANG"), os.Getenv("LANGUAGE")); lang != "" {
+			if untagged := userHanRuns(text, style.Lang, spans); len(untagged) > 0 {
+				for _, r := range untagged {
+					runs = append(runs, langRun{r.start, r.end, lang})
+				}
+				han = hanPunctRuns(text, Style{Lang: lang, Family: style.Family}, spans)
+			}
+		}
+	}
 	if len(spans) == 0 && len(runs) == 0 && len(han) == 0 && len(kept) == 0 {
 		return list
 	}
@@ -1073,6 +1088,31 @@ func (e *pangoEngine) attributes(style Style, spans []Span, text []rune, kept []
 		add(l.attrAllowBreaksNew(int32(gFalse)), at[k[0]], at[k[1]])
 	}
 	return list
+}
+
+// pangoUserHan returns the language of Han characters in no language that
+// writes them: "" when the user's locale writes them, which Pango draws them
+// in already, else the first language of LANGUAGE that does, else
+// Simplified Chinese.
+func pangoUserHan(lcAll, lcCtype, lang, languages string) string {
+	locale := cmp.Or(lcAll, lcCtype, lang)
+	if writesHan(localeTag(locale)) {
+		return ""
+	}
+	for _, tag := range strings.Split(languages, ":") {
+		if tag = localeTag(tag); writesHan(tag) {
+			return tag
+		}
+	}
+	return "zh-cn"
+}
+
+// localeTag is the language tag of a POSIX locale, as zh-TW of
+// zh_TW.UTF-8.
+func localeTag(locale string) string {
+	locale, _, _ = strings.Cut(locale, ".")
+	locale, _, _ = strings.Cut(locale, "@")
+	return strings.ReplaceAll(locale, "_", "-")
 }
 
 // hanRun is a run of runes of a text, from start to end, of punctuation
