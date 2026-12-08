@@ -163,8 +163,10 @@ type DiffState struct {
 	revealedVer uint64
 	revealedOf  *Buffer
 	expandV     int
-	selected    DiffLineRange
-	hasSel      bool
+	// keep is the line the next layout leaves where it was in the view.
+	keep     *keptLine
+	selected DiffLineRange
+	hasSel   bool
 	// extraSel are further ranges painted as selected, beside the one the
 	// clicks and keys extend (SetExtraSelectedLines).
 	extraSel []DiffLineRange
@@ -408,6 +410,10 @@ func (d *DiffState) CollapseAll() {
 	d.revealed = nil
 	d.expandV++
 }
+
+// Expanded reports whether unchanged lines are shown that CollapseAll
+// would collapse again: expanded by their separators, or by ExpandAll.
+func (d *DiffState) Expanded() bool { return d.ExpandUnchanged || len(d.revealed) > 0 }
 
 // SelectedLines returns the lines selected by their numbers, and whether
 // there are.
@@ -806,6 +812,12 @@ func (d *DiffState) fit() {
 	}
 }
 
+// keptLine is a line of Old and how far below the view's top it was.
+type keptLine struct {
+	line int
+	at   float64
+}
+
 // expand reveals lines of the gap starting at old line a: at its top,
 // below the change before it (dir 1), at its bottom (dir -1), or all.
 func (d *DiffState) expand(a int, dir int, all bool) {
@@ -822,6 +834,14 @@ func (d *DiffState) expand(a int, dir int, all bool) {
 			to = min(to, from+n-1)
 		default:
 			from = max(from, to-n+1)
+		}
+		// Lines revealed above what is read, as those before the first
+		// change or right above the change below, come in above the view:
+		// the line after the gap stays where it is (placing). Others come
+		// in below the lines above them, which do not move.
+		after := g.hideA + g.hidden
+		if (g.hideA == 0 || dir < 0 && !all) && !d.FitContent && after < d.Old.LineCount() {
+			d.keep = &keptLine{after, d.LineTop(DiffOld, after) - d.ScrollY()}
 		}
 		d.revealed = mergeSpans(append(d.revealed, lineSpan{from, to}))
 		d.expandV++

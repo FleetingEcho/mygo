@@ -1,6 +1,9 @@
 package editor
 
 import (
+	"fmt"
+	"math"
+	"strings"
 	"testing"
 )
 
@@ -25,6 +28,10 @@ func TestSeparatorExpands(t *testing.T) {
 	g := d.gapList[1]
 	sep := &DiffSeparator{Lines: g.hidden, Step: d.expansionLines(), Last: true, d: d, a: g.a}
 
+	if d.Expanded() {
+		t.Fatal("expanded before any line was")
+	}
+
 	// ExpandUp reveals the lines just above the change: the hidden run
 	// shortens at its end, its start staying.
 	sep.ExpandUp()
@@ -39,6 +46,13 @@ func TestSeparatorExpands(t *testing.T) {
 	tt.Frame()
 	if got := d.gapList[1]; got.hidden != 4 || got.hideA != g.hideA+3 {
 		t.Fatalf("after ExpandDown %+v", got)
+	}
+	if !d.Expanded() {
+		t.Fatal("not expanded after lines were")
+	}
+	d.CollapseAll()
+	if d.Expanded() {
+		t.Fatal("expanded after CollapseAll")
 	}
 }
 
@@ -60,5 +74,42 @@ func TestHunkActionsKeep(t *testing.T) {
 	tt.Frame()
 	if len(d.Hunks()) != 0 {
 		t.Fatalf("the change kept is still %v", d.Hunks())
+	}
+}
+
+// Expanding the lines above a change brings them in above the view: what was
+// being read stays where it was.
+func TestExpandUpKeepsTheViewInPlace(t *testing.T) {
+	var old, nw strings.Builder
+	for i := range 400 {
+		fmt.Fprintf(&old, "line %d\n", i)
+		if i == 200 || i == 399 {
+			fmt.Fprintf(&nw, "changed %d\n", i)
+		} else {
+			fmt.Fprintf(&nw, "line %d\n", i)
+		}
+	}
+	for _, layout := range []DiffLayout{DiffUnified, DiffSplit} {
+		for _, all := range []bool{false, true} {
+			d := &DiffState{Old: NewBuffer(old.String()), New: NewBuffer(nw.String()), Layout: layout, ExpansionLines: 50}
+			tt := newTester(func() {
+				DiffView(d).Style(fillStyle)
+			}, 900, 160)
+			tt.Frame()
+			g := d.gapList[0]
+			sep := &DiffSeparator{Lines: g.hidden, Step: d.expansionLines(), First: true, d: d, a: g.a}
+			read := g.hideA + g.hidden
+			at := d.LineTop(DiffNew, read) - d.ScrollY()
+			if all {
+				sep.ExpandAll()
+			} else {
+				sep.ExpandUp()
+			}
+			tt.Frame()
+			tt.Frame()
+			if got := d.LineTop(DiffNew, read) - d.ScrollY(); math.Abs(got-at) > 1 {
+				t.Errorf("layout %v, all %v: the line read moved from %v to %v (scroll %v)", layout, all, at, got, d.ScrollY())
+			}
+		}
 	}
 }

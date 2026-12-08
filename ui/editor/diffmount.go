@@ -237,6 +237,9 @@ func (d *DiffState) placing(ed *editor, w, h float32) {
 		d.oldView.setWrap(ed.view.wrap, ed.view.wrapWidth)
 		d.prepare()
 		ed.layout(w, h, scale)
+		if k := d.takeKept(); k != nil {
+			ed.setScroll(d.LineTop(DiffOld, k.line) - k.at)
+		}
 		return
 	}
 	size := func(e *editor) (float32, float32) {
@@ -266,7 +269,11 @@ func (d *DiffState) placing(ed *editor, w, h float32) {
 		}
 	}
 	if !d.FitContent {
-		d.scroll.set(d.scroll.y)
+		y := d.scroll.y
+		if k := d.takeKept(); k != nil {
+			y = d.LineTop(DiffOld, k.line) - k.at
+		}
+		d.scroll.set(y)
 		if ed.reveal != revealNone {
 			ed.doReveal()
 			d.scroll.set(ed.scrollY)
@@ -281,6 +288,13 @@ func (d *DiffState) placing(ed *editor, w, h float32) {
 			}
 		}
 	}
+}
+
+// takeKept returns the line to keep in place, once.
+func (d *DiffState) takeKept() *keptLine {
+	k := d.keep
+	d.keep = nil
+	return k
 }
 
 // shareWidth shares the split view's width between its sides, as the
