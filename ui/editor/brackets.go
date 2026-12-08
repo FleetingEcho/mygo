@@ -1,6 +1,9 @@
 package editor
 
-import "strings"
+import (
+	"sort"
+	"strings"
+)
 
 // Bracket matching, outside strings and comments by the tokens of the
 // lines, within a bounded scan as Zed bounds its queries.
@@ -137,9 +140,19 @@ func (ed *editor) bracketDepth(line int) (int, bool) {
 	return ed.view.depths.of(&ed.view, line, opens, closes)
 }
 
+// rainbowSpans are the colors of a line's brackets, from the depth it
+// starts at, in a theme.
+type rainbowSpans struct {
+	spans []colorSpan
+	depth int
+	theme *Theme
+	ok    bool // spans are of the line's confirmed tokens
+}
+
 // rainbowBrackets colors the brackets of l by the depth their pair
-// nests at, as VS Code's bracket pair colorization.
-func (v *view) rainbowBrackets(l *lineLayout, out *runColors) {
+// nests at, as VS Code's bracket pair colorization, those in displayed
+// bytes from to to.
+func (v *view) rainbowBrackets(l *lineLayout, from, to int, out *runColors) {
 	if v.buf == nil {
 		return
 	}
@@ -151,10 +164,19 @@ func (v *view) rainbowBrackets(l *lineLayout, out *runColors) {
 	if !ok {
 		return
 	}
-	walkBrackets(l.text, l.toks, opens, closes, depth, func(at, d int) {
+	c := &l.rainbow
+	if !c.ok || c.depth != depth || c.theme != v.theme {
+		*c = rainbowSpans{spans: c.spans[:0], depth: depth, theme: v.theme, ok: l.exact}
 		n := len(v.theme.Brackets)
-		out.overlay(l.toDisp(at, false), l.toDisp(at+1, false), v.theme.Brackets[(d%n+n)%n])
-	})
+		walkBrackets(l.text, l.toks, opens, closes, depth, func(at, d int) {
+			if a, b := l.toDisp(at, false), l.toDisp(at+1, false); a < b {
+				c.spans = append(c.spans, colorSpan{a, b, v.theme.Brackets[(d%n+n)%n]})
+			}
+		})
+	}
+	i := sort.Search(len(c.spans), func(i int) bool { return c.spans[i].b > from })
+	j := i + sort.Search(len(c.spans)-i, func(k int) bool { return c.spans[i+k].a >= to })
+	out.overlayAll(c.spans[i:j])
 }
 
 // matchBracket finds the bracket matching the one at off.

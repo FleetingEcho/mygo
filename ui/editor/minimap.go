@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/internal/l10n"
 	"github.com/egoist/mygo/internal/text"
@@ -130,7 +131,7 @@ func (m *minimap) Place(w, h float32) {
 	var scratch []Token
 	for i, r := range m.rows {
 		line := i * lineCount / rows
-		s := buffer.Line(line)
+		s := minimapShown(buffer.Line(line))
 		var tokens []Token
 		if highlighter != nil {
 			tokens, _ = highlighter.Tokens(line, s, scratch[:0])
@@ -355,6 +356,21 @@ func minimapBand(ed *editor, rows, lineCount int) (firstRow, lastRow int, blankD
 type minimapRun struct {
 	text string
 	kind TokenKind
+}
+
+// minimapShown is the part of a line a minimap has room for. A row is a few
+// dozen DIPs of tiny text, and going through all of a long line, as of
+// minified JSON, every time would show none of it.
+func minimapShown(line string) string {
+	const limit = 240
+	if len(line) <= limit {
+		return line
+	}
+	end := limit
+	for end > 0 && !utf8.RuneStart(line[end]) {
+		end--
+	}
+	return line[:end]
 }
 
 func minimapRuns(line string, tokens []Token, semantic []SemanticToken, lineStart int) []minimapRun {

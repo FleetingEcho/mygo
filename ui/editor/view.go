@@ -155,8 +155,11 @@ type lineLayout struct {
 	toks  []Token
 	exact bool      // toks from a confirmed state
 	faces []faceRun // the faces of toks, none when all are regular
-	width float32
-	used  uint64
+	// rainbow keeps the colors of the line's brackets, which a long line
+	// has too many of to find each time it paints.
+	rainbow rainbowSpans
+	width   float32
+	used    uint64
 	// owner is the view that laid it out: the editor's, or for a styled
 	// line its style's (styledView), whose metrics its rows have.
 	owner                      *view
@@ -1706,13 +1709,19 @@ type runColors struct {
 // inlays muted, and the text replacements show in their Color, else that
 // of the token they replace.
 func (v *view) colorsOf(l *lineLayout, out *runColors) {
+	v.colorsWithin(l, 0, len(l.disp), out)
+}
+
+// colorsWithin is colorsOf for painting displayed bytes from to to alone:
+// the brackets outside them are not colored.
+func (v *view) colorsWithin(l *lineLayout, from, to int, out *runColors) {
 	out.ends, out.colors = out.ends[:0], out.colors[:0]
 	for _, t := range l.toks {
 		out.ends = append(out.ends, l.toDisp(t.End, false))
 		out.colors = append(out.colors, v.theme.TokenColor(t.Kind))
 	}
 	// Brackets of nested pairs take the color of their depth.
-	v.rainbowBrackets(l, out)
+	v.rainbowBrackets(l, from, to, out)
 	lineEnd := l.start + len(l.text)
 	for _, token := range v.semantic {
 		start, end := max(token.Start, l.start), min(token.End, lineEnd)
@@ -1736,40 +1745,55 @@ func (v *view) colorsOf(l *lineLayout, out *runColors) {
 	}
 }
 
+// colorSpan is displayed bytes a to b, colored c.
+type colorSpan struct {
+	a, b int
+	c    style.Color
+}
+
 // overlay colors displayed bytes a to b c.
 func (cc *runColors) overlay(a, b int, c style.Color) {
-	if a >= b {
+	if a < b {
+		cc.overlayAll([]colorSpan{{a, b, c}})
+	}
+}
+
+// overlayAll colors spans, in order and apart, in one pass over the runs:
+// a long line, as of minified JSON, has thousands of brackets, and a pass
+// for each would take the square of its length.
+func (cc *runColors) overlayAll(spans []colorSpan) {
+	if len(spans) == 0 {
 		return
 	}
-	var ends []int
-	var colors []style.Color
+	ends := make([]int, 0, len(cc.ends)+2*len(spans))
+	colors := make([]style.Color, 0, cap(ends))
 	add := func(e int, c style.Color) {
-		if n := len(ends); n > 0 && ends[n-1] >= e {
+		if n := len(ends); n > 0 && ends[n-1] >= e || e <= 0 {
 			return
 		}
 		ends, colors = append(ends, e), append(colors, c)
 	}
-	prev := 0
+	k, prev := 0, 0
 	for i, e := range cc.ends {
 		col := cc.colors[i]
-		if e <= a || prev >= b {
-			add(e, col)
-		} else {
-			if prev < a {
-				add(a, col)
+		for k < len(spans) && spans[k].a < e {
+			span := spans[k]
+			add(max(span.a, prev), col)
+			add(min(span.b, e), span.c)
+			if span.b > e {
+				break // the rest of it covers the next runs
 			}
-			add(min(e, b), c)
-			if e > b {
-				add(e, col)
-			}
+			k++
 		}
-		prev = e
+		add(e, col)
+		prev = max(prev, e)
 	}
-	if prev < b {
-		if prev < a {
-			add(a, style.Color{})
+	// Spans past the runs color text no run does.
+	for ; k < len(spans); k++ {
+		if span := spans[k]; span.b > prev && span.a < span.b {
+			add(span.a, style.Color{})
+			add(span.b, span.c)
 		}
-		add(b, c)
 	}
 	cc.ends, cc.colors = ends, colors
 }

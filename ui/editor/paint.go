@@ -440,7 +440,11 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 			lineSelected = true
 		}
 	}
-	v.colorsOf(l, &f.colors)
+	// A long line paints only part of itself: what is looked for in it
+	// is looked for in that part.
+	from, to := ed.shownOf(l, ox, r.X+ed.gutterW, r.X+r.W, g.rows-ed.scrollY)
+	srcFrom, srcTo := l.fromDisp(from), l.fromDisp(to)
+	v.colorsWithin(l, from, to, &f.colors)
 	// The rows out of the editor's view of a line taller than it, as one
 	// wrapped in thousands of rows, are left out: the row then paints
 	// again as the editor scrolls, rather than replaying what it painted.
@@ -484,7 +488,7 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 		}
 		// Matches of the find bar, and occurrences of the selection.
 		for _, m := range f.matches {
-			if m.end < l.start || m.start > l.start+len(l.text) {
+			if m.end < l.start+srcFrom || m.start > l.start+srcTo {
 				continue
 			}
 			c := ct.Match
@@ -499,8 +503,9 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 			}
 		}
 		if f.occurrence != "" {
-			for at := 0; ; {
-				i := strings.Index(l.text[at:], f.occurrence)
+			end := min(srcTo+len(f.occurrence), len(l.text))
+			for at := max(srcFrom-len(f.occurrence), 0); ; {
+				i := strings.Index(l.text[at:end], f.occurrence)
 				if i < 0 {
 					break
 				}
@@ -617,6 +622,29 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 			ed.paintText(p, &lineLayout{disp: "⋯"}, &pc, x+(w-ph.Width)/2, y, &cc, func(int, style.Color) style.Color { return muted })
 		}
 	}
+}
+
+// shownOf returns the displayed bytes of l that painting it may show:
+// those of the pieces between minX and maxX of its rows in view, its first
+// row top below the editor's, and its rows starting at ox.
+func (ed *editor) shownOf(l *lineLayout, ox, minX, maxX float32, top float64) (from, to int) {
+	if len(l.disp) <= pieceBytes {
+		return 0, len(l.disp)
+	}
+	from, to = len(l.disp), 0
+	lh := float64(l.rowHeight)
+	for ri := range l.rows {
+		if y := top + float64(ri)*lh; y+lh < 0 || y > float64(ed.r.H) {
+			continue
+		}
+		row := &l.rows[ri]
+		for _, pc := range row.pieces {
+			if x := ox + row.indent + pc.x; x+pc.width >= minX-64 && x <= maxX+64 {
+				from, to = min(from, pc.from), max(to, pc.to)
+			}
+		}
+	}
+	return min(from, to), to
 }
 
 // paintCaret uses the same shape and focus treatment for source text and
