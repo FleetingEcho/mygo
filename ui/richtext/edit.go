@@ -210,11 +210,13 @@ func (ed *editor) enter() {
 	}
 	if !ed.opts.NoMarkdown && a == z && ed.caret == pe && !st.CodeBlock {
 		if line := lineOf(ed.text, p); strings.HasPrefix(line, "```") && !strings.Contains(line[3:], "`") {
-			language := cleanCodeLanguage(line[3:])
 			ed.edit(func(e *Edit) {
 				e.ReplaceString(ps, pe, "", Attributes{})
+				// The info string after the fence, its language, stays
+				// with the block, as Markdown keeps it.
+				info := strings.TrimSpace(line[3:])
 				e.FormatParagraphs(ps, ps, func(s *ParagraphStyle) {
-					*s = ParagraphStyle{CodeBlock: true, CodeLanguage: language, Indent: s.Indent, ID: s.ID}
+					*s = ParagraphStyle{CodeBlock: true, CodeInfo: info, Indent: s.Indent, ID: s.ID}
 				})
 				e.Select(ps, ps)
 			})

@@ -53,7 +53,7 @@ func TestJSXFenceAndLanguageMenu(t *testing.T) {
 	tt.ClickAt(ui.Point{X: 320, Y: 130})
 	tt.Type("```jsx")
 	tt.Key(0, ui.KeyEnter)
-	if style := doc.Text().ParagraphStyleAt(0); !style.CodeBlock || style.CodeLanguage != "jsx" {
+	if style := doc.Text().ParagraphStyleAt(0); !style.CodeBlock || style.CodeLanguage() != "jsx" {
 		t.Fatalf("typed fence did not retain JSX: %+v", style)
 	}
 	tt.Type(`const view = <div title="hello" />;`)

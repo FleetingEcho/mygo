@@ -19,7 +19,7 @@ func TestMermaidIsShownAsPlainCode(t *testing.T) {
 		t.Fatalf("shown as %q", got)
 	}
 	for start := range text.Paragraphs() {
-		if st := text.ParagraphStyleAt(start); !st.CodeBlock || st.CodeLanguage != "mermaid" {
+		if st := text.ParagraphStyleAt(start); !st.CodeBlock || st.CodeLanguage() != "mermaid" {
 			t.Fatalf("paragraph at %d: %+v", start, st)
 		}
 	}

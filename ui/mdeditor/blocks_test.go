@@ -9,8 +9,8 @@ import (
 
 func TestVisibleBlocksGroupRuns(t *testing.T) {
 	text := richtext.TextOf(
-		richtext.Paragraph{Style: richtext.ParagraphStyle{CodeBlock: true, CodeLanguage: "go"}, Runs: []richtext.Run{{Text: "one"}}},
-		richtext.Paragraph{Style: richtext.ParagraphStyle{CodeBlock: true, CodeLanguage: "go"}, Runs: []richtext.Run{{Text: "two"}}},
+		richtext.Paragraph{Style: richtext.ParagraphStyle{CodeBlock: true, CodeInfo: "go"}, Runs: []richtext.Run{{Text: "one"}}},
+		richtext.Paragraph{Style: richtext.ParagraphStyle{CodeBlock: true, CodeInfo: "go"}, Runs: []richtext.Run{{Text: "two"}}},
 		richtext.Paragraph{Style: richtext.ParagraphStyle{List: richtext.Bullets}, Runs: []richtext.Run{{Text: "item one"}}},
 		richtext.Paragraph{Style: richtext.ParagraphStyle{List: richtext.Bullets}, Runs: []richtext.Run{{Text: "item two"}}},
 		richtext.Paragraph{Style: richtext.ParagraphStyle{Quote: true, Callout: "NOTE"}, Runs: []richtext.Run{{Text: "alert one"}}},

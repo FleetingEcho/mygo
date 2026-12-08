@@ -237,14 +237,13 @@ func (s ParagraphStyle) normalized() ParagraphStyle {
 		s.Row = NoRow
 	}
 	s.Callout = strings.ToUpper(strings.TrimSpace(s.Callout))
-	s.CodeLanguage = cleanCodeLanguage(s.CodeLanguage)
 	if s.Callout != "" {
 		s.Quote = true
 	} else if !s.Quote {
 		s.Callout = ""
 	}
 	if !s.CodeBlock {
-		s.CodeLanguage = ""
+		s.CodeInfo = ""
 	}
 	if !s.CodeBlock || s.Verbatim > MDXSource {
 		s.Verbatim = NoVerbatim
@@ -254,14 +253,14 @@ func (s ParagraphStyle) normalized() ParagraphStyle {
 		s.Heading, s.List, s.Checked, s.CodeBlock = 0, NoList, false, false
 		s.Row, s.Columns = NoRow, ""
 		s.Align, s.Justify = AlignStart, false
-		s.Callout, s.CodeLanguage, s.Verbatim = "", "", NoVerbatim
+		s.Callout, s.CodeInfo, s.Verbatim = "", "", NoVerbatim
 	}
 	if s.Row != NoRow {
 		// A row is a row, nothing else: a heading's or an item's style
 		// goes, as a cell can't be one.
 		s.Heading, s.List, s.Checked, s.CodeBlock = 0, NoList, false, false
 		s.Rule, s.Justify = false, false
-		s.Callout, s.CodeLanguage, s.Verbatim = "", "", NoVerbatim
+		s.Callout, s.CodeInfo, s.Verbatim = "", "", NoVerbatim
 	} else {
 		s.Columns = ""
 	}
@@ -328,12 +327,15 @@ type ParagraphStyle struct {
 	// Callout is the kind of a GitHub quotation alert, such as NOTE, TIP
 	// or WARNING. Markdown writes it as a > [!KIND] marker.
 	Callout string `json:"callout,omitempty"`
-	// CodeLanguage is the first word of a fenced code block's info string.
-	CodeLanguage string `json:"codeLanguage,omitempty"`
 	// Verbatim marks code that is source of the Markdown document itself,
 	// front matter or HTML the editor cannot show: Markdown writes it as
 	// it is, without the fences of code.
 	Verbatim VerbatimKind `json:"verbatim,omitempty"`
+	// CodeInfo is a block of code's info string, its language first: go
+	// in Markdown's ```go, which Markdown writes after the opening fence
+	// and HTML as the class language-go of its code. Paragraphs of code
+	// next to each other with the same CodeInfo are one block.
+	CodeInfo string `json:"codeInfo,omitempty"`
 	// Row makes the paragraph a row of a table, its cells apart by tabs
 	// (U+0009), a cell's lines by line separators (U+2028): a HeaderRow
 	// starts a table, and the BodyRows right after it are its rows, as
@@ -373,6 +375,10 @@ func cleanCodeLanguage(s string) string {
 	s = languageStripper.Replace(s)
 	return s
 }
+
+// CodeLanguage is the language of a block of code: the first word of its
+// info string, kept to what a class and a caption can hold.
+func (s ParagraphStyle) CodeLanguage() string { return cleanCodeLanguage(s.CodeInfo) }
 
 // sameCallout reports whether two paragraphs belong to one painted/serialized
 // callout block.

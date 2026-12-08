@@ -124,14 +124,24 @@ func (t Text) markdown(emptyParagraphs bool) string {
 					continue
 				}
 			}
+			// Backticks fence the block, tildes when its info string has
+			// one, which a fence of backticks can't.
+			info := codeInfo(st.CodeInfo)
 			fence := "```"
-			for k := i; k < len(paras) && sameCode(paras[k].Style, st); k++ {
+			if strings.Contains(info, "`") {
+				fence = "~~~"
+			}
+			for k := i; k < len(paras) && sameCodeBlock(paras[k].Style, st); k++ {
 				for strings.Contains(plainOf(paras[k]), fence) {
-					fence += "`"
+					fence += fence[:1]
 				}
 			}
-			b.WriteString(quote + fence + st.CodeLanguage + "\n")
-			for ; i < len(paras) && sameCode(paras[i].Style, st); i++ {
+			if strings.HasPrefix(info, fence[:1]) {
+				// Not a longer fence.
+				info = " " + info
+			}
+			b.WriteString(quote + fence + info + "\n")
+			for ; i < len(paras) && sameCodeBlock(paras[i].Style, st); i++ {
 				b.WriteString(quote + plainOf(paras[i]) + "\n")
 			}
 			i--
@@ -229,16 +239,40 @@ func (t Text) markdown(emptyParagraphs bool) string {
 	return b.String()
 }
 
-// sameCode reports whether a paragraph of style a is a line of the block of
+// codeInfo returns a block of code's info string as its opening fence
+// takes it, on its line, its backslashes and entities escaped, which
+// Markdown reads in it.
+func codeInfo(s string) string {
+	s = strings.Trim(strings.NewReplacer("\r", " ", "\n", " ").Replace(s), " \t")
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '\\' && i+1 < len(s) && isASCIIPunct(s[i+1]):
+			b.WriteByte('\\')
+		case c == '&' && i+1 < len(s) && (s[i+1] == '#' || isASCIILetter(s[i+1])):
+			b.WriteByte('\\')
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
+func isASCIIPunct(c byte) bool {
+	return c >= '!' && c <= '/' || c >= ':' && c <= '@' || c >= '[' && c <= '`' || c >= '{' && c <= '~'
+}
+
+func isASCIILetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
+// sameCodeBlock reports whether a paragraph of style a is a line of the block of
 // code of style b.
-func sameCode(a, b ParagraphStyle) bool {
-	return a.CodeBlock && a.CodeLanguage == b.CodeLanguage && a.Verbatim == b.Verbatim
+func sameCodeBlock(a, b ParagraphStyle) bool {
+	return a.CodeBlock && b.CodeBlock && a.CodeInfo == b.CodeInfo && a.Verbatim == b.Verbatim
 }
 
 // codeEnd returns where the block of code starting at paragraph i ends.
 func codeEnd(paras []Paragraph, i int) int {
 	end := i + 1
-	for end < len(paras) && sameCode(paras[end].Style, paras[i].Style) {
+	for end < len(paras) && sameCodeBlock(paras[end].Style, paras[i].Style) {
 		end++
 	}
 	return end

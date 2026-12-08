@@ -1557,9 +1557,11 @@ type choice[K comparable] struct {
 	// changes what is chosen; dirty says a change waits for it (notify).
 	owner nodeID
 	dirty bool
-	// count returns how many items there are, key the key of one.
+	// count returns how many items there are, key the key of one, and gen
+	// the generation of the items, which changes as they do.
 	count func() int
 	key   func(i int) K
+	gen   func() uint32
 	// label returns the text of an item, for typing its first letters;
 	// nil for none.
 	label func(i int) string
@@ -1584,6 +1586,12 @@ type choice[K comparable] struct {
 	at    int
 	atKey K
 	ok    bool
+	// missed is the key last looked for and not among the items of
+	// generation missGen, as an app's key for none chosen: it is not
+	// looked for again until the key or the items change.
+	missed  K
+	missGen uint32
+	miss    bool
 	// pivot is the item Shift chooses from, of key pivotKey, which it
 	// follows; span how far it last chose.
 	pivot, span int
@@ -1621,6 +1629,10 @@ func (ch *choice[K]) cursor() (int, bool) {
 	if !ch.appSel && !ch.ok {
 		return 0, false
 	}
+	if ch.miss && k == ch.missed && ch.gen != nil && ch.gen() == ch.missGen {
+		ch.ok = false
+		return ch.at, false
+	}
 	// Look for it, near where it was first.
 	from := max(0, min(ch.at, n-1))
 	ch.ok = false
@@ -1636,6 +1648,10 @@ func (ch *choice[K]) cursor() (int, bool) {
 		if from+d >= n && from-d < 0 {
 			break
 		}
+	}
+	ch.miss = !ch.ok && ch.gen != nil
+	if ch.miss {
+		ch.missed, ch.missGen = k, ch.gen()
 	}
 	return ch.at, ch.ok
 }

@@ -419,7 +419,7 @@ func (d *Document) ToggleCodeBlock() {
 func (d *Document) SetCodeLanguage(language string) {
 	d.FormatParagraphs(func(p *ParagraphStyle) {
 		p.Rule = false
-		p.CodeBlock, p.CodeLanguage = true, language
+		p.CodeBlock, p.CodeInfo = true, language
 		p.Heading, p.List, p.Checked = 0, NoList, false
 	})
 }

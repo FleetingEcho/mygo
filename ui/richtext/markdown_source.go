@@ -632,7 +632,7 @@ func (s *MarkdownSource) shapeOf(markdown string) (shape []string) {
 	for _, p := range readMarkdown(markdown, s.options.markdown()).Paragraphs() {
 		st := p.Style
 		var b strings.Builder
-		fmt.Fprint(&b, st.Heading, st.List, st.Checked, st.Indent, st.Quote, st.QuoteDepth, st.CodeBlock, st.CodeLanguage, st.Callout, st.Rule, st.Row, st.Columns, st.Align, "|")
+		fmt.Fprint(&b, st.Heading, st.List, st.Checked, st.Indent, st.Quote, st.QuoteDepth, st.CodeBlock, st.CodeInfo, st.Callout, st.Rule, st.Row, st.Columns, st.Align, "|")
 		for _, r := range p.Runs {
 			b.WriteString(r.Text)
 		}
