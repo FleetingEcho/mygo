@@ -143,8 +143,10 @@ type virtual[T any, K comparable] struct {
 	role     AccessRole
 
 	// fixed is every row's height, 0 for rows measured; hs holds the
-	// heights measured.
+	// heights measured. spaced, when set, is fixed at the default
+	// Spacing, which fixed follows the theme's from (a Table's rows).
 	fixed    float32
+	spaced   float32
 	hs       rowHeights
 	overscan int
 
@@ -962,6 +964,9 @@ func (v *virtual[T, K]) layout(full bool) {
 	}
 	before := v.content
 	v.w, v.h, v.gap = w, h, st.Gap
+	if v.spaced > 0 {
+		v.fixed = v.spaced * e.spacingOf(v.id)
+	}
 	saved := e.windowing
 	e.windowing = v.id
 	defer func() { e.windowing = saved }()

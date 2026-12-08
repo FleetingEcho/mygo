@@ -466,7 +466,7 @@ func bindItems[T any, V ListValue[T]](alive func() bool, items V, set func([]T))
 // RowHeight gives every row the height h, which spares measuring them:
 // the way to show millions of rows.
 func (l *ListElement[T, K]) RowHeight(h float32) *ListElement[T, K] {
-	l.v.fixed = max(h, 0)
+	l.v.fixed, l.v.spaced = max(h, 0), 0
 	l.c.e.mark(l.id, dirtyLayout)
 	return l
 }

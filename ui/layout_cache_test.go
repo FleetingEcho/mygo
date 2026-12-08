@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/internal/text"
 	sty "github.com/egoist/mygo/style"
 )
 
@@ -412,7 +413,8 @@ func TestLayoutCacheInvalidates(t *testing.T) {
 		}, nil},
 		{"a text input's first baseline", func() {
 			// Arabic falls back to a font of a taller ascent, which moves the
-			// input's baseline but not its size.
+			// input's baseline but not its size: on macOS, and in the fixed
+			// text system this case lays out with on every system.
 			Row().Style(sty.Align(sty.Baseline)).Children(func() {
 				TextInput(typed)
 				Text("after").Label("after")
@@ -474,8 +476,14 @@ func TestLayoutCacheInvalidates(t *testing.T) {
 			typed.Set("")
 			bitmap.Update(image.NewRGBA(image.Rect(0, 0, 20, 10)))
 			view := func() { Column().Children(tc.build) }
-			kept := NewTester(view, 300, 200)
-			beforeAfter, _ := kept.Find("after")
+			newTester := NewTester
+			if tc.name == "a text input's first baseline" {
+				// Not every system's UI font lacks Arabic.
+				newTester = func(view func(), w, h float32) *Tester {
+					return newTesterWith(func(h *testHost) { h.text = text.NewFixed() }, view, w, h)
+				}
+			}
+			kept := newTester(view, 300, 200)
 			if tc.change != nil {
 				tc.change(kept)
 			} else {
@@ -483,7 +491,7 @@ func TestLayoutCacheInvalidates(t *testing.T) {
 			}
 			before := kept.Stats()
 			kept.Frame()
-			fresh := NewTester(view, 300, 200)
+			fresh := newTester(view, 300, 200)
 			if tc.name == "a direction" {
 				fresh.SetDirection(RightToLeft)
 			}
@@ -494,9 +502,7 @@ func TestLayoutCacheInvalidates(t *testing.T) {
 					t.Errorf("%s at %v, laid out anew at %v", l, k, f)
 				}
 			}
-			freshAfter, _ := fresh.Find("after")
-			if d := diff(kept.Stats(), before); d.Arranged == 0 && tc.name != "a direction" &&
-				(tc.name != "a text input's first baseline" || !nearRect(beforeAfter, freshAfter)) {
+			if d := diff(kept.Stats(), before); d.Arranged == 0 && tc.name != "a direction" {
 				t.Error("nothing was laid out anew")
 			}
 		})
