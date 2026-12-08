@@ -249,7 +249,11 @@ func (ed *editor) naturalWidths(t Text, q int) []float32 {
 			_, size := utf8.DecodeRuneInString(line[e:])
 			e += size
 		}
-		_, sp := lk.runLookOf(r.a, para.style)
+		look, sp := lk.runLookOf(r.a, para.style)
+		if look.attachment != nil && look.attachment.Kind == ImageObject {
+			// A picture is part of what its column has to hold.
+			sp.ObjectWidth, sp.ObjectHeight = look.ow, look.oh
+		}
 		for rest := line[off:e]; ; {
 			part, after, cut := strings.Cut(rest, string(CellSeparator))
 			if part != "" {
@@ -288,7 +292,7 @@ type naturalCells struct {
 
 // layRow lays a row's text out in its table's columns: its runs' spans
 // cut at the tabs, each cell's lines broken at its line separators.
-func (ed *editor) layRow(p int, s string, spans []text.Span, ts text.Style, st ParagraphStyle, width float32) *rowText {
+func (ed *editor) layRow(p int, s string, spans []text.Span, looks []runLook, ts text.Style, st ParagraphStyle, width float32) *rowText {
 	lk := &ed.look
 	var widths []float32
 	if tw := ed.tableWidths(ed.text, p, ed.width); tw != nil {
@@ -314,11 +318,18 @@ func (ed *editor) layRow(p int, s string, spans []text.Span, ts text.Style, st P
 	for k, c := range cells {
 		colW := widths[min(k, n-1)]
 		var cs []text.Span
-		for _, sp := range spans {
+		inner := max(colW-2*padX, 1)
+		for i, sp := range spans {
 			if sp.End <= c[0] {
 				continue
 			}
 			x := sp
+			if r := &looks[i]; r.attachment != nil && r.ow > inner {
+				// Wider than its cell: it shrinks to it, keeping its shape.
+				k := inner / r.ow
+				r.ow, r.oh, r.od = inner, r.oh*k, r.od*k
+				x.ObjectWidth, x.ObjectHeight, x.ObjectDescent = r.ow, r.oh, r.od
+			}
 			x.End = min(sp.End, c[1]) - c[0]
 			if x.End > 0 {
 				cs = append(cs, x)
@@ -328,7 +339,7 @@ func (ed *editor) layRow(p int, s string, spans []text.Span, ts text.Style, st P
 			}
 		}
 		params := text.Params{Text: strings.ReplaceAll(string(runes[c[0]:c[1]]), string(CellLineBreak), "\n"),
-			Style: ts, Width: max(colW-2*padX, 1), KeepSpaces: true}
+			Style: ts, Width: inner, KeepSpaces: true}
 		switch columnAlign(st.Columns, k) {
 		case AlignCenter:
 			params.Align = text.Center
