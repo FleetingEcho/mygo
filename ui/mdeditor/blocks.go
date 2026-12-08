@@ -41,7 +41,7 @@ func visibleBlocks(boxes []richtext.ParagraphBox, text richtext.Text) []block {
 
 func sameBlock(previous, next block, text richtext.Text) bool {
 	a, b := previous.Style, next.Style
-	if a.CodeBlock && b.CodeBlock && a.CodeLanguage == b.CodeLanguage && a.Verbatim == b.Verbatim {
+	if a.CodeBlock && b.CodeBlock && a.CodeInfo == b.CodeInfo && a.Verbatim == b.Verbatim {
 		return true
 	}
 	if a.Row != richtext.NoRow && b.Row != richtext.NoRow && a.Indent == b.Indent && a.Columns == b.Columns && a.QuoteDepth == b.QuoteDepth {

@@ -23,7 +23,7 @@ func (d *codeLanguageDialog) init() {
 }
 
 func sameCodeBlock(a, b richtext.ParagraphStyle) bool {
-	return a.CodeBlock && b.CodeBlock && a.CodeLanguage == b.CodeLanguage && a.Verbatim == b.Verbatim &&
+	return a.CodeBlock && b.CodeBlock && a.CodeInfo == b.CodeInfo && a.Verbatim == b.Verbatim &&
 		a.Indent == b.Indent && a.Quote == b.Quote && a.QuoteDepth == b.QuoteDepth
 }
 
@@ -56,7 +56,7 @@ func buildCodeLanguageMenu(doc *Document, state *editorState, readOnly bool) {
 			for i > 0 && sameCodeBlock(st, snapshot.ParagraphStyleAt(boxes[i-1].Start)) {
 				i--
 			}
-			return codeCaption{true, max(0, boxes[i].Top-5), start, st.CodeLanguage}
+			return codeCaption{true, max(0, boxes[i].Top-5), start, st.CodeLanguage()}
 		}
 		return codeCaption{}
 	})
@@ -85,21 +85,21 @@ func buildCodeLanguageMenu(doc *Document, state *editorState, readOnly bool) {
 						state.focusText()
 					})
 				}
-				item(state.m().PlainText, "", st.CodeLanguage == "")
-				item("JSX", "jsx", strings.EqualFold(st.CodeLanguage, "jsx"))
-				item("TSX", "tsx", strings.EqualFold(st.CodeLanguage, "tsx"))
+				item(state.m().PlainText, "", st.CodeLanguage() == "")
+				item("JSX", "jsx", strings.EqualFold(st.CodeLanguage(), "jsx"))
+				item("TSX", "tsx", strings.EqualFold(st.CodeLanguage(), "tsx"))
 				for _, language := range codeeditor.Languages() {
 					name := strings.ToLower(language.Name)
 					if len(language.Extensions) > 0 {
 						name = strings.TrimPrefix(language.Extensions[0], ".")
 					}
-					item(language.Name, name, strings.EqualFold(st.CodeLanguage, name))
+					item(language.Name, name, strings.EqualFold(st.CodeLanguage(), name))
 				}
 				m.Item(state.m().OtherLanguage).OnClick(func() {
 					d := &state.codeLanguage
 					d.snapshot = snapshot
 					d.first, d.last = codeBlockRange(snapshot, at, st)
-					d.language.Set(st.CodeLanguage)
+					d.language.Set(st.CodeLanguage())
 					d.open.Set(true)
 				})
 			})
@@ -144,7 +144,7 @@ func setCodeBlockLanguage(doc *Document, snapshot richtext.Text, first, last int
 		if !e.Text().Same(snapshot) {
 			return
 		}
-		set := func(s *richtext.ParagraphStyle) { s.CodeLanguage = language }
+		set := func(s *richtext.ParagraphStyle) { s.CodeInfo = language }
 		e.FormatParagraphs(first, last, set)
 		// FormatParagraphs generally excludes the start of a trailing paragraph.
 		if last > first {

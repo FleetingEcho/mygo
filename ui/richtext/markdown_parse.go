@@ -279,7 +279,7 @@ func (m *mdReader) block(i int, st ParagraphStyle, depth int) {
 		st.Rule, st.Heading, st.List, st.Checked, st.CodeBlock = true, 0, NoList, false, false
 		m.start(st, b.Start)
 	case parser.CodeBlock:
-		st.CodeBlock, st.CodeLanguage, st.Heading = true, b.Language(), 0
+		st.CodeBlock, st.CodeInfo, st.Heading = true, b.Info(), 0
 		n := m.d.LineCount(i)
 		for k := range n {
 			line, start := m.d.Line(i, k)
@@ -294,14 +294,14 @@ func (m *mdReader) block(i int, st ParagraphStyle, depth int) {
 		if b.Info() == "toml" {
 			kind, language = TOMLFrontMatter, "toml"
 		}
-		m.source(i, ParagraphStyle{CodeBlock: true, CodeLanguage: language, Verbatim: kind})
+		m.source(i, ParagraphStyle{CodeBlock: true, CodeInfo: language, Verbatim: kind})
 	case parser.MDXBlock:
-		st.CodeBlock, st.CodeLanguage, st.Verbatim, st.Heading = true, b.Info(), MDXSource, 0
+		st.CodeBlock, st.CodeInfo, st.Verbatim, st.Heading = true, b.Info(), MDXSource, 0
 		st.List, st.Checked = NoList, false
 		m.source(i, st)
 	case parser.HTMLBlock:
 		if m.extended && needsSource(m.d.Lines(i)) {
-			st.CodeBlock, st.CodeLanguage, st.Verbatim, st.Heading = true, "html", RawHTML, 0
+			st.CodeBlock, st.CodeInfo, st.Verbatim, st.Heading = true, "html", RawHTML, 0
 			st.List, st.Checked = NoList, false
 			m.source(i, st)
 			return

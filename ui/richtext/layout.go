@@ -351,11 +351,11 @@ func (ed *editor) context(t Text, p int, para *richPara) paraContext {
 		}
 		c.header = prev == nil || !sameTable(prev.style, st)
 	case st.CodeBlock:
-		c.codeFirst = prev == nil || !prev.style.CodeBlock
-		c.codeLast = next == nil || !next.style.CodeBlock
+		c.codeFirst = prev == nil || !sameCodeBlock(prev.style, st)
+		c.codeLast = next == nil || !sameCodeBlock(st, next.style)
 		if c.codeFirst {
 			c.above = lk.size * lk.CodeBlockPadding[1]
-			if st.CodeLanguage != "" && !ed.opts.HideCodeLanguageLabel {
+			if st.CodeLanguage() != "" && !ed.opts.HideCodeLanguageLabel {
 				c.above += lk.size // room for the language label
 			}
 		}

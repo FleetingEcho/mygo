@@ -25,10 +25,10 @@ func codeSpanHook(doc *Document, state *editorState) func(int, richtext.Paragrap
 		state.syntax = &syntaxState{}
 	}
 	return func(p int, style richtext.ParagraphStyle, spans []ui.Span) []ui.Span {
-		if !style.CodeBlock || style.CodeLanguage == "" {
+		if !style.CodeBlock || style.CodeLanguage() == "" {
 			return spans
 		}
-		language := codeeditor.LanguageNamed(style.CodeLanguage)
+		language := codeeditor.LanguageNamed(style.CodeLanguage())
 		if language == nil || language.Tokenizer == nil {
 			return spans
 		}
@@ -64,12 +64,12 @@ func highlightedLine(text richtext.Text, p int, language *codeeditor.Language, c
 	if target < 0 {
 		return codeLine{}, false
 	}
-	languageName := text.ParagraphStyleAt(target).CodeLanguage
+	languageName := text.ParagraphStyleAt(target).CodeLanguage()
 	first := target
 	for first > 0 {
 		previous, _ := text.ParagraphRange(first - 1)
 		style := text.ParagraphStyleAt(previous)
-		if !style.CodeBlock || style.CodeLanguage != languageName {
+		if !style.CodeBlock || style.CodeLanguage() != languageName {
 			break
 		}
 		first = previous

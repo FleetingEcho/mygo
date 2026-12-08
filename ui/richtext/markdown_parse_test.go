@@ -244,9 +244,9 @@ func TestParseMarkdownEdgeCases(t *testing.T) {
 			want: TextOf(
 				para(ParagraphStyle{CodeBlock: true}),
 				para(ParagraphStyle{List: Bullets}),
-				para(ParagraphStyle{Indent: 1, CodeBlock: true, CodeLanguage: "go"}, Run{Text: "a"}),
-				para(ParagraphStyle{Indent: 1, CodeBlock: true, CodeLanguage: "go"}),
-				para(ParagraphStyle{Indent: 1, CodeBlock: true, CodeLanguage: "go"}, Run{Text: "b"}),
+				para(ParagraphStyle{Indent: 1, CodeBlock: true, CodeInfo: "go"}, Run{Text: "a"}),
+				para(ParagraphStyle{Indent: 1, CodeBlock: true, CodeInfo: "go"}),
+				para(ParagraphStyle{Indent: 1, CodeBlock: true, CodeInfo: "go"}, Run{Text: "b"}),
 				para(ParagraphStyle{List: Bullets}),
 			),
 		},

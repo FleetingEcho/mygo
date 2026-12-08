@@ -194,8 +194,8 @@ func TestCalloutAndCodeLanguageCodecs(t *testing.T) {
 	in := TextOf(
 		Paragraph{Style: ParagraphStyle{Quote: true, Callout: "NOTE"}, Runs: []Run{{Text: "First"}}},
 		Paragraph{Style: ParagraphStyle{Quote: true, Callout: "NOTE"}, Runs: []Run{{Text: "Second"}}},
-		Paragraph{Style: ParagraphStyle{CodeBlock: true, CodeLanguage: "go"}, Runs: []Run{{Text: "package main"}}},
-		Paragraph{Style: ParagraphStyle{CodeBlock: true, CodeLanguage: "go"}, Runs: []Run{{Text: "func main() {}"}}},
+		Paragraph{Style: ParagraphStyle{CodeBlock: true, CodeInfo: "go"}, Runs: []Run{{Text: "package main"}}},
+		Paragraph{Style: ParagraphStyle{CodeBlock: true, CodeInfo: "go"}, Runs: []Run{{Text: "func main() {}"}}},
 	)
 	wantMarkdown := "> [!NOTE]\n> First\n>\n> Second\n\n```go\npackage main\nfunc main() {}\n```"
 	if got := in.Markdown(); got != wantMarkdown {
@@ -220,7 +220,7 @@ func TestCalloutAndCodeLanguageCodecs(t *testing.T) {
 		t.Fatalf("SetCallout: %+v", style)
 	}
 	doc.SetCodeLanguage("go extra words")
-	if style := doc.Text().ParagraphStyleAt(0); !style.CodeBlock || style.CodeLanguage != "go" {
+	if style := doc.Text().ParagraphStyleAt(0); !style.CodeBlock || style.CodeLanguage() != "go" {
 		t.Fatalf("SetCodeLanguage: %+v", style)
 	}
 }

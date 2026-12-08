@@ -211,8 +211,8 @@ func (ed *editor) paintBlock(p *ui.Painter, pv *paraView, r ui.Rect) {
 			fill.H += 2 * radius
 		}
 		p.Clip(box, 0, func() { p.Fill(fill, lk.CodeBlockBackground, radius) })
-		if ctx.codeFirst && st.CodeLanguage != "" && !ed.opts.HideCodeLanguageLabel {
-			label := ed.ts.Layout(text.Params{Text: st.CodeLanguage, Style: text.Style{Family: lk.CodeFont, Size: lk.size * 0.75}})
+		if ctx.codeFirst && st.CodeLanguage() != "" && !ed.opts.HideCodeLanguageLabel {
+			label := ed.ts.Layout(text.Params{Text: st.CodeLanguage(), Style: text.Style{Family: lk.CodeFont, Size: lk.size * 0.75}})
 			x := box.X + box.W - label.Width - lk.size*lk.CodeBlockPadding[0]
 			p.Text(label, max(x, box.X+4), box.Y+lk.size*0.25, lk.Muted)
 		}

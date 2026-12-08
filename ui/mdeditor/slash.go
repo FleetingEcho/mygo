@@ -215,7 +215,7 @@ func setSlashStyle(item SlashItem, p *richtext.ParagraphStyle) {
 	case SlashQuote:
 		p.Quote = true
 	case SlashCode:
-		p.CodeBlock, p.CodeLanguage = true, item.Language
+		p.CodeBlock, p.CodeInfo = true, item.Language
 	case SlashCallout:
 		p.Quote, p.Callout = true, item.Callout
 	}
