@@ -55,8 +55,7 @@ func absf(f float32) float32 {
 }
 
 // TestTooltipBase: TooltipBase's tip, made by its function, shows after
-// the delay above its anchor, at once moving along from another tip, not
-// long after the last went, and Escape hides it until the pointer leaves.
+// its own delay above its anchor, and Escape hides it until the pointer leaves.
 func TestTooltipBase(t *testing.T) {
 	made := 0
 	tt := NewTester(func() {
@@ -83,11 +82,15 @@ func TestTooltipBase(t *testing.T) {
 	if tip.Y+tip.H > s.Y || absf(tip.X+tip.W/2-(s.X+s.W/2)) > 0.5 {
 		t.Errorf("the tip is at %v, not above the anchor %v", tip, s)
 	}
-	// Moving to the next one shows its tip at once.
+	// Moving to the next one starts a new hover delay.
 	tt.Hover("Open")
 	tt.Advance(16 * time.Millisecond)
+	if tt.HasText("Opens a file") || tt.HasText("Saves the file") {
+		t.Errorf("moving along inherited the prior delay: texts %q", tt.Texts())
+	}
+	tt.Advance(600 * time.Millisecond)
 	if !tt.HasText("Opens a file") || tt.HasText("Saves the file") {
-		t.Errorf("moving along: texts %q", tt.Texts())
+		t.Errorf("moving along after its delay: texts %q", tt.Texts())
 	}
 	// Not once the tips have been gone a while.
 	tt.MoveTo(Point{390, 290})
@@ -113,8 +116,8 @@ func TestTooltipBase(t *testing.T) {
 }
 
 // TestTooltipDelay: a Themed's TooltipDelay holds inside it, the default
-// outside; the time within which the next tip shows at once is two thirds
-// of the delay; a negative delay shows a tip at once.
+// outside; every hover waits for its full delay, and a negative delay shows
+// a tip at once.
 func TestTooltipDelay(t *testing.T) {
 	delay := NewSignal(200 * time.Millisecond)
 	tt := NewTester(func() {
@@ -158,7 +161,7 @@ func TestTooltipDelay(t *testing.T) {
 		t.Fatalf("no tip after the default delay; texts %q", tt.Texts())
 	}
 
-	// A longer delay, and the warm time scaling with it: two thirds.
+	// A longer delay applies in full on every new hover.
 	away()
 	delay.Set(1500 * time.Millisecond)
 	tt.Frame()
@@ -171,15 +174,19 @@ func TestTooltipDelay(t *testing.T) {
 	if !tt.HasText("Saves the file") {
 		t.Fatalf("no tip once the pointer rested 1.5 seconds; texts %q", tt.Texts())
 	}
-	// Gone for 0.9 seconds, more than the default 0.4 but less than 1:
-	// the next one shows at once.
+	// Even though only 0.9 seconds passed after the previous tip, the new
+	// hover waits for its whole delay instead of inheriting that time.
 	tt.MoveTo(Point{390, 390})
 	tt.Advance(16 * time.Millisecond)
 	tt.Advance(900 * time.Millisecond)
 	tt.Hover("Open")
 	tt.Advance(16 * time.Millisecond)
+	if tt.HasText("Opens a file") {
+		t.Errorf("the next tip inherited the old hover timing; texts %q", tt.Texts())
+	}
+	tt.Advance(1500 * time.Millisecond)
 	if !tt.HasText("Opens a file") {
-		t.Errorf("the next tip waits 0.9 seconds after one went; texts %q", tt.Texts())
+		t.Errorf("the next tip did not show after its full delay; texts %q", tt.Texts())
 	}
 	// Gone for longer than that, it waits again.
 	tt.MoveTo(Point{390, 390})

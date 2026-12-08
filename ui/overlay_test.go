@@ -244,10 +244,15 @@ func TestTooltip(t *testing.T) {
 	if tip.Y+tip.H > s.Y {
 		t.Errorf("tip at %v, not above the button at %v", tip, s)
 	}
-	// Along the row, the next shows at once.
+	// Along the row, each new hover gets its own delay.
 	tt.Hover("Open")
+	tt.Advance(300 * time.Millisecond)
+	if tt.HasText("Saves the file") || tt.HasText("Opens a file") {
+		t.Errorf("moving along inherited the prior delay: %q", tt.Texts())
+	}
+	tt.Advance(300 * time.Millisecond)
 	if tt.HasText("Saves the file") || !tt.HasText("Opens a file") {
-		t.Errorf("moving along: %q", tt.Texts())
+		t.Errorf("moving along after its delay: %q", tt.Texts())
 	}
 	// A press hides it until the pointer leaves.
 	tt.Click("Open")

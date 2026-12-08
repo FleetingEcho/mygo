@@ -27,9 +27,8 @@ const tooltipDelay = 600 * time.Millisecond
 // one.
 //
 // The tip shows after the theme's TooltipDelay (0.6 seconds by default),
-// and at once as the keyboard focus comes; within two thirds of the delay
-// after a tip went, the next one shows at once, as the pointer moves
-// along a toolbar. It goes above the element, centered, or below it where
+// and at once as the keyboard focus comes. Each new hover starts its own
+// delay. It goes above the element, centered, or below it where
 // there is no room above. It goes as the pointer leaves, and a press on
 // the element or Escape hides it until the pointer leaves and comes
 // back. Over elements inside one another, the innermost one's tip shows;
@@ -205,29 +204,26 @@ type tipState struct {
 	// link and waitLink are the runs of a RichText whose tips show and
 	// wait (a run's Tooltip), -1 for the element's own.
 	link, waitLink int
-	// hidden is when the last tip went.
-	hidden time.Time
-	cancel func()
-	l      layer
-	text   *Signal[string]
+	cancel         func()
+	l              layer
+	text           *Signal[string]
 	// looks make the tips of TooltipBase, by their anchors; style is the
 	// app's look of the others' (SetTooltipStyle).
 	looks map[nodeID]func(tip Element)
 	style style.Attr
 }
 
-// delay returns how long the pointer rests on id before its tip shows,
-// and for how long after a tip went the next shows at once: the
-// TooltipDelay of id's theme, a Themed's around it too.
-func (t *tipState) delay(id nodeID) (time.Duration, time.Duration) {
+// delay returns how long the pointer rests on id before its tip shows:
+// the TooltipDelay of id's theme, a Themed's around it too.
+func (t *tipState) delay(id nodeID) time.Duration {
 	d := t.e.themeOf(id).TooltipDelay
 	switch {
 	case d < 0:
-		return 0, 0
+		return 0
 	case d == 0:
 		d = tooltipDelay
 	}
-	return d, d * 2 / 3
+	return d
 }
 
 // tipped reports whether id has a tooltip, and which of its links' it
@@ -301,14 +297,12 @@ func (t *tipState) update() {
 	if want == t.shown && link == t.link && t.waiting == 0 || want != 0 && want == t.waiting && link == t.waitLink {
 		return
 	}
-	shown := t.shown
 	t.hide()
 	if want == 0 {
 		return
 	}
-	delay, warmFor := t.delay(want)
-	warm := shown != 0 || !t.hidden.IsZero() && now.Sub(t.hidden) <= warmFor
-	if now0 || warm || delay == 0 {
+	delay := t.delay(want)
+	if now0 || delay == 0 {
 		t.show(want, link)
 		return
 	}
@@ -443,7 +437,6 @@ func (t *tipState) hide() {
 	t.waiting = 0
 	if t.shown != 0 {
 		t.shown, t.link = 0, -1
-		t.hidden = t.e.clock()
 		t.e.popLayer(&t.l)
 	}
 }
