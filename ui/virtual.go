@@ -875,7 +875,10 @@ func (v *virtual[T, K]) sync() {
 	v.stale = false
 	if v.fixed == 0 {
 		// The heights known were of the rows at those indexes before. The
-		// rows kept are measured again as they are placed.
+		// rows kept are measured again as they are placed. The others are
+		// still taken to be as high as rows were, so that the scrollbar
+		// and the offset stay about where they were.
+		v.hs.def = v.hs.estimate()
 		v.hs.clear()
 	}
 	v.hs.resize(v.n)

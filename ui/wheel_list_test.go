@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/internal/reactive"
 	"github.com/egoist/mygo/style"
 )
 
@@ -123,5 +124,36 @@ func TestListWheelPassesOnAtItsEnd(t *testing.T) {
 	}
 	if got := tt.e.x(sv.id).scrollY; got <= 0 {
 		t.Fatalf("notches past the end of the list left the view around it at %v", got)
+	}
+}
+
+// Items read again while a notch glides, as a view redrawn by what loads
+// at the end of a list, leave the glide going the notch's way and as far:
+// the heights forgotten with them move where rows are estimated to be,
+// not how far the wheel turned.
+func TestListWheelNotchWhileItemsAreReadAgain(t *testing.T) {
+	read := reactive.NewSignal(0)
+	var l *ListElement[int, int]
+	tt := NewTester(func() {
+		l = List(func() []int { read.Get(); return ints(200) }, self, func(i int, _ ListRow) {
+			Box().Style(style.Width(style.Fill), style.Height(60))
+		}).Style(style.Width(200), style.Height(180))
+	}, 200, 180)
+	tt.Frame()
+	p := Point{50, 50}
+	tt.MoveTo(p)
+	l.ScrollTo(150, style.Start)
+	tt.Frame()
+	first := func() int { i, _ := l.Visible(); return i }
+	for _, dy := range []float32{-120, -120, 120} {
+		from := first()
+		wheelNotch(tt, p, dy)
+		for range 8 {
+			read.Set(read.Peek() + 1)
+			tt.Advance(wheelDuration / 5)
+		}
+		if got, want := first()-from, int(dy/60); got != want {
+			t.Fatalf("a notch of %v moved the list %d rows from %d, want %d", dy, got, from, want)
+		}
 	}
 }
