@@ -581,7 +581,7 @@ func (tb *TableElement[T, K]) VirtualColumns() *TableElement[T, K] {
 // pointer over them show, as a source list's: a table not filling the
 // window's width, as in a sidebar or a card.
 func (tb *TableElement[T, K]) RoundRows() *TableElement[T, K] {
-	tb.Rows.setRowStyle(style.Of(tableRowStyle.get(), style.Radius(6)))
+	tb.Rows.setRowStyle(style.Of(tableRowStyle.get(), themedRadius(6)))
 	return tb
 }
 
@@ -660,6 +660,14 @@ func (tb *TableElement[T, K]) OnActivate(fn func(item T)) *TableElement[T, K] {
 func (tb *TableElement[T, K]) RowHeight(h float32) *TableElement[T, K] {
 	tb.Rows.RowHeight(h)
 	tb.t.setPadY(h)
+	return tb
+}
+
+// KeepOffset keeps the table where it is scrolled as its items change,
+// while v is true, rather than with the item at its top, as a List's
+// KeepOffset does: for rows sorted again as they change.
+func (tb *TableElement[T, K]) KeepOffset[V BoolValue](v V) *TableElement[T, K] {
+	tb.Rows.KeepOffset(v)
 	return tb
 }
 

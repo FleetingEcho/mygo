@@ -60,20 +60,44 @@ func (e *engine) wheelScroll(id nodeID, dx, dy float32) {
 		if g.id != id || g.gen != e.n(id).gen {
 			continue
 		}
-		// What is left of it, and the notch; reversed, it turns at once.
+		// The notch goes on from where the ease is by now, not from
+		// where the last frame left the content: a fast wheel's notches
+		// come just before each frame, and starting each over from
+		// there would leave every frame almost nothing to move. Reversed,
+		// it turns at once, from where the content is.
 		ax, ay := e.wheelAt(id)
 		g.shifted(ax, ay)
-		lx, ly := g.toX-ax, g.toY-ay
 		if _, ok := e.x(id).virt.(wheeler); ok {
-			lx, ly = g.dx-g.doneX, g.dy-g.doneY
+			// A list is moved by steps (doneX, doneY of dx, dy), so the notch
+			// goes on from where the ease is by now, as for the rest, and
+			// what the steps still owe the ease is carried over. Reversed, it
+			// turns at once, from where the content is.
+			ease := g.eased(now)
+			remX, remY := g.dx*(1-ease), g.dy*(1-ease)
+			owedX, owedY := g.dx*ease-g.doneX, g.dy*ease-g.doneY
+			if remX*dx < 0 {
+				remX, owedX = 0, 0
+			}
+			if remY*dy < 0 {
+				remY, owedY = 0, 0
+			}
+			g.start = now
+			g.dx, g.dy = remX+dx, remY+dy
+			g.doneX, g.doneY = -owedX, -owedY
+			e.wake()
+			return
 		}
-		if lx*dx < 0 {
-			lx = 0
+		rest := 1 - g.eased(now)
+		fx, fy := g.toX-g.dx*rest, g.toY-g.dy*rest
+		if (g.toX-fx)*dx < 0 {
+			fx, g.toX = ax, ax
 		}
-		if ly*dy < 0 {
-			ly = 0
+		if (g.toY-fy)*dy < 0 {
+			fy, g.toY = ay, ay
 		}
-		*g = e.newWheelGlide(id, now, lx+dx, ly+dy)
+		g.start = now
+		g.toX, g.toY = g.toX+dx, g.toY+dy
+		g.dx, g.dy = g.toX-fx, g.toY-fy
 		e.wake()
 		return
 	}
@@ -97,6 +121,16 @@ func (g *wheelGlide) shifted(x, y float32) {
 	g.lastX, g.lastY = x, y
 }
 
+// eased returns how far along its ease the glide is at now, from 0 to 1.
+func (g *wheelGlide) eased(now time.Time) float32 {
+	el := now.Sub(g.start)
+	if el >= wheelDuration {
+		return 1
+	}
+	f := float32(max(el, 0)) / float32(wheelDuration)
+	return 1 - (1-f)*(1-f)*(1-f)
+}
+
 // glideWheels moves the containers that notches of a wheel scroll to the
 // frame's time.
 func (e *engine) glideWheels(now time.Time) {
@@ -105,19 +139,14 @@ func (e *engine) glideWheels(now time.Time) {
 		if !e.alive(g.id, g.gen) {
 			continue
 		}
-		f := float32(1)
-		elapsed := now.Sub(g.start)
-		if elapsed < 0 {
+		if now.Before(g.start) {
 			// A notch came while this frame waited for the display, so the
 			// frame's time is before the glide's: the glide starts with
 			// it, as an animation starts with the first frame that shows
 			// it, and its frames' times move it only forward.
-			g.start, elapsed = now, 0
+			g.start = now
 		}
-		if elapsed < wheelDuration {
-			f = float32(elapsed) / float32(wheelDuration)
-			f = 1 - (1-f)*(1-f)*(1-f)
-		}
+		f := g.eased(now)
 		if w, ok := e.x(g.id).virt.(wheeler); ok {
 			// A list moves its rows, which its next layout keeps within
 			// the content as it measures them.

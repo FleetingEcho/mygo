@@ -308,6 +308,18 @@ type StackSurface interface {
 	StackShown()
 }
 
+// TitleScrollSurface is a Surface whose host's bars follow the page's
+// vertical scroll, as iOS's navigation bar collapses its large title as the
+// page scrolls under it. The page's scroll views then start under the top
+// inset, their content below it, and slide under the bars.
+type TitleScrollSurface interface {
+	// TitleScrolls reports whether the bars follow the page (iOS's do;
+	// Android's, which nothing covers the page with, don't).
+	TitleScrolls() bool
+	// SetTitleScroll tells the host how far the page is scrolled down.
+	SetTitleScroll(y float64)
+}
+
 // StackScreen is a screen of a StackSurface's stack: a page of a Router,
 // Key telling it apart from the other pages.
 type StackScreen struct {
@@ -667,6 +679,12 @@ const (
 	// lands, and leaves one that does to the system's mouse, whose press
 	// moves the window (Windows).
 	DragRegionAt
+	// SurfaceScrollsAt asks whether a finger dragging vertically at X, Y
+	// with motion DY (> 0 dragging down, < 0 dragging up) is taken by a
+	// scrollable or vertically draggable element of the content rather
+	// than an enclosing native sheet: WindowHandler.SurfaceEvent reports
+	// it, and changes nothing.
+	SurfaceScrollsAt
 )
 
 // EditCommands are the menu roles of edit commands, which native UI takes as

@@ -224,7 +224,7 @@ export interface MacOSConfig {
    * icon drawn per size.
    */
   icon?: string;
-  /** The oldest macOS the app runs on (default: `12.0`). */
+  /** The oldest macOS the app runs on, 13.0 or later (default: `13.0`). */
   minimumSystemVersion?: string;
   /** The identity that signs the app and its disk image, e.g. `Developer ID Application: Jane Doe (TEAMID)` (default: `-`, ad hoc). */
   signingIdentity?: string;
@@ -333,6 +333,8 @@ export interface WindowsPackageIdentity {
 /** Linux packaging. */
 /** The iOS app. */
 export interface IOSConfig {
+  /** The iOS app's bundle identifier, in place of `identifier`, for an app whose bundle identifier was settled before: iOS builds and their development app use it (default: `identifier`). */
+  identifier?: string;
   /** The oldest iOS the app runs on (default: `17.0`). */
   minimumSystemVersion?: string;
   /** The ID of the Apple developer team that signs the app for devices. */
@@ -408,6 +410,14 @@ export interface AndroidConfig {
   adaptiveIcon?: AndroidAdaptiveIcon;
   /** The color of the screen the system shows while the app starts, as `#102030` (default: the theme's). */
   splash?: string;
+  /** The color of that screen while the system is in dark mode (default: `splash`). */
+  splashDark?: string;
+  /**
+   * Shows the splash of Android 12 and later without the app's icon, its
+   * color alone, for an app whose first screen shows its own logo
+   * (default: `false`).
+   */
+  hideSplashIcon?: boolean;
   /**
    * Has the installer extract the app's native libraries to `nativeLibraryDir`,
    * the one place an app may exec its own files from: for an executable that
@@ -428,6 +438,14 @@ export interface AndroidConfig {
    * (default: `false`).
    */
   v1Signing?: boolean;
+  /**
+   * The fully qualified name of the launcher's entry, for an app moving to
+   * MyGo from one whose launcher activity had another, as
+   * `com.example.app.MainActivity`: launchers keep home-screen icons and
+   * pinned shortcuts by it. The entry is then an activity-alias of MyGo's
+   * activity under this name, the only one the launcher shows.
+   */
+  launcherAlias?: string;
 }
 
 /** An icon of two layers. */

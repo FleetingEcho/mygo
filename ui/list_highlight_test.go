@@ -96,7 +96,7 @@ func TestListKeepOffsetOption(t *testing.T) {
 		tt := NewTester(func() {
 			l = List(list, self, func(i int, r ListRow) { Textf("row %d", i) }).RowHeight(20)
 			if keep {
-				l.KeepOffset()
+				l.KeepOffset(true)
 			}
 			l.Style(style.Width(150), style.Height(100))
 		}, 300, 300)

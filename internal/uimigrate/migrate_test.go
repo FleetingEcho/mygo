@@ -550,6 +550,30 @@ func TestOtherCode(t *testing.T) {
 	}
 }
 
+// TestNotesOnceUIGone lists the TODOs of a file the migration left
+// without ui's import again on a second run.
+func TestNotesOnceUIGone(t *testing.T) {
+	src := map[string][]byte{
+		"a.go": []byte("package app\n\nimport \"github.com/egoist/mygo/ui\"\n\nfunc btn(c *ui.Context, label string) ui.Element { return ui.Button(c, label) }\n"),
+		"b.go": []byte("package app\n\nimport \"github.com/egoist/mygo/ui\"\n\nfunc row(c *ui.Context, k string) {\n\tbtn(c.Key(k), \"x\")\n}\n"),
+	}
+	first, err := Files(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := first["b.go"]
+	if strings.Contains(string(b.Source), "mygo/ui") || len(b.Notes) == 0 {
+		t.Fatalf("b.go should lose ui's import and keep a TODO (%q):\n%s", b.Notes, b.Source)
+	}
+	again, err := Files(map[string][]byte{"a.go": first["a.go"].Source, "b.go": b.Source})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(again["b.go"].Notes, "\n"); got != strings.Join(b.Notes, "\n") {
+		t.Errorf("notes the second time: %q, want %q", again["b.go"].Notes, b.Notes)
+	}
+}
+
 // TestFlowOverState points only at the if, for and switch whose way may
 // change while the view lives: over state (a pointer, a receiver's
 // field, a package's variable, a local made of those, ui's queries), not
@@ -700,6 +724,47 @@ func view(c *ui.Context, q *ui.Signal[string], img *ui.Bitmap, sh ui.TextShadow,
 		if ln < 1 || ln > len(lines) || !strings.Contains(lines[ln-1], "// TODO(mygo 1.0): "+parts[1]) {
 			t.Errorf("note %q does not match line %d (%q)", note, ln, lines[ln-1])
 		}
+	}
+}
+
+// TestMultilineTODO checks a TODO quoting code the printer puts on
+// several lines, a func literal called in place (#3169): the TODO stays
+// one line comment, so the migrated file parses.
+func TestMultilineTODO(t *testing.T) {
+	src := []byte(`package p
+
+import "github.com/egoist/mygo/ui"
+
+func view(c *ui.Context) {
+	ui.Box(c).MarginStart(func() float32 { return 4 }())
+	ui.Box(c).MarginEnd(func() float32 { x := 2; return x * 2 }())
+}
+`)
+	got, err := File("p.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(got.Source)
+	if _, err := parser.ParseFile(token.NewFileSet(), "p.go", got.Source, 0); err != nil {
+		t.Fatalf("migrated file does not parse: %v\n%s", err, out)
+	}
+	for _, want := range []string{
+		"// TODO(mygo 1.0): .MarginStart(func() float32 { return 4 }()) became",
+		"// TODO(mygo 1.0): .MarginEnd(func() float32 { x := 2; return x * 2 }()) became",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if len(got.Notes) != 2 {
+		t.Errorf("notes = %q, want 2", got.Notes)
+	}
+	again, err := File("p.go", got.Source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Changed {
+		t.Errorf("a second migration changed it:\n%s", again.Source)
 	}
 }
 

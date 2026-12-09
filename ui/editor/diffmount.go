@@ -22,18 +22,7 @@ func DiffView(d *DiffState) ui.Element {
 	if d.New == nil {
 		d.New = NewBuffer("")
 	}
-	// The texts compared: a large comparison runs off the main thread
-	// for a window showing them, which draws again once it is done.
-	if d.unwatch != nil {
-		d.unwatch()
-	}
-	d.unwatch = d.New.watch(func(bool) {
-		c.Post(func() {
-			if d.c != nil {
-				d.update()
-			}
-		})
-	})
+	d.watchNew(c)
 	// A viewer made again while it shows, by a Dynamic, whose cleanup
 	// runs once the new one is made: it is this one's now.
 	d.mounts++
@@ -125,6 +114,14 @@ func DiffView(d *DiffState) ui.Element {
 		}
 	}
 	root.Placer(&diffPlacer{d})
+	// A change of the window's theme only paints again, while the
+	// separators are made with the theme's colors as the viewer is laid
+	// out: it lays out again, which makes them anew (placeSeparators).
+	ui.Watch(c.Theme, func(_, prev *ui.Theme) {
+		if prev != nil && d.mounts == mount {
+			d.update()
+		}
+	})
 	// The wheel over what is over the lines, as a separator, scrolls the
 	// diff.
 	root.OnScroll(func(ev ui.ScrollEvent) bool {
@@ -568,6 +565,9 @@ func (d *DiffState) placeSeparators(ed *editor, x, width float32, side int) {
 		if side >= 0 {
 			key = fmt.Sprint(key, " side ", side)
 		}
+		// Made again as the theme changes, whose colors it is built
+		// with.
+		key += fmt.Sprint(" look ", ed.lookGen)
 		label, desc := s.Header, ""
 		if s.Lines > 0 {
 			label = tx.UnmodifiedLines(s.Lines)
@@ -677,8 +677,22 @@ func (d *DiffState) placeAnnotations(ed *editor, x float32, old bool) {
 		stacked[at] += float64(a.Height)
 		a := a
 		key := fmt.Sprint("annotation ", a.Side, " ", a.Line, " ", a.Key, " ", n, " ", old)
+		if a.Key != nil {
+			// A key names the annotation while it is mounted, not the line
+			// it happens to be on. Keep the element, and what it holds, as
+			// the annotation moves; a key given twice keys the second by its
+			// line, as one without a key.
+			keyed := fmt.Sprint("annotation keyed ", a.Side, " ", a.Key)
+			if n := d.elems[keyed]; n == nil || n.pass != d.partsPass {
+				key = keyed
+			}
+		}
 		el := d.elem(key, func(e ui.Element) {
 			e.OnPointer(func(ui.PointerEvent) {})
+			// RenderAnnotation runs when this element is mounted. A keyed
+			// element is not mounted again when only its line changes, so a
+			// is that mount's annotation; content following the annotation's
+			// current data reads it by Key.
 			e.Children(func() { d.RenderAnnotation(a) })
 		})
 		el.el.Place(x+ed.gutterW, float32(top-ed.scrollY), max(ed.r.W-ed.gutterW-ed.trackWidth(), 0), a.Height)
@@ -818,9 +832,47 @@ func (d *DiffState) placeGutterButton(ed *editor, x float32, side DiffSide) {
 	n.el.Place(x+2, float32(g.rows-ed.scrollY)+2, 16, v.lineHeight-4)
 }
 
+// followBuffers has the viewer show Old and New as they are now, when
+// the app set other buffers in their place after it was made (Refresh).
+func (d *DiffState) followBuffers() {
+	if d.c == nil {
+		return
+	}
+	if d.Old == nil {
+		d.Old = NewBuffer("")
+	}
+	if d.New == nil {
+		d.New = NewBuffer("")
+	}
+	if ed := &d.eds[0]; ed.c != nil {
+		ed.setBuffer(d.Old)
+	}
+	if ed := &d.eds[1]; ed.c != nil && ed.view.buf != d.New {
+		d.watchNew(d.c)
+		ed.setBuffer(d.New)
+	}
+}
+
+// watchNew follows the edits of the new text: a large comparison runs
+// off the main thread for a window showing them, which draws again once
+// it is done.
+func (d *DiffState) watchNew(c *ui.Context) {
+	if d.unwatch != nil {
+		d.unwatch()
+	}
+	d.unwatch = d.New.watch(func(bool) {
+		c.Post(func() {
+			if d.c != nil {
+				d.update()
+			}
+		})
+	})
+}
+
 // update has the viewer show its state in the next frame: its sides
 // place their lines again, and it what is over them.
 func (d *DiffState) update() {
+	d.followBuffers()
 	for i := range d.eds {
 		d.eds[i].update()
 	}

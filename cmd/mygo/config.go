@@ -206,7 +206,7 @@ type MacOS struct {
 	// in place of the one rendered from icon, for an icon drawn per size.
 	Icon string `json:"icon"`
 	// MinimumSystemVersion is the oldest macOS version supported (default
-	// "12.0").
+	// "13.0", the oldest Go's programs run on).
 	MinimumSystemVersion string `json:"minimumSystemVersion"`
 	// SigningIdentity signs the app and the disk image, e.g.
 	// "Developer ID Application: Jane Doe (TEAMID)". The default "-" signs
@@ -264,6 +264,12 @@ type MacOSExtension struct {
 
 // IOS configures the iOS app (mygo build -platform ios, ios/simulator).
 type IOS struct {
+	// Identifier is the iOS app's bundle identifier, in place of the
+	// identifier (default: the identifier): for an app whose bundle
+	// identifier was settled before, as one moving to MyGo that must update
+	// the app it replaces. iOS builds and their development app
+	// ("<identifier>.dev") use it; the other platforms the identifier.
+	Identifier string `json:"identifier"`
 	// MinimumSystemVersion is the oldest iOS version supported (default
 	// "17.0").
 	MinimumSystemVersion string `json:"minimumSystemVersion"`
@@ -367,6 +373,14 @@ type Android struct {
 	// Splash is the color of the screen the system shows while the app
 	// starts, as "#102030" (default: the theme's).
 	Splash string `json:"splash"`
+	// SplashDark is Splash's color while the system is in dark mode
+	// (default: Splash).
+	SplashDark string `json:"splashDark"`
+	// HideSplashIcon shows the splash of Android 12 and later without the
+	// app's icon, which it has by default: its color alone, as an iOS launch
+	// screen without an image, for an app whose first screen shows its own
+	// logo.
+	HideSplashIcon bool `json:"hideSplashIcon"`
 	// ExtractNativeLibs has the installer extract the app's native
 	// libraries to nativeLibraryDir, the one place an app may exec its own
 	// files from: for an executable that ships as lib<name>.so in a native
@@ -384,6 +398,13 @@ type Android struct {
 	// it out from minSdk 24, but some phones' installers still refuse an
 	// APK without it.
 	V1Signing bool `json:"v1Signing"`
+	// LauncherAlias is the fully qualified name of the launcher's entry,
+	// for an app moving to MyGo from one whose launcher activity had
+	// another: launchers keep home-screen icons and pinned shortcuts by
+	// that name, and drop them when it vanishes. The entry is then an
+	// activity-alias of MyGoActivity under this name, and MyGoActivity
+	// itself has none, so the launcher shows one icon.
+	LauncherAlias string `json:"launcherAlias"`
 }
 
 // AndroidAdaptiveIcon is an icon of two layers.
@@ -475,7 +496,14 @@ func (c *Config) setVersion(v string) error {
 	return c.validate()
 }
 
+// minMacOS is the oldest macOS Go's programs run on: Go 1.27's linker marks
+// them for macOS 13 and later, which older systems refuse to launch.
+const minMacOS = "13.0"
+
 func (c *Config) validate() error {
+	if v := c.MacOS.MinimumSystemVersion; v != "" && olderMacOS(v, minMacOS) {
+		return fmt.Errorf("macos.minimumSystemVersion: %s is older than macOS %s, the oldest the app's Go program runs on", v, minMacOS)
+	}
 	if n := c.MacOS.Notarize; n != nil && n.KeychainProfile == "" {
 		return errors.New("macos.notarize needs a keychainProfile (see xcrun notarytool store-credentials)")
 	}
@@ -647,12 +675,26 @@ func (c *Config) validateMobile() error {
 			return fmt.Errorf("android.adaptiveIcon.background: %w", err)
 		}
 	}
+	if id := c.IOS.Identifier; id != "" && !bundleIDRe.MatchString(id) {
+		return fmt.Errorf("ios.identifier: %q is not a bundle identifier, as com.example.app (two or more names of letters, digits and -)", id)
+	}
 	if id := c.Android.Identifier; id != "" && !packageRe.MatchString(id) {
 		return fmt.Errorf("android.identifier: %q is not a package, as com.example.app (two or more names of letters, digits and _, each starting with a letter)", id)
+	}
+	if a := c.Android.LauncherAlias; a != "" && !packageRe.MatchString(a) {
+		return fmt.Errorf("android.launcherAlias: %q is not a fully qualified class name, as com.example.app.MainActivity", a)
 	}
 	if c.Android.Splash != "" {
 		if _, err := parseHexColor(c.Android.Splash); err != nil {
 			return fmt.Errorf("android.splash: %w", err)
+		}
+	}
+	if c.Android.SplashDark != "" {
+		if c.Android.Splash == "" {
+			return errors.New("android.splashDark needs android.splash")
+		}
+		if _, err := parseHexColor(c.Android.SplashDark); err != nil {
+			return fmt.Errorf("android.splashDark: %w", err)
 		}
 	}
 	for _, a := range c.Android.ABIs {
@@ -691,6 +733,8 @@ var (
 	extRe    = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_+-]*$`)
 	// packageRe matches an Android package, as Android's build takes it.
 	packageRe = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$`)
+	// bundleIDRe matches a bundle identifier, as App Store Connect takes it.
+	bundleIDRe = regexp.MustCompile(`^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$`)
 )
 
 // forAndroid is the configuration of the Android app: its identifier is
@@ -701,6 +745,17 @@ func (c *Config) forAndroid() *Config {
 	}
 	d := *c
 	d.Identifier = c.Android.Identifier
+	return &d
+}
+
+// forIOS is the configuration of the iOS app: its identifier is
+// ios.identifier, when it is set.
+func (c *Config) forIOS() *Config {
+	if c.IOS.Identifier == "" {
+		return c
+	}
+	d := *c
+	d.Identifier = c.IOS.Identifier
 	return &d
 }
 
@@ -728,7 +783,7 @@ func (c *Config) applyDefaults() {
 		c.Icon = filepath.Join(resourcesDir, "icon.png")
 	}
 	if c.MacOS.MinimumSystemVersion == "" {
-		c.MacOS.MinimumSystemVersion = "12.0"
+		c.MacOS.MinimumSystemVersion = minMacOS
 	}
 	if c.MacOS.SigningIdentity == "" {
 		c.MacOS.SigningIdentity = "-"
@@ -926,4 +981,23 @@ func (c *Config) devIcon() string {
 		return ""
 	}
 	return dev
+}
+
+// olderMacOS reports whether the macOS version a, as "12.0" or "13", is
+// older than b.
+func olderMacOS(a, b string) bool {
+	as, bs := strings.Split(a, "."), strings.Split(b, ".")
+	for i := range max(len(as), len(bs)) {
+		var x, y int
+		if i < len(as) {
+			x, _ = strconv.Atoi(as[i])
+		}
+		if i < len(bs) {
+			y, _ = strconv.Atoi(bs[i])
+		}
+		if x != y {
+			return x < y
+		}
+	}
+	return false
 }
