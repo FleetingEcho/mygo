@@ -127,9 +127,6 @@ type virtual[T any, K comparable] struct {
 	// sized, when set, is told of the width of the view before the rows
 	// are placed, as GridView fits its columns to it.
 	sized func(w float32)
-	// keepOffset keeps the view where it is scrolled as items move
-	// (KeepOffset), rather than with the item at its top.
-	keepOffset bool
 	// highlighted overrides what the rows show as chosen
 	// (RowHighlighted), nil for the choice.
 	highlighted func(item T) bool
@@ -156,6 +153,9 @@ type virtual[T any, K comparable] struct {
 	off       float64
 	anchorKey K
 	keyed     bool
+	// keepOffset keeps the anchor row's index, rather than its item, as
+	// the items change (ListElement.KeepOffset).
+	keepOffset bool
 	// want is a row to show, at align (0 for as little scrolling as
 	// shows it), -1 for none.
 	want      int
@@ -250,10 +250,12 @@ type virtual[T any, K comparable] struct {
 	content     float64
 	atEnd       bool
 	laid        bool
-	// land is a ScrollTo's glide to row landRow at landAlign: where the
-	// glide ends, the row lands as the heights then known put it.
+	// land is a ScrollTo's glide to row landRow, of landKey, at
+	// landAlign: where the glide ends, the row lands as the heights then
+	// known put it, following its item as the items change on the way.
 	land      *track
 	landRow   int
+	landKey   K
 	landAlign style.Alignment
 }
 
@@ -573,7 +575,7 @@ func (v *virtual[T, K]) glideTo(i int, align style.Alignment, a []Animation) {
 	y = max(0, min(y, total-view))
 	e.scrollTo(v.id, 0, float32(y), a)
 	if m := e.ext[v.id].motion; m != nil && m.tracks[propScroll] != nil {
-		v.land, v.landRow, v.landAlign = m.tracks[propScroll], i, align
+		v.land, v.landRow, v.landKey, v.landAlign = m.tracks[propScroll], i, v.keyOf(v.at(i)), align
 	}
 }
 
@@ -594,8 +596,17 @@ func (v *virtual[T, K]) landed() {
 // little scrolling as shows it.
 func (v *virtual[T, K]) show(i int, align style.Alignment) {
 	v.want, v.wantAlign, v.wantPart = i, align, false
-	v.e.stopWheel(v.id) // the app or the keys take over from the wheel
+	v.takeOver()
 	v.e.mark(v.id, dirtyWindow|dirtyPaint|dirtyAccess)
+}
+
+// takeOver stops the notches of a wheel and a ScrollTo on their way, as
+// the app or the keys scroll at once, as setting scrollTop stops a smooth
+// scroll.
+func (v *virtual[T, K]) takeOver() {
+	v.e.stopWheel(v.id)
+	v.e.stopScroll(v.id)
+	v.land = nil
 }
 
 // row returns the row of index i, made if it is not, and kept in this
@@ -767,13 +778,15 @@ func (v *virtual[T, K]) outOfCover(i int, y float64, dir int) (float64, bool) {
 	return h, true
 }
 
-// full returns the height row r is laid out at.
+// full returns the height row r is laid out at: its height at the width
+// put lays it out at, whatever its content's widths, which are not
+// measured, as a row's text growing would lay it out at its widest and
+// narrowest too.
 func (v *virtual[T, K]) full(r *vrow[T, K]) float32 {
 	if v.fixed > 0 {
 		return v.fixed
 	}
-	_, h := v.e.measure(r.node, v.rowWidth(), inf)
-	return h
+	return v.e.heightAt(r.node, v.rowWidth(), inf)
 }
 
 // put places row r at y in the view, h high.
@@ -873,6 +886,9 @@ func (v *virtual[T, K]) holdsFocus(r *vrow[T, K]) bool {
 // sync follows a change of the items: the anchor stays on its item.
 func (v *virtual[T, K]) sync() {
 	v.stale = false
+	// Where the view was, as the heights known put it, for a scroll on its
+	// way to go on from where the anchor goes.
+	was := v.top(v.anchor) + v.off
 	if v.fixed == 0 {
 		// The heights known were of the rows at those indexes before. The
 		// rows kept are measured again as they are placed. The others are
@@ -902,6 +918,18 @@ func (v *virtual[T, K]) sync() {
 		if i, ok := v.find(v.anchorKey, v.anchor, false); ok {
 			v.anchor = i
 		}
+	}
+	if v.land != nil {
+		// A ScrollTo on its way lands on its item, wherever it went.
+		if i, ok := v.find(v.landKey, v.landRow, true); ok {
+			v.landRow = i
+		}
+	}
+	if m := v.e.ext[v.id].motion; m != nil && m.tracks[propScroll] != nil {
+		// A ScrollTo on its way goes on from where the anchor went with
+		// its item, by as far as the rows that came or went above it, not
+		// back to the offset it had.
+		m.tracks[propScroll].shift(1, v.top(v.anchor)+v.off-was)
 	}
 	// A row holding the focus finds its item again, wherever it went; the
 	// others are found by their keys as the rows in view are placed.

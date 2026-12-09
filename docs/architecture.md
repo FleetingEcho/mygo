@@ -1207,7 +1207,14 @@ exclude `ios` and `android`, which their constraints otherwise include.
   on its stack, a `UINavigationController` on iOS and a page with a
   `MaterialToolbar` on Android, and the user's back (the bar's button,
   iOS's edge swipe, Android's back) pops it, which the host reports
-  (`Popped`) and the core takes as a close. A `ui.Router` with
+  (`Popped`) and the core takes as a close. `mygo.PresentSheet` presents a
+  window modally as a native sheet (`UISheetPresentationController` on iOS,
+  Material's `BottomSheetDialog` on Android, wrapped in its own stack so
+  `Push` and `Router.SystemStack` work inside sheets too), with detents
+  (`SetSheetDetent`, `SheetDetent`), `DismissSheet` / `SheetDismissed`, and
+  scroll-to-sheet handoff for native UI via `ScrollsAt`
+  (`platform.SurfaceScrollsAt`, answered by `ui/touch.go`'s `takesVerticalDrag`).
+  A `ui.Router` with
   `SystemStack` shows its history as a window's stack
   (`platform.StackSurface`, `ui/router_stack.go`): as the router moves,
   before the frame that shows the new page presents, the core sends the
@@ -5297,7 +5304,12 @@ closed window is retained.
     (lavapipe) is refused, unless `MYGO_GPU=1`: lavapipe draws slower than
     `internal/raster` and costs as much memory as a driver.
     `MYGO_GPU_DEVICE` picks a device by index or by part of its name;
-    otherwise an integrated GPU comes before a discrete one. A window's
+    otherwise the renderer takes the first GPU in Vulkan's order, as GTK's
+    Vulkan renderer does, so that GTK composites frames drawn on its own
+    GPU: on a laptop with two, a frame drawn on the other GPU crosses
+    between them in the linear format, which NVIDIA's driver fails to
+    import from an Intel GPU. Mesa's device-select layer puts the
+    compositor's GPU first in both processes' lists. A window's
     frames are DMA-BUFs (`dmabuf.go`): the renderer exports a few images
     once, of a DRM format and modifier both GDK and the device take, draws
     a frame into one the toolkit released, only where it changed since
