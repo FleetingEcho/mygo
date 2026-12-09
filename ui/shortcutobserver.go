@@ -86,7 +86,7 @@ func DescribeShortcut(d ShortcutDescriptor, mods Modifiers, key Key) {
 	if c.parent == 0 {
 		panic(madeOutside())
 	}
-	describeShortcut(c.e, shortcutPlace{c.parent, true, mods, key}, d)
+	describeShortcut(c.e, shortcutPlace{c.e.kept(c.parent), true, mods, key}, d)
 }
 
 func describeShortcut(e *engine, at shortcutPlace, d ShortcutDescriptor) {
