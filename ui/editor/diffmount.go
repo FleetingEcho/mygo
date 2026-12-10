@@ -78,6 +78,7 @@ func DiffView(d *DiffState) ui.Element {
 			d.scroll.eds = []*editor{&d.eds[0], &d.eds[1]}
 			d.eds[0].barsLater = true
 			d.sideEls[0] = d.eds[0].mount(c, nil, d.Old, opts(0))
+			d.bridge = d.mountBridge()
 			d.divider = d.mountDivider()
 		}
 		d.eds[1].barsLater = true
@@ -208,14 +209,17 @@ func (p *diffPlacer) Place(w, h float32) {
 	ws := d.split.widths(w)
 	gap := d.split.gapW()
 	d.sideEls[0].Place(0, 0, ws[0], h)
-	d.divider.Place(ws[0], 0, gap, h)
+	// The line in the middle of the gap, over the bridge of connectors.
+	d.bridge.Place(ws[0], 0, gap, h)
+	d.divider.Place(ws[0]+(gap-1)/2, 0, 1, h)
 	d.sideEls[1].Place(ws[0]+gap, 0, ws[1], h)
 	d.over.Place(0, 0, w, h)
 	d.bars[0].Place(0, 0, ws[0], h)
 	d.bars[1].Place(ws[0]+gap, 0, ws[1], h)
 	d.placeParts()
 	// The handle last, over the separators that span the sides.
-	d.grip.Place(ws[0]+(gap-dividerGrip)/2, 0, dividerGrip, h)
+	// Its line (at (dividerGrip-1)/2 in it) in the middle of the gap.
+	d.grip.Place(ws[0]+(gap-1)/2-(dividerGrip-1)/2, 0, dividerGrip, h)
 }
 
 // placing lays the diff out around its side ed, which places its lines
@@ -348,24 +352,19 @@ func (d *DiffState) mountDivider() ui.Element {
 		}
 	}
 	held := ui.NewSignal(false)
-	div := ui.Box().Role(ui.RoleSplitter).Label(tx.Divider()).Focusable().FocusRing(false).
-		Draw(func(p *ui.Painter, r ui.Rect) {
-			t := p.Theme()
-			if !d.unaligned() {
-				line := t.Border
-				if held.Peek() {
-					line = t.Accent
-				}
-				p.Fill(r, line, 0)
-				return
+	bridged := ui.NewSignal(d.unaligned())
+	div := ui.Box().Role(ui.RoleSplitter).Label(tx.Divider()).Focusable().
+		Style(style.Dynamic(func() style.Attr {
+			bg := style.Palette.Border
+			if bridged.Get() {
+				// The bridge of connectors is there instead.
+				bg = style.Transparent
 			}
-			if ct := d.eds[1].theme; ct != nil && ct.Background.A > 0 {
-				p.Fill(r, ct.Background, 0)
-			} else {
-				p.Fill(r, t.Background, 0)
+			if held.Get() {
+				bg = style.Palette.Accent
 			}
-			d.paintBridge(p, r)
-		}).
+			return style.Background(bg)
+		})).
 		OnKey(func(k ui.KeyEvent) bool {
 			switch {
 			case k.Key == ui.KeyLeft && k.Mods == 0:
@@ -378,6 +377,7 @@ func (d *DiffState) mountDivider() ui.Element {
 			return true
 		})
 	d.held = held
+	d.bridgeOn = bridged
 	d.move = move
 	return div
 }
@@ -386,35 +386,24 @@ func (d *DiffState) mountDivider() ui.Element {
 // by, a few DIPs over either side, above what is over them.
 func (d *DiffState) mountGrip() ui.Element {
 	var grab float32
-	held, move, div := d.held, d.move, d.divider
-	hovered := ui.NewSignal(false)
+	held, move, bridged := d.held, d.move, d.bridgeOn
+	div := d.divider
 	grip := ui.Box().Style(style.Cursor(style.CursorResizeEW))
 	grip.Children(func() {
 		// The line, over the separators spanning the sides, as the
-		// divider is under them.
-		line := ui.Box().Style(style.Position(style.Absolute), style.Left((dividerGrip-1)/2), style.Top(0), style.Bottom(0), style.Width(1)).
-			Draw(func(p *ui.Painter, r ui.Rect) {
-				t := p.Theme()
-				switch {
-				case held.Peek():
-					p.Fill(r, t.Accent, 0)
-				case !d.unaligned():
-					p.Fill(r, t.Border, 0)
-				case hovered.Peek() || div.FocusVisible():
-					// With the bridge between the sides, the line shows
-					// only where the pointer or the keyboard is on it.
-					p.Fill(r, t.Border, 0)
-				}
-			})
-		d.gripLine = line
-		ui.Effect(func() {
-			held.Get()
-			hovered.Get()
-			div.Repaint()
-			line.Repaint()
-		})
+		// divider is under them; with connectors, where the bridge is,
+		// only while it is held.
+		ui.Box().Style(style.Dynamic(func() style.Attr {
+			bg := style.Palette.Border
+			if bridged.Get() {
+				bg = style.Transparent
+			}
+			if held.Get() {
+				bg = style.Palette.Accent
+			}
+			return style.Of(style.Position(style.Absolute), style.Left((dividerGrip-1)/2), style.Top(0), style.Bottom(0), style.Width(1), style.Background(bg))
+		}))
 	})
-	grip.OnHover(func(in bool) { hovered.Set(in) })
 	return grip.OnPointer(func(ev ui.PointerEvent) {
 		switch ev.Kind {
 		case ui.PointerPress:
@@ -551,7 +540,7 @@ func (d *DiffState) placeSeparators(ed *editor, x, width float32, side int) {
 	}
 	y0, y1 := ed.viewRange()
 	ed.eachBlock(h.lineAt(y0), min(h.lineAt(y1), h.n-1), func(b *block, top float64) {
-		s := &DiffSeparator{d: d, Step: d.expansionLines(), theme: ct, font: ed.view.font, blank: side == 1}
+		s := &DiffSeparator{d: d, Step: d.expansionLines(), theme: ct, font: ed.view.font, Blank: side == 1}
 		if d.Layout != DiffUnified && side < 0 {
 			s.oldWidth = d.split.widths(d.width)[0]
 		}
@@ -587,9 +576,15 @@ func (d *DiffState) placeSeparators(ed *editor, x, width float32, side int) {
 			}
 		}
 		n := d.elem(key, func(e ui.Element) {
-			e.Role(ui.RoleGroup).Label(label).Style(style.Cursor(style.CursorDefault)).OnPointer(func(ui.PointerEvent) {})
-			if desc != "" {
-				e.Access(func(n *platform.AccessNode) { n.Description = desc })
+			e.Style(style.Cursor(style.CursorDefault)).OnPointer(func(ui.PointerEvent) {})
+			switch {
+			case s.Blank:
+				// Read once, as the old side's half.
+				e.Role(ui.RoleNone)
+			case desc != "":
+				e.Role(ui.RoleGroup).Label(label).Access(func(n *platform.AccessNode) { n.Description = desc })
+			default:
+				e.Role(ui.RoleGroup).Label(label)
 			}
 			render(e, s)
 		})
