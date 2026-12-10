@@ -455,11 +455,18 @@ func (ed *editor) gotoDiagnostic(dir int) bool {
 	return true
 }
 
-// diagnosticsAt returns the diagnostics holding off.
+// diagnosticsAt returns the diagnostics holding off. A message that nested ranges
+// repeat (a JSX error on an element and on the one inside it) shows once.
 func (ed *editor) diagnosticsAt(off int) []Diagnostic {
 	var out []Diagnostic
+next:
 	for _, d := range ed.diags {
 		if off >= d.Start && off <= max(d.End, d.Start+1) {
+			for _, seen := range out {
+				if seen.Severity == d.Severity && seen.Message == d.Message && seen.Source == d.Source {
+					continue next
+				}
+			}
 			out = append(out, d)
 		}
 	}
