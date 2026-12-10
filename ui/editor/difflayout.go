@@ -120,7 +120,7 @@ func (d *DiffState) prepare() {
 	// A patch's hunks under their headers: above their first line, or,
 	// for a hunk with no lines left on a side, below its last line, after
 	// what the hunk before puts there (late).
-	if pt := d.partial; pt != nil {
+	if pt := d.partial; (pt != nil || len(d.fileHeaders) > 0) && !d.NoHunkHeaders {
 		header := func(blks, late *[]block, start, n, k int, h string) {
 			b := block{kind: blockHeader, height: diffSeparatorHeight, line: start, hunk: k, id: h}
 			if start >= n {
@@ -130,9 +130,18 @@ func (d *DiffState) prepare() {
 			}
 			*blks = append(*blks, b)
 		}
-		for k, h := range pt.headers {
-			header(&blkA, &lateA, pt.oldStarts[k], viewA.text.LineCount(), k, h)
-			header(&blkB, &lateB, pt.newStarts[k], viewB.text.LineCount(), k, h)
+		if pt != nil {
+			for k, h := range pt.headers {
+				header(&blkA, &lateA, pt.oldStarts[k], viewA.text.LineCount(), k, h)
+				header(&blkB, &lateB, pt.newStarts[k], viewB.text.LineCount(), k, h)
+			}
+		} else {
+			// The files' own lines, whose unchanged ones collapse: a header
+			// goes above its hunk's first line, below the bar before it.
+			for k, h := range d.fileHeaders {
+				header(&blkA, &lateA, h.old, nA, k, h.text)
+				header(&blkB, &lateB, h.new, nB, k, h.text)
+			}
 		}
 	}
 	anns := [2]map[int]float32{{}, {}}

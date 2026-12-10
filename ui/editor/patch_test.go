@@ -457,7 +457,7 @@ func linesPatch(n int, at ...int) (old, new string, p FilePatch) {
 // into separators, as in any diff, and expand to the files' lines.
 func TestSetPatchFilesCollapses(t *testing.T) {
 	old, new, p := linesPatch(100, 20, 60)
-	d := &DiffState{}
+	d := &DiffState{NoHunkHeaders: true}
 	if err := d.SetPatchFiles(p, old, new); err != nil {
 		t.Fatal(err)
 	}

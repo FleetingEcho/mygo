@@ -54,6 +54,10 @@ type DiffState struct {
 	// the new one, as an IDE's diff does: each side is then as high as its
 	// own lines, without fillers, and the sides scroll together.
 	Connectors bool
+	// NoHunkHeaders leaves out the @@ header SetPatch and SetPatchFiles
+	// show above each hunk of a patch, as for a whole file, which is one
+	// hunk.
+	NoHunkHeaders bool
 	// NoBackground leaves changed lines without their tint, and
 	// NoLineNumbers the gutter without numbers.
 	NoBackground  bool
@@ -193,6 +197,10 @@ type DiffState struct {
 	built   diffGeom
 	gapList []diffGap
 	partial *diffPartial
+	// fileHeaders are the hunk headers of the patch SetPatchFiles shows
+	// (unless NoHunkHeaders), with the lines of the files they start at.
+	fileHeaders      []fileHeader
+	fileOld, fileNew *Buffer
 	// endMark marks a last line without a final newline, in the
 	// window's language (markEnds).
 	endMark string
@@ -344,6 +352,11 @@ func (d *DiffState) ensure() {
 	if pt := d.partial; pt != nil && (pt.old != d.Old || pt.new != d.New) {
 		// Texts of the app's in place of a patch's.
 		d.partial = nil
+		d.prepared = diffPrepared{}
+	}
+	if len(d.fileHeaders) > 0 && (d.Old != d.fileOld || d.New != d.fileNew) {
+		// Texts of the app's in place of the patch's files.
+		d.fileHeaders = nil
 		d.prepared = diffPrepared{}
 	}
 	d.model.set(d.Old, d.New, !d.Editable)
