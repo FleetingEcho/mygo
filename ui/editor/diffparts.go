@@ -57,8 +57,9 @@ func (s *DiffSeparator) Theme() *Theme { return s.theme }
 
 // DefaultSeparator builds the viewer's own separator into sep, as
 // Pierre's: a bar with chevrons expanding the lines up and down, or all
-// of them when they are few, and "N unmodified lines", which expands them
-// all; or a hunk's header. Shift expands all the lines from any button.
+// of them when they are few, and "N unmodified lines", which expands one
+// step, or all of them when they are few; or a hunk's header. Shift
+// expands all the lines from any button.
 func DefaultSeparator(sep ui.Element, s *DiffSeparator) {
 	c := ui.Current()
 	tx := l10n.In(c.Locale())
@@ -85,7 +86,8 @@ func DefaultSeparator(sep ui.Element, s *DiffSeparator) {
 		expand := func(fn func()) func() {
 			return func() {
 				if c.Modifiers()&ui.Shift != 0 {
-					fn = s.ExpandAll
+					s.ExpandAll()
+					return
 				}
 				fn()
 			}
@@ -119,9 +121,19 @@ func DefaultSeparator(sep ui.Element, s *DiffSeparator) {
 			chevron(1, tx.ExpandDown(), s.ExpandDown)
 			chevron(-1, tx.ExpandUp(), s.ExpandUp)
 		}
+		// The text opens one step too when more lines are collapsed than a
+		// step, as GitHub's does, so a long stretch never lands all at once
+		// and buries the change; Shift, or the few lines left, open them all.
+		more := s.ExpandDown
+		if s.First {
+			more = s.ExpandUp
+		}
+		if s.Lines <= s.Step {
+			more = s.ExpandAll
+		}
 		label := tx.UnmodifiedLines(s.Lines)
 		ui.Box().Label(tx.Expand(label)).Style(style.Padding(2, 4), style.Radius(4), style.Cursor(style.CursorPointer)).
-			OnClick(s.ExpandAll).Children(func() {
+			OnClick(expand(more)).Children(func() {
 			ui.Text(label).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		})
 	})
