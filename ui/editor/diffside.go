@@ -87,12 +87,22 @@ func (s *diffSide) lineStyle(line int) lineLook {
 			st.bar = style.Color{}
 		}
 	}
-	if d.unaligned() {
-		s.edges(&st, line, ed)
-	}
 	side := DiffNew
 	if s.old {
 		side = DiffOld
+	}
+	for _, f := range d.Flagged {
+		if f.Side == side && line >= f.First && line <= f.Last {
+			w := ed.theme.Warning
+			st.bg, st.gutter, st.number, st.sign = w.Alpha(0.16), w.Alpha(0.3), w, "!"
+			if d.Indicators == DiffBars && !d.unaligned() {
+				st.bar = w
+			}
+			break
+		}
+	}
+	if d.unaligned() {
+		s.edges(&st, line, ed)
 	}
 	return s.selectedLook(ed, side, line, st)
 }

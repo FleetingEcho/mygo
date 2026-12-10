@@ -94,6 +94,8 @@ type DiffState struct {
 	// as the sides scroll, edit and rewrap. RenderLineActions is given the
 	// element placed there to fill, once as it comes into view: give an
 	// action another Key for another look.
+	// Flagged marks lines of the sides, in the warning color.
+	Flagged           []DiffFlag
 	LineActions       []DiffLineAction
 	RenderLineActions func(bar ui.Element, a DiffLineAction)
 	// LineSelection lets the numbers of lines be clicked and dragged to
@@ -296,6 +298,14 @@ type DiffLineAction struct {
 	Side DiffSide
 	Line int
 	Key  any
+}
+
+// DiffFlag marks the lines First to Last, from 0, of a side as ones to look
+// at, as the lines of a merge conflict: their numbers and gutter take the
+// warning color and their sign is "!".
+type DiffFlag struct {
+	Side        DiffSide
+	First, Last int
 }
 
 // DiffHunk is a change: the old lines OldStart to OldEnd, exclusive,
