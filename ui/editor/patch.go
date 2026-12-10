@@ -395,26 +395,7 @@ func (d *DiffState) SetPatchFiles(p FilePatch, old, new string) error {
 		hunks = patchRuns(hunks, h, hunkLine(h.OldStart, h.OldLines), hunkLine(h.NewStart, h.NewLines))
 	}
 	d.showPatch(p, NewBuffer(old), NewBuffer(new), hunks)
-	d.fileHeaders, d.fileOld, d.fileNew = nil, d.Old, d.New
-	if !d.NoHunkHeaders {
-		for _, h := range p.Hunks {
-			header := fmt.Sprintf("@@ -%d,%d +%d,%d @@", h.OldStart, h.OldLines, h.NewStart, h.NewLines)
-			if h.Section != "" {
-				header += " " + h.Section
-			}
-			d.fileHeaders = append(d.fileHeaders, fileHeader{
-				old: hunkLine(h.OldStart, h.OldLines), new: hunkLine(h.NewStart, h.NewLines), text: header,
-			})
-		}
-	}
 	return nil
-}
-
-// fileHeader is the header of a hunk and the lines of the old and new
-// files, from 0, it goes above.
-type fileHeader struct {
-	old, new int
-	text     string
 }
 
 // showPatch shows old and new, highlighted in the language of p's file,
