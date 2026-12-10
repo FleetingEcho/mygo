@@ -127,6 +127,14 @@ diff.New.Reset(newNew)
 diff.Refresh()
 ```
 
+A split view has one find: its bar is on the new side, and the old side
+follows its query and options. Matches on both sides light up, are counted
+together (`FindBar.Matches`) and stepped through together, the old side's
+first. Ctrl/Cmd+F with the keyboard on the old side opens the new side's
+bar, Find Next and Find Previous there step the same search from its caret,
+and closing the bar closes the search on both. Replace changes the new
+side's matches only, the old side being read-only.
+
 `ActiveSide`, `Cursor`, `CursorPos`, `CurrentHunk`, `Run`, `Find`,
 `FindQuery`, `SetFindQuery`, and `Focus` control the active side from toolbars
 or menus:

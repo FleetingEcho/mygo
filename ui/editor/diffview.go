@@ -661,6 +661,11 @@ func (d *DiffState) Find(query string) {
 	f := &ed.find
 	f.open, f.query, f.stale = true, query, true
 	d.syncFind()
+	if f.peer != nil {
+		// From the caret of the side that has the keyboard.
+		f.stepBoth(ed, 1, d.ActiveSide() == DiffOld)
+		return
+	}
 	f.step(ed, 1)
 }
 
@@ -1057,7 +1062,7 @@ func (d *DiffState) notifyChanges() {
 func (d *DiffState) syncFind() {
 	o, m := &d.eds[0].find, &d.eds[1].find
 	if d.Layout != DiffSplit {
-		o.master, m.peer, m.peerEd, d.findMirrored = nil, nil, nil, false
+		o.master, o.peerEd, m.peer, m.peerEd, d.findMirrored = nil, nil, nil, nil, false
 		return
 	}
 	if d.syncingFind || d.eds[0].c == nil || d.eds[1].c == nil {
@@ -1065,7 +1070,7 @@ func (d *DiffState) syncFind() {
 	}
 	d.syncingFind = true
 	defer func() { d.syncingFind = false }()
-	m.peer, m.peerEd, o.master = o, &d.eds[0], m
+	m.peer, m.peerEd, o.master, o.peerEd = o, &d.eds[0], m, &d.eds[1]
 	newChanged := false
 	if o.focusQuery && o.open {
 		// Cmd+F on the old side: the one bar opens on the new side.
