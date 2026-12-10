@@ -767,7 +767,8 @@ func (d *DiffState) placeHunkActions(ed *editor, x float32) {
 
 // placeLineActions places what RenderLineActions makes at the right edge
 // of the rows of the app's LineActions of the side ed shows, whose box
-// starts at x.
+// starts at x. A unified view shows the old side's too: an unchanged line
+// on the new line it is kept as, a deleted one in its block.
 func (d *DiffState) placeLineActions(ed *editor, x float32, side DiffSide) {
 	if d.RenderLineActions == nil || len(d.LineActions) == 0 {
 		return
@@ -777,14 +778,38 @@ func (d *DiffState) placeLineActions(ed *editor, x float32, side DiffSide) {
 	if h.n == 0 {
 		return
 	}
+	unified := side == DiffNew && d.sides[1].unified
 	y0, y1 := ed.viewRange()
 	first, last := h.lineAt(y0), h.lineAt(y1)
 	for _, a := range d.LineActions {
-		if a.Side != side || a.Line < first || a.Line > last || a.Line >= v.text.LineCount() {
+		line := a.Line
+		var top float64
+		switch {
+		case a.Side == side:
+		case unified && a.Side == DiffOld:
+			nl, ok := d.model.newLineOf(a.Line)
+			switch {
+			case ok:
+				line = nl
+			case a.Line < d.Old.LineCount():
+				line, top = -1, d.deletedTop(a.Line)
+			default:
+				continue
+			}
+		default:
 			continue
 		}
-		g := h.geometry(a.Line)
-		if g.hidden {
+		if line >= 0 {
+			if line < first || line > last || line >= v.text.LineCount() {
+				continue
+			}
+			g := h.geometry(line)
+			if g.hidden {
+				continue
+			}
+			top = g.rows
+		}
+		if top < y0-float64(v.lineHeight) || top > y1 {
 			continue
 		}
 		key := fmt.Sprint("line actions ", a.Side, " ", a.Line, " ", a.Key)
@@ -793,7 +818,7 @@ func (d *DiffState) placeLineActions(ed *editor, x float32, side DiffSide) {
 			d.RenderLineActions(e, a)
 		})
 		bw, bh := n.el.MeasureWithin(ed.r.W, 1e30)
-		n.el.Place(x+ed.r.W-ed.trackWidth()-6-bw, float32(g.rows-ed.scrollY)+2, bw, bh)
+		n.el.Place(x+ed.r.W-ed.trackWidth()-6-bw, float32(top-ed.scrollY)+2, bw, bh)
 	}
 }
 

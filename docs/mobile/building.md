@@ -17,7 +17,9 @@ which is also TestFlight's), whose certificate is in the keychain; it
 carries the privacy manifest App Store Connect asks for, made from what the
 app's code uses, unless the project has its own
 `ios/PrivacyInfo.xcprivacy`. The CLI refuses a build that names Apple's private methods, which App
-Review turns down.
+Review turns down. With `ios.distribution` set to `unsigned`, the `.ipa`
+has no signature or profile and the build needs neither, for one signed
+later, as a sideloading tool signs it.
 
 The `.aab` is what Google Play takes, the `.apk` what other stores and
 devices install. Release builds are signed with `android.keystore`, its
@@ -134,7 +136,7 @@ export default defineConfig({
 `webcredentials:example.com`, stays as it is); the app ID needs the capability
 Associated Domains, and the host an `apple-app-site-association` file.
 `android.appLinks` adds a verified intent filter per host (`*.example.com`
-takes its subdomains), and each host serves
+takes its subdomains, `example.com/s` only that path), and each host serves
 `/.well-known/assetlinks.json` naming the app and its signing key.
 
 **Android's icon**: `android.adaptiveIcon` is the launcher icon of Android 8.0

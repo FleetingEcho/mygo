@@ -1597,8 +1597,10 @@ type choice[K comparable] struct {
 	key   func(i int) K
 	gen   func() uint32
 	// label returns the text of an item, for typing its first letters;
-	// nil for none.
-	label func(i int) string
+	// nil for none. noTypeAhead leaves letters to the text they type, as
+	// a table typing into its cells does (TypeToEdit).
+	label       func(i int) string
+	noTypeAhead bool
 	// show scrolls to item i; activate does what Enter or a double click
 	// does to it, when set.
 	show     func(i int)
@@ -1937,7 +1939,7 @@ func (ch *choice[K]) typeAhead(k KeyEvent, cur int, in bool) bool {
 	if k.Key == KeySpace {
 		r = ' '
 	}
-	if ch.label == nil || r == 0 || k.Mods&^Shift != 0 || ch.e.shortcutTakes(k) {
+	if ch.label == nil || ch.noTypeAhead || r == 0 || k.Mods&^Shift != 0 || ch.e.shortcutTakes(k) {
 		return false
 	}
 	now := ch.e.clock().UnixMilli()

@@ -49,6 +49,10 @@ func TestMobileConfigValidate(t *testing.T) {
 		`{"ios": {"launchScreen": {"background": "red"}}}`:                        "launchScreen.background",
 		`{"ios": {"backgroundModes": ["not one"]}}`:                               "backgroundModes",
 		`{"android": {"appLinks": ["https://example.com"]}}`:                      "appLinks",
+		`{"android": {"appLinks": ["example.com/"]}}`:                             "appLinks",
+		`{"android": {"appLinks": ["example.com//s"]}}`:                           "appLinks",
+		`{"android": {"appLinks": ["example.com/s?x"]}}`:                          "appLinks",
+		`{"android": {"appLinks": ["https://example.com/s"]}}`:                    "appLinks",
 		`{"android": {"adaptiveIcon": {"background": "#000"}}}`:                   "foreground",
 		`{"android": {"adaptiveIcon": {"foreground": "a.png"}}}`:                  "background",
 		`{"android": {"adaptiveIcon": {"foreground": "a", "background": "#12"}}}`: "background",
@@ -65,7 +69,7 @@ func TestMobileConfigValidate(t *testing.T) {
 	writeBytes(t, filepath.Join(dir, jsonConfig), []byte(`{
 		"ios": {"associatedDomains": ["example.com", "webcredentials:example.com", "applinks:*.example.com?mode=developer"],
 			"launchScreen": {"background": "#102030"}, "backgroundModes": ["audio"]},
-		"android": {"appLinks": ["example.com", "*.example.org"], "splash": "#fff", "launcherAlias": "com.example.old.MainActivity",
+		"android": {"appLinks": ["example.com", "*.example.org", "example.net/s", "example.net/open/app"], "splash": "#fff", "launcherAlias": "com.example.old.MainActivity",
 			"adaptiveIcon": {"foreground": "fg.png", "background": "#102030"}}
 	}`))
 	if _, err := loadConfig(dir); err != nil {
@@ -95,6 +99,21 @@ func TestAndroidManifestOfConfig(t *testing.T) {
 	c.Android.Splash = "#102030"
 	if m := string(androidManifest(c, nil)); !strings.Contains(m, `android:theme="@style/`+androidSplashTheme+`"`) {
 		t.Errorf("no splash theme:\n%s", m)
+	}
+}
+
+// An app link with a path opens only that path in the app; the host's
+// other pages stay in the browser.
+func TestAndroidAppLinkPath(t *testing.T) {
+	c := &Config{Android: Android{AppLinks: []string{"example.com/s", "example.org"}}}
+	m := string(androidManifest(c, nil))
+	for _, want := range []string{
+		`<data android:scheme="https" android:host="example.com" android:path="/s" />`,
+		`<data android:scheme="https" android:host="example.org" />`,
+	} {
+		if !strings.Contains(m, want) {
+			t.Errorf("no %s in:\n%s", want, m)
+		}
 	}
 }
 
