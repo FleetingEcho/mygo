@@ -163,3 +163,20 @@ func TestDiffViewerConnectorsDividerAndSeparators(t *testing.T) {
 		t.Fatalf("%d separators read, want %d, one each", groups, full)
 	}
 }
+
+// A file added has no lines on its old side, which still marks with a line
+// across where the new lines go, as any change a side lacks.
+func TestDiffViewerConnectorsMarkAFileAddedOnTheEmptySide(t *testing.T) {
+	d := &DiffState{Old: NewBuffer(""), New: NewBuffer("one\ntwo\nthree\n"), Connectors: true}
+	tt := newTester(func() { DiffView(d).Style(fillStyle) }, 600, 400)
+	tt.Frame()
+	tt.Frame()
+	if st := d.sides[0].lineStyle(0); st.edgeTop.A == 0 {
+		t.Fatal("the empty old side has no line across where the new lines go")
+	}
+	for _, span := range d.sides[0].hide {
+		if span.from <= 0 && span.to >= 0 {
+			t.Fatal("the empty old side's one line is hidden, so its mark is not drawn")
+		}
+	}
+}
