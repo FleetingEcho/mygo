@@ -93,3 +93,73 @@ func TestDiffSplitFindFromTheOldSide(t *testing.T) {
 		t.Fatalf("the old side follows %q, %v", q, d.eds[0].find.matches)
 	}
 }
+
+// Find Next with the keyboard on the old side steps the one search from
+// its caret: the bar counts the match it reaches, which alone is lit as
+// the current one, and Escape there closes the search on both sides.
+func TestDiffSplitFindNextFromTheOldSide(t *testing.T) {
+	d := &DiffState{Old: NewBuffer("a needle\nb needle\n"), New: NewBuffer("needle c\nb needle\n"), Layout: DiffSplit, ExpandUnchanged: true}
+	tt := newTester(func() { DiffView(d).Style(fillStyle) }, 1200, 400)
+	tt.Frame()
+	tt.Frame()
+	tt.ClickAt(700, d.eds[1].view.lineHeight/2)
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("needle")
+	tt.Frame()
+	if total, _ := d.eds[1].find.together(); total != 4 {
+		t.Fatalf("counted %d matches, want 4", total)
+	}
+	// The keyboard on the old side, its caret at its start.
+	tt.ClickAt(200, d.eds[0].view.lineHeight/2)
+	d.eds[0].setSels([]sel{d.eds[0].newSel(0, 0)}, revealNone)
+	for _, want := range []int{0, 1, 2} {
+		tt.Key(ui.Cmd, ui.KeyG)
+		tt.Frame()
+		if _, at := d.eds[1].find.together(); at != want {
+			t.Fatalf("Find Next on the old side: the bar is at match %d, want %d", at, want)
+		}
+		if old := want < 2; d.eds[0].find.ownsCurrent() != old || d.eds[1].find.ownsCurrent() == old {
+			t.Fatalf("match %d: lit as current on the old side %v, the new %v", want, d.eds[0].find.ownsCurrent(), d.eds[1].find.ownsCurrent())
+		}
+	}
+	if d.ActiveSide() != DiffOld {
+		t.Fatal("the old side lost the keyboard")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Frame()
+	if d.eds[0].find.open || d.eds[1].find.open {
+		t.Fatalf("Escape on the old side left the search open: old %v, new %v", d.eds[0].find.open, d.eds[1].find.open)
+	}
+}
+
+// Replace with the current match on the old side, which is read-only,
+// replaces nothing and goes on to the next match.
+func TestDiffSplitReplaceSkipsTheOldSide(t *testing.T) {
+	d := &DiffState{Old: NewBuffer("needle\nold\n"), New: NewBuffer("needle x\nnew\n"), Layout: DiffSplit, Editable: true, ExpandUnchanged: true}
+	tt := newTester(func() { DiffView(d).Style(fillStyle) }, 1200, 400)
+	tt.Frame()
+	tt.Frame()
+	tt.ClickAt(700, d.eds[1].view.lineHeight/2)
+	d.Find("needle")
+	tt.Frame()
+	f := &d.eds[1].find
+	// On the new side's match, its text selected; then on to the old side's.
+	for f.onPeer {
+		f.step(&d.eds[1], 1)
+	}
+	f.step(&d.eds[1], 1)
+	if !f.onPeer || d.eds[1].selectedText() != "needle" {
+		t.Fatalf("not on the old side's match with the new side's selected: onPeer %v, new side selects %q", f.onPeer, d.eds[1].selectedText())
+	}
+	f.replace = "pin"
+	f.replaceOne(&d.eds[1])
+	tt.Frame()
+	if got := d.New.String(); got != "needle x\nnew\n" {
+		t.Fatalf("Replace on the old side's match changed the new text to %q", got)
+	}
+	if f.onPeer {
+		t.Fatal("Replace did not go on to the next match")
+	}
+}

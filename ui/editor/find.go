@@ -44,8 +44,8 @@ type finder struct {
 	scrollTo  bool
 	builtW    float32 // the editor's width the bar was built for
 	// A split diff has one find for both sides: the new side's finder (the
-	// one with the bar) has the old side's as peer, in peerEd, and the old
-	// side's has the new side's as master. They search the same query, the
+	// one with the bar) has the old side's as peer, and the old side's has
+	// the new side's as master; peerEd is the editor of the other. They search the same query, the
 	// bar counts the matches of both, and stepping goes through the old
 	// side's matches first, then the new side's; onPeer says the current
 	// match is the old side's.
@@ -78,38 +78,30 @@ func (f *finder) together() (total, current int) {
 	return pn + n, pn + min(f.current, max(n-1, 0))
 }
 
-// stepBoth is step through the matches of both sides of a split diff.
-func (f *finder) stepBoth(ed *editor, dir int) bool {
+// stepBoth is step through the matches of both sides of a split diff, the
+// old side's first, from the newest caret of the old side when fromOld,
+// else of the new; past a side's last match it goes on to the other's.
+func (f *finder) stepBoth(ed *editor, dir int, fromOld bool) bool {
 	pf, pe := f.peer, f.peerEd
-	previousQuery := f.searched
 	f.search(ed)
 	pf.search(pe)
-	total, cur := f.together()
+	pn, total := len(pf.matches), len(pf.matches)+len(f.matches)
 	if total == 0 {
 		return false
 	}
-	pn := len(pf.matches)
-	i := cur + dir
-	if previousQuery != f.query && f.query != "" {
-		// A new query has no current match yet. Anchor to the caret, not
-		// the previous query's cached index, just as step does without peers.
-		p := ed.primary()
-		switch {
-		case dir > 0 && f.onPeer:
-			i = pf.nearest(pe.primary().end())
-			if i < pn && pf.matches[i].start == pe.primary().start() && pf.matches[i].end == pe.primary().end() {
-				i++
-			}
-		case dir > 0:
-			i = pn + f.nearest(p.end())
-			if j := i - pn; j >= 0 && j < len(f.matches) && f.matches[j].start == p.start() && f.matches[j].end == p.end() {
-				i++
-			}
-		case f.onPeer:
-			i = pf.nearest(pe.primary().start()) - 1
-		default:
-			i = pn + f.nearest(p.start()) - 1
+	ms, p, base := f.matches, ed.primary(), pn
+	if fromOld {
+		ms, p, base = pf.matches, pe.primary(), 0
+	}
+	var i int
+	if dir > 0 {
+		j := sort.Search(len(ms), func(i int) bool { return ms[i].start >= p.end() })
+		if j < len(ms) && ms[j].start == p.start() && ms[j].end == p.end() {
+			j++
 		}
+		i = base + j
+	} else {
+		i = base + sort.Search(len(ms), func(i int) bool { return ms[i].start >= p.start() }) - 1
 	}
 	i = (i%total + total) % total
 	if i < pn {
@@ -117,13 +109,14 @@ func (f *finder) stepBoth(ed *editor, dir int) bool {
 		m := pf.matches[i]
 		pe.setSels([]sel{pe.newSel(m.start, m.end)}, revealCenter)
 		pe.askRevealNow(m.start)
-		pe.update()
-		return true
+	} else {
+		f.onPeer, f.current = false, i-pn
+		m := f.matches[i-pn]
+		ed.setSels([]sel{ed.newSel(m.start, m.end)}, revealCenter)
+		ed.askRevealNow(m.start)
 	}
-	f.onPeer, f.current = false, i-pn
-	m := f.matches[i-pn]
-	ed.setSels([]sel{ed.newSel(m.start, m.end)}, revealCenter)
-	ed.askRevealNow(m.start)
+	// Both sides paint again: the current match moved, maybe across.
+	ed.update()
 	pe.update()
 	return true
 }
@@ -473,8 +466,13 @@ func (f *finder) nearest(off int) int {
 
 // step selects the next match (or previous) after the newest caret.
 func (f *finder) step(ed *editor, dir int) bool {
-	if f.peer != nil {
-		return f.stepBoth(ed, dir)
+	switch {
+	case f.peer != nil:
+		// From the side the current match is on, as from the bar.
+		return f.stepBoth(ed, dir, f.onPeer)
+	case f.master != nil:
+		// From the old side's caret, with the keyboard on it.
+		return f.master.stepBoth(f.peerEd, dir, true)
 	}
 	f.search(ed)
 	if len(f.matches) == 0 {
@@ -505,6 +503,12 @@ func (f *finder) step(ed *editor, dir int) bool {
 // replaceOne replaces the current match when selected, and goes to the
 // next.
 func (f *finder) replaceOne(ed *editor) {
+	if f.peer != nil && f.onPeer {
+		// The current match is the old side's of a split diff, which is
+		// read-only, not whatever the new side still has selected.
+		f.step(ed, 1)
+		return
+	}
 	f.search(ed)
 	p := ed.primary()
 	text := f.textForReplacing(ed)

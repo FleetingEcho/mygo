@@ -788,8 +788,15 @@ func TestDiffFindQuery(t *testing.T) {
 	if got := d.FindQuery(); got != q {
 		t.Fatalf("old side FindQuery = %+v, want %+v", got, q)
 	}
+	// From the old side's caret, through the one search of both sides:
+	// its match, then on past its last to the new side's.
+	d.eds[0].setSels([]sel{d.eds[0].newSel(0, 0)}, revealNone)
 	if !d.Run(FindNext) || d.eds[0].selectedText() != "Alpha" {
 		t.Fatalf("old side FindNext selected %q, want \"Alpha\"", d.eds[0].selectedText())
+	}
+	d.eds[1].setSels([]sel{d.eds[1].newSel(0, 0)}, revealNone)
+	if !d.Run(FindNext) || d.eds[1].primary().start() != 6 || d.eds[1].selectedText() != "Alpha" {
+		t.Fatalf("old side's second FindNext selected %q on the new side, want its \"Alpha\"", d.eds[1].selectedText())
 	}
 
 	// UseSelectionForFind updates the active side's query and can be read back.
