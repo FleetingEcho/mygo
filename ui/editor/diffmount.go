@@ -348,7 +348,7 @@ func (d *DiffState) mountDivider() ui.Element {
 		}
 	}
 	held := ui.NewSignal(false)
-	div := ui.Box().Role(ui.RoleSplitter).Label(tx.Divider()).Focusable().
+	div := ui.Box().Role(ui.RoleSplitter).Label(tx.Divider()).Focusable().FocusRing(false).
 		Draw(func(p *ui.Painter, r ui.Rect) {
 			t := p.Theme()
 			if !d.unaligned() {
@@ -387,6 +387,7 @@ func (d *DiffState) mountDivider() ui.Element {
 func (d *DiffState) mountGrip() ui.Element {
 	var grab float32
 	held, move, div := d.held, d.move, d.divider
+	hovered := ui.NewSignal(false)
 	grip := ui.Box().Style(style.Cursor(style.CursorResizeEW))
 	grip.Children(func() {
 		// The line, over the separators spanning the sides, as the
@@ -399,15 +400,21 @@ func (d *DiffState) mountGrip() ui.Element {
 					p.Fill(r, t.Accent, 0)
 				case !d.unaligned():
 					p.Fill(r, t.Border, 0)
+				case hovered.Peek() || div.FocusVisible():
+					// With the bridge between the sides, the line shows
+					// only where the pointer or the keyboard is on it.
+					p.Fill(r, t.Border, 0)
 				}
 			})
 		d.gripLine = line
 		ui.Effect(func() {
 			held.Get()
+			hovered.Get()
 			div.Repaint()
 			line.Repaint()
 		})
 	})
+	grip.OnHover(func(in bool) { hovered.Set(in) })
 	return grip.OnPointer(func(ev ui.PointerEvent) {
 		switch ev.Kind {
 		case ui.PointerPress:
