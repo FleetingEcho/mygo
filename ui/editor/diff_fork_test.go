@@ -261,3 +261,24 @@ func TestDiffViewerConnectorsSeparators(t *testing.T) {
 		t.Fatalf("%d first separators with a button, want 1: %v", expanding, tt.Texts())
 	}
 }
+
+// Lines deleted from the end of a text with a final newline are marked below
+// the last line shown, not below the empty line after the newline, which the
+// diff hides.
+func TestDiffViewerConnectorsMarkDeletionsAfterTheLastLine(t *testing.T) {
+	d := &DiffState{
+		Old:        NewBuffer("keep\ngone one\ngone two\n"),
+		New:        NewBuffer("keep\n"),
+		Connectors: true,
+	}
+	tt := newTester(func() { DiffView(d).Style(fillStyle) }, 600, 400)
+	tt.Frame()
+	tt.Frame()
+	last := d.shownLines(d.eds[1].view.text, false) - 1
+	if last != 0 {
+		t.Fatalf("the new side shows %d lines, want 1", last+1)
+	}
+	if st := d.sides[1].lineStyle(last); st.edgeBottom.A == 0 {
+		t.Fatal("the last shown line has no mark under it for the deleted lines")
+	}
+}
