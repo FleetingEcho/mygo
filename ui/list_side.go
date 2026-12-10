@@ -325,10 +325,10 @@ func selectionStyles(bg, fg style.Color) (dim, focus style.Attr) {
 		if !fg.IsSet() {
 			fg = style.Palette.Text
 		}
-		dim = style.Of(style.Background(bg), style.TextColor(fg))
+		dim = style.Of(style.Background(bg), style.TextColor(fg), style.Hover(style.Background(bg)))
 		focus = dim
 	case fg.IsSet():
-		focus = style.Of(style.Background(style.Palette.Accent), style.TextColor(fg))
+		focus = style.Of(style.Background(style.Palette.Accent), style.TextColor(fg), style.Hover(style.Background(style.Palette.Accent)))
 	}
 	return dim, focus
 }

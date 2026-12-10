@@ -48,9 +48,14 @@ var (
 	listStyle    = &lazyStyle{make: func() style.Attr { return style.Overflow(style.Scroll) }}
 	listRowStyle = &lazyStyle{make: func() style.Attr { return themedRadius(6) }}
 	// Chosen in a collection without the focus, and with it.
-	chosenDim   = &lazyStyle{make: func() style.Attr { return style.Background(style.Palette.SurfacePressed) }}
+	// A hover style given to the rows never changes a chosen row, so each
+	// holds its own color under the pointer.
+	chosenDim = &lazyStyle{make: func() style.Attr {
+		return style.Of(style.Background(style.Palette.SurfacePressed), style.Hover(style.Background(style.Palette.SurfacePressed)))
+	}}
 	chosenFocus = &lazyStyle{make: func() style.Attr {
-		return style.Of(style.Background(style.Palette.Accent), style.TextColor(style.Palette.AccentText))
+		return style.Of(style.Background(style.Palette.Accent), style.TextColor(style.Palette.AccentText),
+			style.Hover(style.Background(style.Palette.Accent)))
 	}}
 )
 

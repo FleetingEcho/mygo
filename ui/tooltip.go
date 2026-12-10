@@ -12,6 +12,7 @@ import (
 type tipper interface {
 	update()
 	pressed()
+	scrolled()
 	opened(id nodeID)
 	layerOpened(l *layer)
 	keyed(id nodeID)
@@ -454,4 +455,16 @@ func (c *Context) SetTooltipStyle(st style.Attr) {
 		t = newTips(c)
 	}
 	t.style = st
+}
+
+// scrolled hides the tip as the wheel or touchpad scrolls, until the pointer
+// leaves the element it rests on.
+func (t *tipState) scrolled() {
+	if t.shown == 0 && t.waiting == 0 {
+		return
+	}
+	if t.hover != 0 {
+		t.dismissed = t.hover
+	}
+	t.hide()
 }

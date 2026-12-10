@@ -1526,6 +1526,11 @@ func (e *engine) scroll(p Point, dx, dy float32, precise bool) (took, sideways b
 	// Handlers hear the wheel as it turned; Shift turns it sideways for
 	// the scroll containers, which move only for what handlers leave.
 	hdx, hdy := dx, dy
+	if e.tips != nil {
+		// A tip belongs to what the pointer rests on; scrolling moves that
+		// away (a glide does not say so until it ends), so the tip goes.
+		e.tips.scrolled()
+	}
 	if e.mods&Shift != 0 && dx == 0 {
 		dx, dy = dy, 0
 	}
