@@ -41,6 +41,11 @@ func DiffView(d *DiffState) ui.Element {
 	d.sides[1] = diffSide{d: d, unified: d.Layout == DiffUnified, hide: d.sides[1].hide, blks: d.sides[1].blks, hideV: d.sides[1].hideV}
 	root := ui.Box().Style(style.Overflow(style.Clip))
 	d.root = root
+	for i := range d.eds {
+		d.eds[i].find.peer, d.eds[i].find.peerEd, d.eds[i].find.master = nil, nil, nil
+		d.eds[i].beforeParts = nil
+	}
+	d.findMirrored = false
 	opts := func(i int) func() options {
 		return func() options {
 			o := d.sideOptions(i == 0)
@@ -101,6 +106,7 @@ func DiffView(d *DiffState) ui.Element {
 				d.tellView()
 			}
 		}
+		ed.beforeParts = d.syncFind
 		ed.focusHook = func(on bool) {
 			if on {
 				d.oldActive = old

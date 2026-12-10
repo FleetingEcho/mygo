@@ -74,6 +74,8 @@ diff.New.Reset(newNew)
 diff.Refresh()
 ```
 
+分栏视图只有一个查找：查找栏在新文本一侧，旧文本一侧跟随它的查询词和选项。两侧的匹配项都会高亮，并合并计数（`FindBar.Matches`）、一起逐个跳转，先走旧文本一侧的。键盘在旧文本一侧时按 Ctrl/Cmd+F，会打开新文本一侧的查找栏；关闭查找栏会同时结束两侧的搜索。
+
 `ActiveSide`、`Cursor`、`CursorPos`、`CurrentHunk`、`Run`、`Find`、`FindQuery`、`SetFindQuery` 和 `Focus` 让工具栏或菜单控制活动的一侧：
 
 ```go

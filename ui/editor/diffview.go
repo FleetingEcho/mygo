@@ -161,6 +161,9 @@ type DiffState struct {
 	// extraSel are further ranges painted as selected, beside the one the
 	// clicks and keys extend (SetExtraSelectedLines).
 	extraSel []DiffLineRange
+	// findMirrored says the old side's find was opened by syncFind, and
+	// syncingFind that syncFind runs.
+	findMirrored, syncingFind bool
 	// selAnchor is the line of selected a drag or Shift-click extends
 	// from: the one pressed, or the end Shift-click left in place.
 	selAnchor int
@@ -622,9 +625,15 @@ func (d *DiffState) Run(cmd Command) bool {
 // query, and selects its first match after the caret.
 func (d *DiffState) Find(query string) {
 	defer d.update()
-	ed := d.editorOf(d.ActiveSide())
+	// A split view has one find, on the new side's bar, which searches both.
+	side := d.ActiveSide()
+	if d.Layout == DiffSplit {
+		side = DiffNew
+	}
+	ed := d.editorOf(side)
 	f := &ed.find
 	f.open, f.query, f.stale = true, query, true
+	d.syncFind()
 	f.step(ed, 1)
 }
 
@@ -993,5 +1002,62 @@ func (d *DiffState) notifyChanges() {
 	if h != d.changedKey {
 		d.changedKey = h
 		d.changes.Set(d.changes.Peek() + 1)
+	}
+}
+
+// syncFind makes the two sides of a split view one search: the new side has
+// the bar and the old side's finder follows its query and options, so both
+// sides' matches light up, are counted and are stepped through together.
+// Opening the find on the old side opens the new side's bar, and closing
+// either closes both. The sides call it as they change.
+func (d *DiffState) syncFind() {
+	o, m := &d.eds[0].find, &d.eds[1].find
+	if d.Layout != DiffSplit {
+		o.master, m.peer, m.peerEd, d.findMirrored = nil, nil, nil, false
+		return
+	}
+	if d.syncingFind || d.eds[0].c == nil || d.eds[1].c == nil {
+		return
+	}
+	d.syncingFind = true
+	defer func() { d.syncingFind = false }()
+	m.peer, m.peerEd, o.master = o, &d.eds[0], m
+	newChanged := false
+	if o.focusQuery && o.open {
+		// Cmd+F on the old side: the one bar opens on the new side.
+		m.open, m.focusQuery, m.stale = true, true, true
+		m.replacing = m.replacing || o.replacing
+		if o.query != "" {
+			m.query = o.query
+		}
+		o.focusQuery = false
+		newChanged = true
+	} else if d.findMirrored && !o.open && m.open {
+		// Escape on the old side closes the one search.
+		m.open = false
+		newChanged = true
+	}
+	oldChanged := false
+	if !m.open {
+		oldChanged = o.open
+		o.open, d.findMirrored = false, false
+	} else {
+		oldChanged = !o.open || o.query != m.query || o.caseSens != m.caseSens ||
+			o.wholeWord != m.wholeWord || o.regex != m.regex || o.inSelection
+		o.open, d.findMirrored = true, true
+		o.query, o.caseSens, o.wholeWord, o.regex = m.query, m.caseSens, m.wholeWord, m.regex
+		o.inSelection = false
+		// The old side follows without moving its caret as the query is typed.
+		o.typed, o.scrollTo = o.query, false
+		if oldChanged {
+			o.stale = true
+			o.search(&d.eds[0])
+		}
+	}
+	if oldChanged {
+		d.eds[0].update()
+	}
+	if newChanged {
+		d.eds[1].update()
 	}
 }
