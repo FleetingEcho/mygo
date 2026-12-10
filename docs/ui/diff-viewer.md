@@ -92,6 +92,7 @@ macOS) jump between changes, as does `GoToHunk`.
   `Key` that tells them apart), as the buttons a merge tool puts on a
   conflict marker. They take no room of their own and follow the line as
   the sides scroll, edit and rewrap; a line in a collapsed run has none.
+  A unified view shows the old side's on its rows too.
 - `OnGutterButton` shows a `+` button on the hovered line's gutter and calls
   the callback with its `DiffLineRange`.
 - `Annotations` and `RenderAnnotation` reserve room under lines for review

@@ -66,3 +66,23 @@ func TestDiffLineActions(t *testing.T) {
 		}
 	}
 }
+
+// A unified view shows the old side's actions too: a deleted line's in
+// its block, an unchanged line's on the new line it is kept as.
+func TestDiffLineActionsOfOldLinesUnified(t *testing.T) {
+	d := &DiffState{Old: NewBuffer("a\nb\nc\n"), New: NewBuffer("a\nx\nc\n"), Layout: DiffUnified, ExpandUnchanged: true}
+	d.LineActions = []DiffLineAction{{Side: DiffOld, Line: 1, Key: "deleted"}, {Side: DiffOld, Line: 2, Key: "kept"}}
+	d.RenderLineActions = func(bar ui.Element, a DiffLineAction) { ui.Text(a.Key.(string)) }
+	tt := newTester(func() { DiffView(d).Style(fillStyle) }, 800, 300)
+	tt.Frame()
+	tt.Frame()
+	for _, a := range d.LineActions {
+		r, ok := tt.Find(a.Key.(string))
+		if !ok {
+			t.Fatalf("no action %v: %v", a.Key, tt.Texts())
+		}
+		if want := float32(d.LineTop(DiffOld, a.Line) - d.ScrollY()); r.Y < want || r.Y > want+4 {
+			t.Errorf("the action %v is at %v, want at the row at %v", a.Key, r.Y, want)
+		}
+	}
+}

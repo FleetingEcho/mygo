@@ -86,9 +86,10 @@ type DiffState struct {
 	// LineActions show what RenderLineActions makes at the right edge of
 	// the row of a line of a side, as the buttons a merge tool puts on a
 	// conflict marker: they take no room of their own and follow the line
-	// as the sides scroll, edit and rewrap. RenderLineActions is given the
-	// element placed there to fill, once as it comes into view: give an
-	// action another Key for another look.
+	// as the sides scroll, edit and rewrap, the old side's on its rows of
+	// a unified view too. RenderLineActions is given the element placed
+	// there to fill, once as it comes into view: give an action another
+	// Key for another look.
 	LineActions       []DiffLineAction
 	RenderLineActions func(bar ui.Element, a DiffLineAction)
 	// LineSelection lets the numbers of lines be clicked and dragged to
