@@ -377,14 +377,15 @@ func (d *DiffState) mountGrip() ui.Element {
 	var grab float32
 	held, move, bridged := d.held, d.move, d.bridgeOn
 	div := d.divider
-	grip := ui.Box().Style(style.Cursor(style.CursorResizeEW))
+	hovered := ui.NewSignal(false)
+	grip := ui.Box().Style(style.Cursor(style.CursorResizeEW)).OnHover(hovered.Set)
 	grip.Children(func() {
 		// The line, over the separators spanning the sides, as the
 		// divider is under them; with connectors, where the bridge is,
-		// only while it is held.
+		// only while the pointer is over it or it is held.
 		ui.Box().Style(style.Dynamic(func() style.Attr {
 			bg := style.Palette.Border
-			if bridged.Get() {
+			if bridged.Get() && !hovered.Get() {
 				bg = style.Transparent
 			}
 			if held.Get() || div.FocusVisible() {
