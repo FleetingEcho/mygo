@@ -29,6 +29,10 @@ type DiffSeparator struct {
 	// Header is the header of a patch's hunk (SetPatch), as
 	// "@@ -12,7 +12,8 @@ func main", for a separator of no lines.
 	Header string
+	// Blank is set for the half over the new side of a separator of a
+	// split view with Connectors, where each side has its own: it shows
+	// the bar alone, the old side's half the text and the buttons.
+	Blank bool
 
 	d     *DiffState
 	a     int // the old line its gap starts at
@@ -38,10 +42,6 @@ type DiffSeparator struct {
 	// text keeps to, as the separator spans the new side too; 0 in a
 	// unified view.
 	oldWidth float32
-	// blank is set for the half of a separator over the new side of an
-	// unaligned split view, which shows the bar and nothing in it, as the
-	// old side's half has the text and the buttons.
-	blank bool
 }
 
 // ExpandUp shows Step more of its lines, those right above the change
@@ -70,7 +70,7 @@ func DefaultSeparator(sep ui.Element, s *DiffSeparator) {
 		style.Background(mixLab(ct.Background, ct.Text, 0.06)),
 	)
 	bar.Children(func() {
-		if s.blank {
+		if s.Blank {
 			return
 		}
 		if s.Lines == 0 {

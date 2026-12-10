@@ -58,7 +58,9 @@ empty line after the final newline so typing can append lines.
   together by the same distance; a side lacking the lines of a change gets
   a line across where they would go, leading to the band. The bands take the
   colors of the lines at their ends, and `DiffBars` change bars give way to
-  them. It does nothing in unified layout and is off by default.
+  them. Each side has its own separators, the new side's showing the bar
+  alone: a `RenderSeparator` gets those with `Blank` set. It does nothing in
+  unified layout and is off by default.
 - `Inline`: `editor.DiffInlineWordAlt` (default, joins words 1 char apart),
   `DiffInlineWord`, `DiffInlineWordLine`, `DiffInlineChar`, or
   `DiffInlineNone`.

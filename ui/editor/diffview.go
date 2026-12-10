@@ -145,10 +145,12 @@ type DiffState struct {
 	deletedTops [][]float64
 	scroll      sharedScroll
 	split       diffSplit
-	// bridged is what the bridge between the sides painted of, and gripLine
-	// the line over the divider's handle.
+	// bridge is the column of Connectors between the sides, bridged what
+	// it painted of, and bridgeOn whether it shows, which hides the line
+	// between the sides.
+	bridge   ui.Element
 	bridged  bridgeKey
-	gripLine ui.Element
+	bridgeOn *ui.Signal[bool]
 	// revealed are the unchanged lines expanded, in the old text, which
 	// edits of the new text leave where they are; revealedVer is the old
 	// text's version they are of.

@@ -166,10 +166,26 @@ type bridgeKey struct {
 	background style.Color
 }
 
-// placeBridge has the line between the sides paint again when the bands it
-// shows moved.
+// mountBridge makes the column between the sides of a split view where
+// the bands of Connectors are painted, under the line between them.
+func (d *DiffState) mountBridge() ui.Element {
+	return ui.Box().Draw(func(p *ui.Painter, r ui.Rect) {
+		if !d.unaligned() {
+			return
+		}
+		if ct := d.eds[1].theme; ct != nil && ct.Background.A > 0 {
+			p.Fill(r, ct.Background, 0)
+		} else {
+			p.Fill(r, p.Theme().Background, 0)
+		}
+		d.paintBridge(p, r)
+	})
+}
+
+// placeBridge has the bridge between the sides paint again when the bands
+// it shows moved.
 func (d *DiffState) placeBridge() {
-	if d.Layout == DiffUnified || !d.divider.Valid() {
+	if d.Layout == DiffUnified || !d.bridge.Valid() {
 		return
 	}
 	ed0, ed1 := &d.eds[0], &d.eds[1]
@@ -182,9 +198,9 @@ func (d *DiffState) placeBridge() {
 	}
 	if k != d.bridged {
 		d.bridged = k
-		d.divider.Repaint()
-		if d.gripLine.Valid() {
-			d.gripLine.Repaint()
-		}
+		d.bridge.Repaint()
+	}
+	if d.bridgeOn != nil {
+		d.bridgeOn.Set(k.on)
 	}
 }

@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // Connector bands join changes whose sides keep their own heights; the
@@ -108,5 +110,56 @@ func TestDiffViewerConnectorsSeparators(t *testing.T) {
 	}
 	if expanding != 1 {
 		t.Fatalf("%d first separators with a button, want 1: %v", expanding, tt.Texts())
+	}
+}
+
+// With connectors, the line between the sides that takes the focus and
+// the arrows is still a line, in the middle of the bridge, so that its
+// focus ring goes around the handle; each side's separator is read once,
+// and a separator's half over the new side is Blank to the app's.
+func TestDiffViewerConnectorsDividerAndSeparators(t *testing.T) {
+	var old, nw strings.Builder
+	for i := range 40 {
+		old.WriteString("line " + strconv.Itoa(i) + "\n")
+		if i == 20 {
+			nw.WriteString("added\nand more\n")
+		}
+		nw.WriteString("line " + strconv.Itoa(i) + "\n")
+	}
+	var blanks, full int
+	d := &DiffState{Old: NewBuffer(old.String()), New: NewBuffer(nw.String()), Connectors: true}
+	d.RenderSeparator = func(sep ui.Element, s *DiffSeparator) {
+		if s.Blank {
+			blanks++
+		} else {
+			full++
+		}
+		DefaultSeparator(sep, s)
+	}
+	tt := newTester(func() { DiffView(d).Style(fillStyle) }, 800, 400)
+	tt.Frame()
+	tt.Frame()
+	div, ok := accessOf(tt, ui.RoleSplitter, "")
+	if !ok {
+		t.Fatal("the diff has no divider")
+	}
+	ws := d.split.widths(d.width)
+	if mid := float64(ws[0] + diffBridgeWidth/2); div.Bounds.W != 1 || div.Bounds.X+0.5 != mid {
+		t.Fatalf("the divider is at %+v, want a line at %v, the middle of the bridge", div.Bounds, mid)
+	}
+	if blanks == 0 || blanks != full {
+		t.Fatalf("built %d blank halves of separators and %d full ones, want a blank one for each", blanks, full)
+	}
+	groups := 0
+	for _, n := range tt.Access().Nodes {
+		if n.Role == ui.RoleGroup && strings.HasSuffix(n.Label, " unmodified lines") && !strings.HasPrefix(n.Label, "Expand") {
+			groups++
+			if n.Bounds.X >= float64(ws[0]) {
+				t.Errorf("a separator over the new side is read: %+v", n)
+			}
+		}
+	}
+	if groups != full {
+		t.Fatalf("%d separators read, want %d, one each", groups, full)
 	}
 }
