@@ -36,6 +36,17 @@ func (el Element) Drag(value any) Element {
 	return el
 }
 
+// DragSlop sets how many DIPs the pointer pressing the element moves
+// before it drags, where the default few take a click that wavers for a
+// drag, as on the rows of a tree that are clicked far more than they are
+// moved. A press that moves less is a click.
+func (el Element) DragSlop(dips float32) Element {
+	if s := el.dragSource(); s != nil {
+		s.slop = dips
+	}
+	return el
+}
+
 // DragFrom is Drag with the value value returns as the drag starts, as
 // the rows chosen in a list; nil drags nothing.
 func (el Element) DragFrom(value func() any) Element {
@@ -102,6 +113,9 @@ type dragSource struct {
 	options  transfer.DragOptions
 	missed   func(Point)
 	dragging func(bool)
+	// slop is how far the pointer moves before this source drags; 0 is
+	// dragStart.
+	slop float32
 }
 
 // dragger follows the drags of a window's sources.
@@ -238,7 +252,11 @@ func (d *dragger) move(p Point) bool {
 	if d.src == 0 {
 		return false
 	}
-	if dx, dy := p.X-d.from.X, p.Y-d.from.Y; dx*dx+dy*dy < dragStart*dragStart {
+	slop := float32(dragStart)
+	if s := d.source(d.src); s != nil && s.slop > 0 {
+		slop = s.slop
+	}
+	if dx, dy := p.X-d.from.X, p.Y-d.from.Y; dx*dx+dy*dy < slop*slop {
 		return false
 	}
 	id := d.src

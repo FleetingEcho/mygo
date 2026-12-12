@@ -425,3 +425,29 @@ func TestListDragLabelOneLine(t *testing.T) {
 		t.Errorf("the label is %d DIPs high, more than a line", h)
 	}
 }
+
+// A source with a larger DragSlop takes a wavering press for a click and
+// drags once the pointer has moved past it.
+func TestDragSlopKeepsAWaveringClick(t *testing.T) {
+	clicked := 0
+	var dropped []string
+	tt := NewTester(func() {
+		Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ButtonBase().Label("Row").Style(style.Padding(8)).OnClick(func() { clicked++ }).Drag("row").DragSlop(12).
+				Children(func() { Text("Row") })
+			tcBox("Target", 200, 60).OnDrop(func(v string, _ Point) { dropped = append(dropped, v) })
+		})
+	}, 300, 400)
+	row := tcRect(tt, "Row").Center()
+	tt.Press(row, 0)
+	tt.MoveTo(Point{row.X + 6, row.Y + 4})
+	tt.Release(Point{row.X + 6, row.Y + 4})
+	if clicked != 1 || len(dropped) != 0 {
+		t.Fatalf("a press moving 7 DIPs: %d clicks, drops %v", clicked, dropped)
+	}
+	target := tcRect(tt, "Target")
+	tcDrag(tt, row, Point{target.X + 20, target.Y + 20})
+	if !slices.Equal(dropped, []string{"row"}) {
+		t.Fatalf("a real drag dropped %v", dropped)
+	}
+}
