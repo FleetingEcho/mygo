@@ -121,7 +121,7 @@ func clipOf(t Text) clipText {
 		cp := clipParagraph{Style: p.Style}
 		for _, r := range p.Runs {
 			a := r.Attributes
-			cr := clipRun{Text: r.Text, Attributes: clipAttributes{
+			cr := clipRun{Text: newlines(r.Text), Attributes: clipAttributes{
 				Font: a.Font, Size: a.Size, Weight: a.Weight, Italic: a.Italic, Underline: a.Underline,
 				Strikethrough: a.Strikethrough, Script: a.Script, Code: a.Code, Link: a.Link, Tag: a.Tag, SoftBreak: a.SoftBreak,
 			}}
@@ -186,7 +186,7 @@ func (c clipText) text() Text {
 					a.Attachment = &Attachment{Name: at.Name, URL: at.URL, Title: at.Title, Sized: at.Sized, Zoom: max(0, min(at.Zoom, 100)), Width: side(at.Width), Height: side(at.Height)}
 				}
 			}
-			p.Runs = append(p.Runs, Run{Text: cr.Text, Attributes: a})
+			p.Runs = append(p.Runs, Run{Text: lineBreaks(cr.Text), Attributes: a})
 		}
 		if p.Style.Row != NoRow {
 			// Older Markdown editors stored a visible column without a cell.
@@ -203,11 +203,25 @@ func (c clipText) text() Text {
 	return TextOf(paras...)
 }
 
-var plainReplacer = strings.NewReplacer(string(ObjectReplacement), "", string(CellLineBreak), "\n")
-
 // PlainText returns t as plain text, its attachments left out.
 func (t Text) PlainText() string {
-	return plainReplacer.Replace(t.String())
+	return newlines(strings.ReplaceAll(t.String(), string(ObjectReplacement), ""))
+}
+
+// newlines writes the line breaks within paragraphs (LineSeparator) of s
+// as newlines.
+func newlines(s string) string {
+	return strings.ReplaceAll(s, string(LineSeparator), "\n")
+}
+
+// lineBreaks reads the newlines of a run of the clipboard's JSON as the
+// line breaks within its paragraph (LineSeparator).
+func lineBreaks(s string) string {
+	if !strings.ContainsAny(s, "\r\n") {
+		return s
+	}
+	s = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(s)
+	return strings.ReplaceAll(s, "\n", string(LineSeparator))
 }
 
 // clipboardData returns t as the clipboard takes it: in the format of

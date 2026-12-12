@@ -28,9 +28,17 @@ type DiffState struct {
 	// between the sides to change it, or moves it with the arrows once it
 	// has the keyboard focus, as ui.SplitPercent's divider, and the app
 	// keeps it to show the sides as the user left them. Each side keeps
-	// the room of its gutter and 12 columns of text, where the view is
-	// wide enough for both, and the share is kept for when it is again.
+	// the room of its gutter and 12 columns of text, or SideMin, where the
+	// view is wide enough for both, and the share is kept for when it is
+	// again.
 	SplitPercent float32
+	// SideMin is the least width of each side of a split view, in DIPs,
+	// as for the cards an app shows by a side's lines: the line between
+	// the sides stops there, as the user drags it and as the arrows move
+	// it, and its range, which assistive technology reads, ends there; a
+	// share past it shows there, and is kept. Under a side's own least
+	// room it changes nothing.
+	SideMin float32
 	// Editable lets the new text be edited where it shows, with all an
 	// editor does; the diff follows as it is typed. It also shows the empty
 	// line after each text's final newline, where typing adds a line,
@@ -207,7 +215,10 @@ type DiffState struct {
 	bars          [2]ui.Element
 	held          *ui.Signal[bool]
 	move          func(dx float32)
-	unwatch       func()
+	// told is the range and place of the divider assistive technology
+	// was last told (tellRange).
+	told    [3]float32
+	unwatch func()
 	// mounts counts the viewer's mounts: a cleanup leaves the viewer to
 	// a mount made after its own.
 	mounts        int
@@ -391,8 +402,10 @@ func (d *DiffState) Stats() (added, deleted int) {
 
 // Comparing reports whether the texts are being compared off the main
 // thread, as large texts a window shows are: until they are, the viewer
-// shows them without changes, and Hunks and Stats have none. The window
-// draws again when the comparison is done.
+// shows the changes found before, moved with the edits of either text
+// since, and Hunks and Stats report those, or none when there were none
+// or they could not be moved. The window draws again when the
+// comparison is done.
 func (d *DiffState) Comparing() bool {
 	d.ensure()
 	d.track()

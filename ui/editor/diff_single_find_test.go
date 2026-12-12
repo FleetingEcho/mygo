@@ -114,7 +114,8 @@ func TestDiffSplitFindNextFromTheOldSide(t *testing.T) {
 	tt.ClickAt(200, d.eds[0].view.lineHeight/2)
 	d.eds[0].setSels([]sel{d.eds[0].newSel(0, 0)}, revealNone)
 	for _, want := range []int{0, 1, 2} {
-		tt.Key(ui.Cmd, ui.KeyG)
+		// Find Next, as its key does (Cmd+G on macOS, F3 elsewhere).
+		d.Run(FindNext)
 		tt.Frame()
 		if _, at := d.eds[1].find.together(); at != want {
 			t.Fatalf("Find Next on the old side: the bar is at match %d, want %d", at, want)

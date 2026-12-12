@@ -87,6 +87,9 @@ func (s *diffSide) lineStyle(line int) lineLook {
 			st.bar = style.Color{}
 		}
 	}
+	if d.unaligned() {
+		s.edges(&st, line, ed)
+	}
 	side := DiffNew
 	if s.old {
 		side = DiffOld
