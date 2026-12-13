@@ -62,6 +62,17 @@ func (s *editorState) columnWidth(doc *Document, opts Options, room float32) flo
 	return max(room*p/100, minContentWidth)
 }
 
+// columnStyle sizes the text's column. Until the room is measured, which is
+// after the first frame of an editor, a chosen percent is left to the layout:
+// the default width would show for that frame, then jump to the percent.
+func (s *editorState) columnStyle(doc *Document, opts Options, room float32) style.Attr {
+	if p := s.contentWidth(doc); p > 0 && room <= 0 {
+		return style.Of(style.Width(style.Percent(p)), style.MaxWidth(style.Percent(p)))
+	}
+	width := s.columnWidth(doc, opts, room)
+	return style.Of(style.Width(width), style.MaxWidth(width))
+}
+
 // shownContentWidth is the percent of the room the column takes, as the slider
 // shows it: for the default width too, so that a drag starts from it.
 func (s *editorState) shownContentWidth(doc *Document, opts Options, room float32) float32 {

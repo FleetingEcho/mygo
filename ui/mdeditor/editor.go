@@ -389,16 +389,16 @@ func buildText(state *editorState, key textKey) {
 			OnScroll(documentScroll(doc))
 		state.geometry.room = room
 		room.Children(func() {
-			width := func() float32 {
+			width := func() style.Attr {
 				state.follow()
 				state.geometry.roomWidth.Get()
-				return state.columnWidth(doc, opts, state.room)
+				return state.columnStyle(doc, opts, state.room)
 			}
 			padding := style.Padding(32, 28)
 			if opts.Preset == Notion {
 				padding = style.Padding(32, 56, 24, 64)
 			}
-			ui.Column().Style(style.Width(width), style.MaxWidth(width), style.Grow(1), style.MinWidth(0), style.Align(style.Stretch), padding).Children(func() {
+			ui.Column().Style(style.Dynamic(width), style.Grow(1), style.MinWidth(0), style.Align(style.Stretch), padding).Children(func() {
 				placeholder := opts.Placeholder
 				if placeholder == "" && opts.Preset == Notion {
 					placeholder = state.m().Placeholder

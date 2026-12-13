@@ -70,3 +70,28 @@ func TestContentWidthKeepsAMinimumAndReportsTheChoice(t *testing.T) {
 		t.Fatalf("reported %v, document kept %v", got, doc.contentWidth)
 	}
 }
+
+// A chosen percent holds from the editor's first frame, before the room it has
+// is measured: an app that builds an editor per file must not show the default
+// width and then jump to the chosen one.
+func TestContentWidthHoldsFromTheFirstFrame(t *testing.T) {
+	for _, percent := range []float32{100, 80} {
+		doc := NewDocument("A paragraph.\n")
+		var view View
+		show := ui.NewSignal(false)
+		tt := ui.NewTester(func() {
+			ui.Show(show.Get, func() {
+				view = Editor(doc, Options{Preset: Notion, ContentWidth: percent, OnContentWidth: func(float32) {}})
+			}, func() {})
+		}, 1400, 600)
+		tt.Frame()
+		show.Set(true)
+		tt.Frame()
+		first := view.state.text.Bounds()
+		tt.Frame()
+		tt.Frame()
+		if settled := view.state.text.Bounds(); first.X != settled.X || first.W != settled.W {
+			t.Errorf("at %v%% the text moved after its first frame: %v then %v", percent, first, settled)
+		}
+	}
+}
