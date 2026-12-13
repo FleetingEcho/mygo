@@ -32,7 +32,7 @@ type view struct {
 	// indents are those of the lines, for the headers of indented scopes.
 	indents lineIndents
 	// semantic are the colors given over the highlighter\'s.
-	semantic []SemanticToken
+	semantic semanticTokens
 
 	font       Font
 	style      text.Style
@@ -1827,7 +1827,7 @@ func (v *view) colorsWithin(l *lineLayout, from, to int, out *runColors) {
 	// Brackets of nested pairs take the color of their depth.
 	v.rainbowBrackets(l, from, to, out)
 	lineEnd := l.start + len(l.text)
-	for _, token := range v.semantic {
+	for _, token := range v.semantic.between(l.start, lineEnd) {
 		start, end := max(token.Start, l.start), min(token.End, lineEnd)
 		if start < end {
 			out.overlay(l.toDisp(start-l.start, false), l.toDisp(end-l.start, false), v.theme.TokenColor(token.Kind))

@@ -214,8 +214,10 @@ type State struct {
 	TextBackgrounds []TextBackground
 	// SemanticTokens optionally override syntax colors for byte ranges,
 	// using the editor's existing token palette, as what a language
-	// server knows. They stay where they are as the text is edited: set
-	// them again when the buffer's Version changes.
+	// server knows. Where they overlap, the one starting later shows. Set
+	// another slice to change them: one changed in place is not read
+	// again. They stay where they are as the text is edited: set them
+	// again when the buffer's Version changes.
 	SemanticTokens []SemanticToken
 	// Symbols are the named parts of the text: the bar GoToSymbol opens
 	// finds one, and an app's own outline lists them. The app gives them,
@@ -354,13 +356,6 @@ type LineBackground struct {
 type TextBackground struct {
 	Start, End int
 	Color      style.Color
-}
-
-// SemanticToken colors bytes Start to End as Kind through the editor's
-// normal theme, so external semantic highlighting matches its lexer.
-type SemanticToken struct {
-	Start, End int
-	Kind       TokenKind
 }
 
 func (st *State) options() options {

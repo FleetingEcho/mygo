@@ -129,7 +129,7 @@ func TestMinimapBandAtTheEndOfTheText(t *testing.T) {
 	ed := &ct.st.ed
 	rows := 40
 	band := func() (first, top, last int) {
-		all := minimapLines(ed, ed.view.text.LineCount())
+		all := minimapAllRows(ed)
 		first = minimapFirst(ed, rows, all)
 		top, last = minimapBand(ed, first, rows)
 		return first, top, last
@@ -173,7 +173,7 @@ func TestMinimapShowsEveryLineInTurn(t *testing.T) {
 	state.SetScrollY(state.ed.scrollMax())
 	tt.Frame()
 	tt.Frame()
-	check(minimapLines(&state.ed, 1000) - fit)
+	check(minimapAllRows(&state.ed) - fit)
 }
 
 // A drag from the blank below the text keeps following the finger however
@@ -233,5 +233,45 @@ func TestMinimapLightsTheRowsInView(t *testing.T) {
 	tt.Frame()
 	if m.rows[0].lit {
 		t.Fatal("scrolled away, the first row stays lit")
+	}
+}
+
+// A wrapped line has a row in the minimap for each it wraps to, and a
+// folded line none.
+func TestMinimapRowsAreTheEditorsRows(t *testing.T) {
+	long := strings.Repeat("word ", 500)
+	state := &State{Buffer: NewBuffer("short\n" + long + "\nlast"), SoftWrap: true}
+	tt := besideMinimap(state)
+	tt.Frame()
+	ed := &state.ed
+	wraps := ed.view.heights.wraps.rows(1)
+	m := ed.minimaps[0]
+	if wraps < 20 || len(m.rows) <= wraps {
+		t.Fatalf("the long line wraps to %d rows, the minimap has %d", wraps, len(m.rows))
+	}
+	for i := range wraps {
+		r := m.rows[1+i]
+		if r.line != 1 || r.wrap != i || len(r.runs) == 0 {
+			t.Fatalf("row %d is row %d of line %d, with %d runs", 1+i, r.wrap, r.line, len(r.runs))
+		}
+	}
+	// A click on a row of the line brings that row to the top.
+	tt.ClickAt(357, float32(minimapPadY+10*minimapRowStep+1))
+	tt.Frame()
+	if want := float64(ed.view.lineHeight) * 10; math.Abs(state.ScrollY()-want) > 0.01 {
+		t.Fatalf("the click scrolled to %v, want %v", state.ScrollY(), want)
+	}
+}
+
+func TestMinimapSkipsFoldedLines(t *testing.T) {
+	ct := newEditorTest(t, "go", "func f() {\n\ta()\n\tb()\n}\nx\n")
+	ed := &ct.st.ed
+	rows := minimapAllRows(ed)
+	ed.toggleFoldLine(0)
+	ct.st.Refresh()
+	ct.tt.Frame()
+	ct.tt.Frame()
+	if got := minimapAllRows(ed); got >= rows {
+		t.Fatalf("folded, the minimap still has %d rows of %d", got, rows)
 	}
 }
