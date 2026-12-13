@@ -39,6 +39,7 @@ type options struct {
 	whitespace          Whitespace
 	wrapGuides          []int
 	indentGuides        bool
+	stickyScroll        bool
 	scrollPastEnd       bool
 	scrollMargin        int
 	autoClose           bool

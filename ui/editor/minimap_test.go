@@ -91,11 +91,10 @@ func TestMinimapDragScrollsEditorContinuously(t *testing.T) {
 	if state.ScrollY() <= during {
 		t.Fatal("scrolling over the Minimap did not reach the editor")
 	}
-	if err := tt.Click("Go to line 1"); err != nil {
-		t.Fatal(err)
-	}
+	before := state.ScrollY()
+	tt.ClickAt(p.X, p.Y)
 	tt.Frame()
-	if state.ScrollY() != 0 {
+	if state.ScrollY() >= before {
 		t.Fatalf("a click after a drag retained stale gesture state: scroll=%v", state.ScrollY())
 	}
 }
@@ -114,10 +113,10 @@ func TestMinimapCancelEndsDrag(t *testing.T) {
 		t.Fatal("canceled Minimap drag remained active")
 	}
 	tt.SetFocused(true)
-	if err := tt.Click("Go to line 1"); err != nil {
-		t.Fatal(err)
-	}
-	if state.ScrollY() != 0 {
+	before := state.ScrollY()
+	tt.ClickAt(p.X, p.Y)
+	tt.Frame()
+	if state.ScrollY() >= before {
 		t.Fatalf("click after cancellation retained stale drag state: %v", state.ScrollY())
 	}
 }
@@ -128,38 +127,68 @@ func TestMinimapCancelEndsDrag(t *testing.T) {
 func TestMinimapBandAtTheEndOfTheText(t *testing.T) {
 	ct := newEditorTest(t, "", strings.Repeat("line\n", 100))
 	ed := &ct.st.ed
-	rows := 10
+	rows := 40
+	band := func() (first, top, last int) {
+		all := minimapLines(ed, ed.view.text.LineCount())
+		first = minimapFirst(ed, rows, all)
+		top, last = minimapBand(ed, first, rows)
+		return first, top, last
+	}
 	ct.st.SetScrollY(0)
 	ct.tt.Frame()
-	first, last, blank := minimapBand(ed, rows, 100)
-	if first != 0 || last >= rows || blank != 0 {
-		t.Fatalf("at the top: rows %d..%d, blank %v", first, last, blank)
+	first, top, last := band()
+	if first != 0 || top != 0 || last >= rows-1 {
+		t.Fatalf("at the top: from line %d, rows %d..%d", first, top, last)
 	}
+	tall := last - top
 	ct.st.SetScrollY(ed.scrollMax())
 	ct.tt.Frame()
-	_, last, blank = minimapBand(ed, rows, 100)
-	if last != rows-1 {
-		t.Fatalf("at the end the last row lit is %d", last)
-	}
-	if blank <= 0 {
-		t.Fatal("the blank below the text's end lights nothing")
+	first, top, last = band()
+	// The blank scrolled into is lit as the text is: the block keeps its
+	// height at the end.
+	if last != rows-1 || last-top < tall-1 {
+		t.Fatalf("at the end: from line %d, rows %d..%d, %d tall at the top", first, top, last, tall+1)
 	}
 }
 
-// A drag from the blank block below the text keeps following the finger
-// however far the text is above it: the block stays through its own
-// gesture.
+// A short text is whole in the minimap; a longer one is a row for each
+// line that fits, scrolling with the editor.
+func TestMinimapShowsEveryLineInTurn(t *testing.T) {
+	state := &State{Buffer: NewBuffer(strings.Repeat("value\n", 999))}
+	tt := besideMinimap(state)
+	m := state.ed.minimaps[0]
+	fit := int((500 - 2*minimapPadY) / minimapRowStep)
+	check := func(first int) {
+		t.Helper()
+		if len(m.rows) != fit || m.first != first {
+			t.Fatalf("%d rows from line %d, want %d from %d", len(m.rows), m.first, fit, first)
+		}
+		for i, r := range m.rows {
+			if r.line != first+i {
+				t.Fatalf("row %d is of line %d", i, r.line)
+			}
+		}
+	}
+	check(0)
+	state.SetScrollY(state.ed.scrollMax())
+	tt.Frame()
+	tt.Frame()
+	check(minimapLines(&state.ed, 1000) - fit)
+}
+
+// A drag from the blank below the text keeps following the finger however
+// far the text is above it.
 func TestMinimapDragFromBlankFollowsTheFinger(t *testing.T) {
 	state := &State{Buffer: NewBuffer(strings.Repeat("value\n", 3000))}
 	tt := besideMinimap(state)
 	state.SetScrollY(state.ed.scrollMax())
 	tt.Frame()
 	tt.Frame()
-	_, _, blankDIP := minimapBand(&state.ed, 76, state.Buffer.LineCount())
-	if blankDIP <= 0 {
-		t.Fatal("no blank block at the end of the text")
+	m := state.ed.minimaps[0]
+	if m.rows[len(m.rows)-1].line < state.Buffer.LineCount() {
+		t.Fatal("no blank rows at the end of the text")
 	}
-	x, y := float32(357), float32(minimapPadY+76*minimapRowStep+2)
+	x, y := float32(357), float32(minimapPadY+len(m.rows)*minimapRowStep-1)
 	tt.Press(x, y)
 	was := state.ScrollY()
 	for step := 1; step <= 4; step++ {
@@ -177,7 +206,7 @@ func TestMinimapDragFromBlankFollowsTheFinger(t *testing.T) {
 // A click below the last row of the minimap, where no code is, takes the
 // view to the end of the text and lights the rows that show it.
 func TestMinimapClickBelowTheRowsGoesToTheEnd(t *testing.T) {
-	state := &State{Buffer: NewBuffer(strings.Repeat("value\n", 300))}
+	state := &State{Buffer: NewBuffer(strings.Repeat("value\n", 100))}
 	tt := besideMinimap(state)
 	tt.ClickAt(357, 490)
 	tt.Frame()
@@ -185,9 +214,10 @@ func TestMinimapClickBelowTheRowsGoesToTheEnd(t *testing.T) {
 	if state.ScrollY() != want {
 		t.Fatalf("the click took the view to %v, want the end at %v", state.ScrollY(), want)
 	}
-	_, last, _ := minimapBand(&state.ed, 76, state.Buffer.LineCount())
-	if last != 75 {
-		t.Fatalf("the end lights the rows through %d, want the last", last)
+	m := state.ed.minimaps[0]
+	_, last := minimapBand(&state.ed, m.first, len(m.rows))
+	if m.first+last != state.Buffer.LineCount()-1 {
+		t.Fatalf("the end lights through line %d, want the last", m.first+last)
 	}
 }
 

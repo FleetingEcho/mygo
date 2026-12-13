@@ -223,6 +223,11 @@ st.OnInput = func(ev editor.InputEvent) bool {
 - `Whitespace` (`WhitespaceSelection`, `WhitespaceNone`, `WhitespaceAll`,
   `WhitespaceTrailing`, `WhitespaceBoundary`).
 - `WrapGuides` (e.g. `[]int{80, 100}`) and `NoIndentGuides`.
+- `NoStickyScroll`: by default the header lines of the scopes around the
+  view's top, five at most, stay there as it scrolls, as VS Code's sticky
+  scroll; clicking one brings its line into the text. Brackets make the
+  scopes, or indentation in a language of `IndentScopes`, as Python and
+  YAML.
 - `ReadOnly`, `Placeholder`, `Label`, `NoAutoClose`, `NoFolding`,
   `NoActiveLine`, `NoScrollPastEnd`, `ScrollMargin` (3 when zero; negative
   removes margin).
@@ -252,6 +257,20 @@ st.OnInput = func(ev editor.InputEvent) bool {
 - `ChangeColumn` keeps room for those markers while `DiffBase` is not set, so
   the text stays put when a base read after the file arrives.
 - `ContextMenu func(m *ui.Menu)` appends custom items to the context menu.
+
+## Minimap
+
+`editor.Minimap(st)` shows the text of an editor's `State` small beside it,
+a row for each line in the colors of its syntax, with the lines in view
+lit. A text taller than it scrolls in it with the editor. A click reveals
+the line clicked, a drag or the wheel scrolls.
+
+```go
+ui.Row().Children(func() {
+	editor.View(st).Style(s.Grow(1), s.Height(s.Fill))
+	editor.Minimap(st).Style(s.Width(86), s.Height(s.Fill))
+})
+```
 
 ## Languages and highlighting
 

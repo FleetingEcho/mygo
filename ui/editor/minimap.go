@@ -14,11 +14,13 @@ import (
 )
 
 const (
-	minimapRowStep = 6
-	minimapMaxRows = 76
-	minimapPadX    = 5
-	minimapPadY    = 4
-	minimapWidth   = 86
+	// minimapRowStep is the height of a line, and minimapContentRows how
+	// many lines tall a minimap sized by its content is at most.
+	minimapRowStep     = 3
+	minimapContentRows = 150
+	minimapPadX        = 5
+	minimapPadY        = 4
+	minimapWidth       = 86
 )
 
 // minimap is a mounted Minimap.
@@ -27,16 +29,15 @@ type minimap struct {
 	st   *State
 	el   ui.Element
 	rows []*minimapRow
-	// blank is the block lit below the rows, for the blank the view
-	// scrolled into past the text's end.
-	blank    ui.Element
-	hasBlank bool
+	// first is the line of the top row: a text of more lines than the
+	// minimap has rows scrolls in it as the editor scrolls.
+	first int
 	// seen is where the editor was as the minimap placed last.
 	seen minimapSeen
 }
 
-// minimapRow is a row of a minimap: the line it samples, and what it
-// paints.
+// minimapRow is a row of a minimap: its line, past the last for the blank
+// the view scrolls into below the text, and what it paints.
 type minimapRow struct {
 	el    ui.Element
 	line  int
@@ -53,10 +54,11 @@ type minimapSeen struct {
 	theme         *Theme
 }
 
-// Minimap shows a compact, syntax-colored overview of st's buffer. Rows
-// sample the document as far as its outline allows; clicking one reveals
-// its line and dragging scrolls the editor of st. Give it a width; its
-// content follows the editor's theme and visible range.
+// Minimap shows st's buffer small beside its editor, a syntax-colored row
+// for each line, with the lines in view lit. A text taller than it
+// scrolls in it in step with the editor. Clicking a row reveals its line
+// and dragging scrolls the editor of st. Give it a width and a height; its
+// content follows the editor's theme.
 func Minimap(st *State) ui.Element {
 	if st == nil {
 		return ui.Column()
@@ -94,13 +96,14 @@ func (m *minimap) lineCount() int {
 	return m.st.Buffer.LineCount()
 }
 
-// ContentSize is the minimap's own size: a row for each line it samples.
+// ContentSize is the minimap's own size: a row for each line, up to
+// minimapContentRows of them.
 func (m *minimap) ContentSize() (float32, float32) {
-	return minimapWidth, float32(min(minimapMaxRows, m.lineCount())*minimapRowStep + 2*minimapPadY)
+	return minimapWidth, float32(min(minimapContentRows, m.lineCount())*minimapRowStep + 2*minimapPadY)
 }
 
-// Place samples the buffer into rows, and has those whose look changed
-// paint again.
+// Place gives the lines that fit their rows, and has those whose look
+// changed paint again.
 func (m *minimap) Place(w, h float32) {
 	st, ed := m.st, &m.st.ed
 	if ed.view.buf != st.Buffer {
@@ -110,7 +113,9 @@ func (m *minimap) Place(w, h float32) {
 	ed.view.semantic = st.SemanticTokens
 	buffer := st.Buffer
 	lineCount := buffer.LineCount()
-	rows := min(minimapMaxRows, lineCount)
+	fit := max(0, int((h-2*minimapPadY)/minimapRowStep))
+	all := minimapLines(ed, lineCount)
+	rows := min(fit, all)
 	for len(m.rows) > rows {
 		m.rows[len(m.rows)-1].el.Remove()
 		m.rows = m.rows[:len(m.rows)-1]
@@ -121,24 +126,33 @@ func (m *minimap) Place(w, h float32) {
 	if rows == 0 {
 		return
 	}
-	if !ed.view.advanceSyntax((rows-1)*lineCount/rows+1, 250*time.Microsecond) {
+	m.first = minimapFirst(ed, rows, all)
+	if !ed.view.advanceSyntax(min(m.first+rows, lineCount), 250*time.Microsecond) {
 		el := m.el
 		m.c.Post(func() { el.Relayout() })
 	}
 	highlighter := ed.view.followHighlighter()
-	first, last, blankDIP := minimapBand(ed, rows, lineCount)
+	litFirst, litLast := minimapBand(ed, m.first, rows)
 	inner := max(0, w-2*minimapPadX)
+	end := buffer.Len()
+	if m.first+rows < lineCount {
+		end = buffer.Offset(Pos{Line: m.first + rows})
+	}
+	semantic := tokensBetween(ed.view.semantic, buffer.Offset(Pos{Line: min(m.first, lineCount-1)}), end)
 	var scratch []Token
 	for i, r := range m.rows {
-		line := i * lineCount / rows
-		s := minimapShown(buffer.Line(line))
-		var tokens []Token
-		if highlighter != nil {
-			tokens, _ = highlighter.Tokens(line, s, scratch[:0])
-			scratch = tokens
+		line := m.first + i
+		var runs []minimapRun
+		if line < lineCount {
+			s := minimapShown(buffer.Line(line))
+			var tokens []Token
+			if highlighter != nil {
+				tokens, _ = highlighter.Tokens(line, s, scratch[:0])
+				scratch = tokens
+			}
+			runs = minimapRuns(s, tokens, semantic, buffer.Offset(Pos{Line: line}))
 		}
-		runs := minimapRuns(s, tokens, ed.view.semantic, buffer.Offset(Pos{Line: line}))
-		lit := i >= first && i <= last
+		lit := i >= litFirst && i <= litLast
 		if r.line != line {
 			r.line = line
 			r.el.Label(ed.texts.GoToLine() + " " + strconv.Itoa(line+1))
@@ -148,20 +162,6 @@ func (m *minimap) Place(w, h float32) {
 			r.el.Repaint()
 		}
 		r.el.Place(minimapPadX, float32(minimapPadY+i*minimapRowStep), inner, minimapRowStep)
-	}
-	// The block stays through a drag of its own: taking it away
-	// mid-gesture cancels the press, which then drags nothing.
-	switch {
-	case blankDIP > 0 || m.hasBlank && st.minimapDrag.active:
-		if !m.hasBlank {
-			m.addBlank()
-		}
-		m.blank.Label(ed.texts.GoToLine() + " " + strconv.Itoa(lineCount))
-		m.blank.Place(minimapPadX, float32(minimapPadY+rows*minimapRowStep), inner, blankDIP)
-		m.blank.Repaint()
-	case m.hasBlank:
-		m.blank.Remove()
-		m.blank, m.hasBlank = ui.Element{}, false
 	}
 	m.seen = m.sees()
 }
@@ -190,31 +190,11 @@ func (m *minimap) addRow() {
 		OnPointer(func(ev ui.PointerEvent) { m.pointer(ev, r.line) }).
 		OnClick(func() {
 			if !m.st.minimapDrag.moved {
-				m.st.ScrollTo(r.line)
-				m.el.Relayout()
+				m.goTo(r.line)
 			}
 		}).
 		Draw(func(p *ui.Painter, rect ui.Rect) { m.paintRow(p, rect, r) })
 	m.rows = append(m.rows, r)
-}
-
-func (m *minimap) addBlank() {
-	m.el.Children(func() {
-		m.blank = ui.Box().Role(ui.RoleButton)
-	})
-	m.hasBlank = true
-	m.blank.KeepFocus().
-		OnPointer(func(ev ui.PointerEvent) { m.pointer(ev, m.lineCount()-1) }).
-		OnClick(func() {
-			if !m.st.minimapDrag.moved {
-				m.goToEnd()
-			}
-		}).
-		Draw(func(p *ui.Painter, r ui.Rect) {
-			if t := m.st.ed.theme; t != nil {
-				p.Fill(r, t.Selection.Alpha(0.35), 0)
-			}
-		})
 }
 
 func (m *minimap) paintRow(p *ui.Painter, rect ui.Rect, r *minimapRow) {
@@ -237,7 +217,7 @@ func (m *minimap) paintRow(p *ui.Painter, rect ui.Rect, r *minimapRow) {
 			// What is past the minimap's width is not worth shaping.
 			s := strings.ReplaceAll(run.text[:min(len(run.text), 200)], "\t", tab)
 			l := sys.Layout(text.Params{Text: s, Style: face, NoWrap: true, KeepSpaces: true})
-			p.Text(l, x, rect.Y+1, r.theme.TokenColor(run.kind))
+			p.Text(l, x, rect.Y, r.theme.TokenColor(run.kind))
 			x += l.Width
 		}
 	})
@@ -248,18 +228,25 @@ func (m *minimap) paintRow(p *ui.Painter, rect ui.Rect, r *minimapRow) {
 // text, as VS Code's minimap.
 func (m *minimap) clickBetween() {
 	st := m.st
-	lineCount := m.lineCount()
-	rows := min(minimapMaxRows, lineCount)
+	rows := len(m.rows)
 	if st.minimapDrag.moved || rows == 0 {
 		return
 	}
 	row := int((st.minimapDrag.downY - m.el.Bounds().Y - minimapPadY) / minimapRowStep)
-	if row >= rows {
-		m.goToEnd()
-	} else if row >= 0 {
-		st.ScrollTo(row * lineCount / rows)
-		m.el.Relayout()
+	if row >= 0 {
+		m.goTo(m.first + row)
 	}
+}
+
+// goTo reveals line, or for a place past the text's end takes the view
+// there.
+func (m *minimap) goTo(line int) {
+	if line >= m.lineCount() {
+		m.goToEnd()
+		return
+	}
+	m.st.ScrollTo(line)
+	m.el.Relayout()
 }
 
 // goToEnd takes the view to the end of the text, its last line at the
@@ -277,7 +264,7 @@ func (m *minimap) pointer(ev ui.PointerEvent, line int) {
 			m.st.minimapPress(ev.Window.Y, line)
 		}
 	case ui.PointerMove:
-		if m.st.minimapMove(ev.Window.Y, min(minimapMaxRows, m.lineCount())) {
+		if m.st.minimapMove(ev.Window.Y, len(m.rows)) {
 			m.el.Relayout()
 		}
 	case ui.PointerRelease, ui.PointerCancel:
@@ -307,10 +294,9 @@ func (st *State) minimapPress(y float32, line int) {
 }
 
 // minimapMove scrolls as a press on a minimap of rows rows moves to y,
-// and reports whether it did. The view follows the drag at the minimap's
-// scale, whose height stands for the text's: where the finger goes the
-// view goes, rather than a minimal reveal, which does not move for a
-// line the view already shows.
+// and reports whether it did. The view follows the drag so that what the
+// minimap lights goes where the finger goes, rather than a minimal reveal,
+// which does not move for a line the view already shows.
 func (st *State) minimapMove(y float32, rows int) bool {
 	drag := &st.minimapDrag
 	if !drag.active || rows <= 0 {
@@ -321,8 +307,19 @@ func (st *State) minimapMove(y float32, rows int) bool {
 		return false
 	}
 	drag.moved = true
-	total := st.ed.view.heights.total()
-	st.SetScrollY(drag.downScroll + float64(delta)*total/float64(rows*minimapRowStep))
+	ed := &st.ed
+	total := max(ed.view.heights.total(), 1)
+	lines := ed.view.text.LineCount()
+	// A text the minimap holds whole is at its scale. A longer one
+	// scrolls under the lit block, which crosses what is left of the
+	// rows as the editor goes from its top to its end.
+	scale := total / float64(lines*minimapRowStep)
+	if all := minimapLines(ed, lines); all > rows {
+		end := ed.scrollMax()
+		lit := float64(ed.viewH) / (end + float64(ed.viewH)) * float64(all*minimapRowStep)
+		scale = end / max(float64(rows*minimapRowStep)-lit, minimapRowStep)
+	}
+	st.SetScrollY(drag.downScroll + float64(delta)*scale)
 	return true
 }
 
@@ -332,22 +329,40 @@ func (st *State) minimapRelease() bool {
 	return active
 }
 
-// minimapBand returns the rows of a minimap of rows rows that the
-// editor's view touches, and how tall the block that the blank below the
-// text's end lights under them is, in DIPs.
-func minimapBand(ed *editor, rows, lineCount int) (firstRow, lastRow int, blankDIP float32) {
-	top := ed.scrollY
-	bottom := top + float64(ed.viewH)
-	total := ed.view.heights.total()
-	firstLine := ed.view.heights.lineAt(top)
-	lastLine := ed.view.heights.lineAt(max(bottom-1, top))
-	firstRow = min(rows-1, max(0, firstLine*rows/lineCount))
-	lastRow = min(rows-1, max(0, lastLine*rows/lineCount))
-	if blank := max(0, bottom-total); blank > 0 {
-		blankDIP = float32(blank / max(total, 1) * float64(rows*minimapRowStep))
-		blankDIP = max(min(blankDIP, float32(rows*minimapRowStep)), minimapRowStep)
+// minimapLines is how many rows the whole of a minimap is: the lines of
+// the text, and those of the blank the view can scroll to below them.
+func minimapLines(ed *editor, lineCount int) int {
+	blank := ed.scrollMax() + float64(ed.viewH) - ed.view.heights.total()
+	if blank <= 0 || ed.scrollMax() <= 0 {
+		return lineCount
 	}
-	return firstRow, lastRow, blankDIP
+	return lineCount + int(math.Ceil(blank/float64(max(ed.view.lineHeight, 1))))
+}
+
+// minimapFirst returns the line of the top row of a minimap of rows rows
+// out of all: as far down a text longer than it as the editor is scrolled.
+func minimapFirst(ed *editor, rows, all int) int {
+	end := ed.scrollMax()
+	if all <= rows || end <= 0 {
+		return 0
+	}
+	at := min(max(ed.scrollY/end, 0), 1)
+	return int(math.Round(at * float64(all-rows)))
+}
+
+// minimapBand returns the rows of a minimap of rows rows from line first
+// that the editor's view touches.
+func minimapBand(ed *editor, first, rows int) (firstRow, lastRow int) {
+	bottom := ed.scrollY + float64(ed.viewH)
+	total := ed.view.heights.total()
+	firstLine := ed.view.heights.lineAt(ed.scrollY)
+	lastLine := ed.view.heights.lineAt(max(bottom-1, ed.scrollY))
+	if bottom > total {
+		lastLine += int(math.Ceil((bottom - total) / float64(max(ed.view.lineHeight, 1))))
+	}
+	firstRow = min(rows-1, max(0, firstLine-first))
+	lastRow = min(rows-1, max(0, lastLine-first))
+	return firstRow, lastRow
 }
 
 // minimapRun is one part of a Minimap line with the editor's token kind.
@@ -371,6 +386,18 @@ func minimapShown(line string) string {
 		end--
 	}
 	return line[:end]
+}
+
+// tokensBetween returns the tokens touching bytes from to to, so that each
+// line of a minimap looks through those of its rows alone.
+func tokensBetween(tokens []SemanticToken, from, to int) []SemanticToken {
+	var in []SemanticToken
+	for _, t := range tokens {
+		if t.End > from && t.Start < to {
+			in = append(in, t)
+		}
+	}
+	return in
 }
 
 func minimapRuns(line string, tokens []Token, semantic []SemanticToken, lineStart int) []minimapRun {

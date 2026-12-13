@@ -2,6 +2,7 @@ package editor
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/style"
@@ -136,5 +137,63 @@ func TestStickyBorderSeparatesTheBand(t *testing.T) {
 	r, g, b = at(ct.st.ed.stickyHeight() + 1)
 	if r >= 250 || r != g || g != b {
 		t.Fatalf("the separator's shadow is (%d, %d, %d), want a light shade", r, g, b)
+	}
+}
+
+func TestIndentScopeHeaders(t *testing.T) {
+	source := "class A:\n" + // 0
+		"    def f(\n" + // 1
+		"        self,\n" + // 2
+		"    ) -> None:\n" + // 3
+		"        if self:\n" + // 4
+		"            x = {\n" + // 5
+		"# a comment at the margin\n" + // 6
+		"\n" + // 7
+		"                'a': 1,\n" + // 8
+		"            }\n" + // 9
+		"        else:\n" + // 10
+		"            pass\n" + // 11
+		"y = 1\n" // 12
+	ct := newEditorTest(t, "py", source)
+	ed := &ct.st.ed
+	for line, want := range map[int][]int{
+		0: nil, 4: {1, 0}, 6: {5, 4, 1, 0}, 8: {5, 4, 1, 0}, 11: {10, 1, 0}, 12: nil,
+	} {
+		if got := ed.scopeHeaders(line); !slices.Equal(got, want) {
+			t.Errorf("the scopes of line %d are %v, want %v", line, got, want)
+		}
+	}
+}
+
+func TestYAMLStickyHeaders(t *testing.T) {
+	ct := newEditorTest(t, "yaml", "jobs:\n  build:\n    steps:\n"+strings.Repeat("      - run: a\n", 60))
+	ed := &ct.st.ed
+	ct.st.SetScrollY(float64(ed.view.lineHeight) * 20)
+	ct.tt.Frame()
+	if !slices.Equal(ed.sticky, []int{0, 1, 2}) {
+		t.Fatalf("pinned %v", ed.sticky)
+	}
+	ct.st.NoStickyScroll = true
+	ct.st.Refresh()
+	ct.tt.Frame()
+	ct.tt.Frame()
+	if len(ed.sticky) != 0 {
+		t.Fatalf("turned off, pinned %v", ed.sticky)
+	}
+}
+
+// Deeper than the band holds, the outermost headers are the ones pinned.
+func TestStickyHeadersKeepTheOutermost(t *testing.T) {
+	var source strings.Builder
+	for i := range 8 {
+		source.WriteString(strings.Repeat("\t", i) + "{\n")
+	}
+	source.WriteString(strings.Repeat("\t\t\t\t\t\t\t\tx\n", 60))
+	ct := newEditorTest(t, "go", source.String())
+	ed := &ct.st.ed
+	ct.st.SetScrollY(float64(ed.view.lineHeight) * 30)
+	ct.tt.Frame()
+	if !slices.Equal(ed.sticky, []int{0, 1, 2, 3, 4}) {
+		t.Fatalf("pinned %v", ed.sticky)
 	}
 }

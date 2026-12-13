@@ -2,6 +2,7 @@ package editor
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -13,9 +14,13 @@ import (
 // once.
 const stickyRows = 5
 
-// scopeHeaders returns the lines whose brackets enclose the start of
-// line, innermost first.
+// scopeHeaders returns the lines heading the scopes around line,
+// innermost first: those whose brackets enclose its start, or, in a
+// language of IndentScopes, the less indented lines above it.
 func (ed *editor) scopeHeaders(line int) []int {
+	if l := ed.language(); l != nil && l.IndentScopes {
+		return ed.indentHeaders(l, line)
+	}
 	v := &ed.view
 	opens, closes := ed.bracketPairs()
 	if opens == "" {
@@ -28,10 +33,54 @@ func (ed *editor) scopeHeaders(line int) []int {
 	var headers []int
 	// A line opens a scope around those after it when its brackets come
 	// down to less than the depth looked for and go on deeper.
-	for i := line - 1; i >= 0 && need > 0 && len(headers) < stickyRows; i-- {
+	for i := line - 1; i >= 0 && need > 0; i-- {
 		if low := v.depths.lows[i]; low < need {
 			headers = append(headers, i)
 			need = low
+		}
+	}
+	return headers
+}
+
+// indentHeaderLines bounds how far up the headers of an indented line are
+// looked for.
+const indentHeaderLines = 10_000
+
+// indentHeaders are the scopeHeaders of indentation: going up from line,
+// each line indented less than the last one found. A blank or comment
+// line is where the code after it is.
+func (ed *editor) indentHeaders(l *Language, line int) []int {
+	r := &ed.view.text
+	tab := ed.tabSize()
+	code := func(s string) (string, bool) {
+		t := strings.TrimLeft(s, " \t")
+		return t, t != "" && (l.LineComment == "" || !strings.HasPrefix(t, l.LineComment))
+	}
+	need := 0
+	for i := line; i < min(r.LineCount(), line+indentHeaderLines); i++ {
+		s := r.Line(i)
+		if _, ok := code(s); ok {
+			need = indentWidth(s, tab)
+			break
+		}
+	}
+	var headers []int
+	for i := line - 1; i >= max(0, line-indentHeaderLines) && need > 0; i-- {
+		s := r.Line(i)
+		t, ok := code(s)
+		if !ok {
+			continue
+		}
+		in := indentWidth(s, tab)
+		switch {
+		case in >= need:
+		case t[0] == ')' || t[0] == ']' || t[0] == '}':
+			// The end of what a line above opened at this indentation,
+			// as a signature over several lines: that line is the header.
+			need = in + 1
+		default:
+			headers = append(headers, i)
+			need = in
 		}
 	}
 	return headers
@@ -41,7 +90,7 @@ func (ed *editor) scopeHeaders(line int) []int {
 // outermost first: the header of each scope around the line under the
 // band whose own line has scrolled above its place in it.
 func (ed *editor) stickyLines() []int {
-	if ed.o.decor != nil || ed.o.fitContent || ed.scrollY <= 0 {
+	if !ed.o.stickyScroll || ed.o.decor != nil || ed.o.fitContent || ed.scrollY <= 0 {
 		// A diff's blocks and separators stand on the rows themselves.
 		return nil
 	}
