@@ -228,7 +228,8 @@ type surface struct {
 	cursor            platform.Cursor
 	// texture is the frame the widget shows, width×height device pixels,
 	// and opaque that its pixels have no alpha.
-	primaryBoard, primaryOffer ptr // our last PRIMARY provider, held to check ownership
+	primaryBoard, primaryOffer ptr    // our last PRIMARY provider, held to check ownership
+	primaryText                string // the text offered by primaryOffer
 	texture                    ptr
 	width, height              int
 	// tick is the tick callback drawing frames, while one is asked for

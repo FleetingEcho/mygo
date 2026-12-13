@@ -497,6 +497,12 @@ func (e *engine) event(ev platform.SurfaceEvent) bool {
 	case platform.AccessibilityOn:
 		e.access, e.live = true, nil
 		e.retellAccess()
+		if e.laidW > 0 && !e.dirty() {
+			// The last frame shows what the window does: tell its tree at
+			// once (platform.AccessibilityOn), as the platform returns
+			// the elements it asked for after this, rather than none.
+			e.tellAccess()
+		}
 	case platform.AccessAction:
 		e.accessAction(ev)
 	case platform.SurfaceCommand, platform.SurfaceCommandEnabled:
@@ -631,6 +637,7 @@ func (e *engine) pressHover(p Point) {
 
 // hoverAt moves the hover to what is at p.
 func (e *engine) hoverAt(p Point) {
+	e.stats.Hovers++
 	h, under := e.hitUnder(p)
 	// Over a scroll container's room where nothing takes the pointer, h
 	// is 0 and under the container: setHover would clear under only for
@@ -931,6 +938,9 @@ func (e *engine) pointerDown(p Point, button, clicks int, mods Modifiers) {
 	if target == 0 {
 		return
 	}
+	if button == 2 && middlePaste != nil && middlePaste(e, target, focus, p, keep) {
+		return
+	}
 	e.pressed, e.pressButton, e.pressMods = target, button, mods
 	e.pressTaken = false
 	if e.pressChain != nil {
@@ -1223,6 +1233,9 @@ func (e *engine) key(k KeyEvent) bool {
 	if k.Key == KeyEscape && e.gesture != nil && e.gesture.escape() {
 		return true
 	}
+	if e.spatial != nil && e.spatial.key(k, true) {
+		return true
+	}
 	took := false
 	e.keyTypes = false
 	e.chain(e.focused, func(a nodeID) bool {
@@ -1249,9 +1262,10 @@ func (e *engine) key(k KeyEvent) bool {
 	if took {
 		return true
 	}
-	// The arrows a focus group moves the focus with (FocusGroup), and the
+	// The arrows that move the focus by where the elements are
+	// (SetSpatialFocus) or among a focus group's (FocusGroup), and the
 	// keys of overlays (OverlayShortcut).
-	if e.groupKeys != nil && e.groupKeys(k) {
+	if e.spatial != nil && e.spatial.key(k, false) || e.groupKeys != nil && e.groupKeys(k) {
 		return true // moving the focus is no command
 	}
 	if e.overlayKeys != nil && e.overlayKeys(k) {
@@ -1323,16 +1337,16 @@ func (e *engine) key(k KeyEvent) bool {
 			return true
 		}
 	case k.Key == KeyEscape && (e.focused != 0 || k.Mods == 0 && e.escape != nil):
-		e.setFocus(0, false)
 		// An Escape nothing took is the window's too: a flyout closes on
-		// it (surface.Conn.Escape).
+		// it (surface.Conn.Escape). The focus stays where it is, as in a
+		// browser, and the next Tab goes on from it.
 		if k.Mods == 0 && e.escape != nil && e.escape() {
 			return true
 		}
 		// On a touch screen it is the system's back (Android's), which
-		// goes on to the Back key: letting go of the focus, or a window
-		// closing nothing, is not taking it.
-		return e.touch == nil
+		// goes on to the Back key: a window closing nothing is not taking
+		// it. A remote's Back is too (SetSpatialFocus).
+		return e.touch == nil && (e.spatial == nil || !e.spatial.on())
 	}
 	// What nothing took scrolls the container around the focus, or under
 	// the pointer.

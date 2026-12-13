@@ -40,9 +40,12 @@ func (ed *editor) layout(w, h, scale float32) {
 	v := &ed.view
 	v.setStyle(ed.o.font, ed.o.lineHeight, scale, ed.tabSize())
 	ed.gutterW = ed.gutterWidth(w)
-	pad := float32(4)
-	if ed.gutterW == 0 {
-		pad = 8
+	pad := max(ed.o.gutterPad, 0)
+	if ed.o.gutterPad == 0 {
+		pad = 4
+		if ed.gutterW == 0 {
+			pad = 8
+		}
 	}
 	ed.textX = ed.gutterW + pad
 	if ed.o.signs {
@@ -200,8 +203,34 @@ func (ed *editor) paintText(p *ui.Painter, l *lineLayout, row *rowLayout, x, y f
 	ed.view.paintRow(p, l, row, x, y, ed.rowX+ed.gutterW, ed.rowX+ed.r.W, cc, override)
 }
 
-// paintOverlay paints what is over the lines: the carets, and the scroll
-// bars with their marks.
+// paintGutterBorder draws the separator under the lines so marks stay visible
+// even when a narrow gutter and its separator share a device pixel.
+func (ed *editor) paintGutterBorder(p *ui.Painter, r ui.Rect) {
+	if ed.hasGutterBorder() {
+		x, width := ed.gutterBorder(r.X, p.Scale())
+		p.Fill(ui.Rect{X: x, Y: r.Y, W: width, H: r.H}, ed.theme.GutterBorder, 0)
+	}
+}
+
+// gutterBorder sizes the separator in pixels inside the snapped text clip.
+func (ed *editor) gutterBorder(boxX, scale float32) (x, width float32) {
+	edge := float32(math.Floor(float64((boxX+ed.gutterW)*scale) + 0.5))
+	pixels := max(1, float32(math.Round(float64(scale))))
+	return (edge - pixels) / scale, pixels / scale
+}
+
+// fillGutter fills a gutter background up to the separator.
+func (ed *editor) fillGutter(p *ui.Painter, r ui.Rect, color style.Color) {
+	if ed.hasGutterBorder() {
+		x, _ := ed.gutterBorder(r.X, p.Scale())
+		r.W = x - r.X
+	}
+	if r.W > 0 {
+		p.Fill(r, color, 0)
+	}
+}
+
+// paintOverlay paints the carets and the scroll bars with their marks.
 func (ed *editor) paintOverlay(p *ui.Painter, r ui.Rect) {
 	ed.followTheme(p)
 	if ed.caretsOn && ed.focused || ed.o.cursorShape == CursorBlock && !ed.focused {
@@ -309,6 +338,10 @@ func (ed *editor) activeGuide(f *frame, line int) {
 		return
 	}
 	level := (in - 1) / tab
+	// A scoped theme may resolve a themed border differently at paint time.
+	if level == 0 && ed.hasGutterBorder() && ed.o.theme != nil && !ed.o.theme.GutterBorder.Themed() {
+		return
+	}
 	from, to := line, line
 	for from > 0 && line-from < 2000 {
 		if ed.lineIndent(from-1) <= level*tab {
@@ -872,15 +905,25 @@ func (ed *editor) ruleRange(p *ui.Painter, f *frame, l *lineLayout, row *rowLayo
 	}
 }
 
+// columnX places a guide column from the scrolled text origin ox.
+func (ed *editor) columnX(ox float32, col int) float32 {
+	return ox + float32(col)*ed.view.charWidth
+}
+
+func (ed *editor) hasGutterBorder() bool { return ed.gutterW > 0 && ed.theme.GutterBorder.A > 0 }
+
 // paintGuides draws the indent guides of a line, down its rows.
 func (ed *editor) paintGuides(p *ui.Painter, f *frame, line int, ox, y float32, rows int) {
-	v := &ed.view
 	ct := ed.theme
 	tab := ed.tabSize()
 	in := ed.lineIndent(line)
-	h := v.rowHeight(line) * float32(rows)
-	for level := 0; level*tab < in; level++ {
-		x := float32(math.Round(float64(ox + float32(level*tab)*v.charWidth)))
+	h := ed.view.rowHeight(line) * float32(rows)
+	first := 0
+	if ed.hasGutterBorder() {
+		first = 1
+	}
+	for level := first; level*tab < in; level++ {
+		x := float32(math.Round(float64(ed.columnX(ox, level*tab))))
 		c := ct.IndentGuide
 		if level == f.activeGuide.level && line >= f.activeGuide.from && line <= f.activeGuide.to {
 			c = ct.ActiveIndentGuide
@@ -888,7 +931,7 @@ func (ed *editor) paintGuides(p *ui.Painter, f *frame, line int, ox, y float32, 
 		p.Fill(ui.Rect{X: x, Y: y, W: 1, H: h}, c, 0)
 	}
 	for _, col := range ed.o.wrapGuides {
-		x := float32(math.Round(float64(ox + float32(col)*v.charWidth)))
+		x := float32(math.Round(float64(ed.columnX(ox, col))))
 		p.Fill(ui.Rect{X: x, Y: y, W: 1, H: h}, ct.WrapGuide, 0)
 	}
 }
@@ -1015,6 +1058,10 @@ func (ed *editor) paintGutterLine(p *ui.Painter, r ui.Rect, f *frame, line int, 
 	rowsH := float32(g.below - g.rows)
 	gutter := ui.Rect{X: r.X, Y: y, W: ed.gutterW, H: rowsH}
 	p.Clip(gutter, 0, func() {
+		active := f.activeLines[line] && ed.o.decor == nil
+		if active && ct.ActiveLineGutter.A > 0 {
+			ed.fillGutter(p, gutter, ct.ActiveLineGutter)
+		}
 		numRight := r.X + ed.gutterW - 4 - v.charWidth*0.5
 		if ed.o.folding && ed.o.decor == nil {
 			numRight -= lh * 0.8
@@ -1035,14 +1082,13 @@ func (ed *editor) paintGutterLine(p *ui.Painter, r ui.Rect, f *frame, line int, 
 		if ed.o.decor != nil {
 			st = ed.o.decor.lineStyle(line)
 			if st.gutter.A > 0 {
-				p.Fill(ui.Rect{X: r.X, Y: y, W: ed.gutterW, H: rowsH}, st.gutter, 0)
+				ed.fillGutter(p, gutter, st.gutter)
 			}
 			// The lines across a change the side lacks go over its gutter
 			// too.
 			paintEdges(p, &st, r.X, ed.gutterW, y, rowsH, true, true)
 		}
-		active := f.activeLines[line]
-		ed.paintLineAnnotationRow(p, r, line, y, rowsH, active || ed.hoverLine == line)
+		ed.paintLineAnnotationRow(p, r, line, y, rowsH, f.activeLines[line] || ed.hoverLine == line)
 		if numbersOn {
 			n := line + 1
 			if ed.o.decor != nil {
@@ -1056,7 +1102,7 @@ func (ed *editor) paintGutterLine(p *ui.Painter, r ui.Rect, f *frame, line int, 
 				lay := v.shaped.get(s, v.style)
 				row := rowLayout{pieces: []rowPiece{{to: len(s), l: lay, ascii: true, width: lay.Width}}, to: len(s)}
 				col := ct.LineNumber
-				if active && ed.o.decor == nil {
+				if active {
 					col = ct.ActiveLineNumber
 				}
 				if st.number.A > 0 {
@@ -1158,7 +1204,7 @@ func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect, f *frame) {
 	// The thumbs and the carets' marks show while the pointer is over the
 	// editor, or drags a thumb, as a scroll container's do, or always
 	// when kept (KeepScrollbars), looking the same; the marks of changes,
-	// matches and diagnostics always.
+	// matches and diagnostics always. NoScrollbarCarets draws no carets'.
 	shown := ed.pointerIn || ed.scrollbar.active || ed.o.keepScrollbars
 	if vertical {
 		width := ed.barWidth()
@@ -1229,7 +1275,7 @@ func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect, f *frame) {
 			return
 		}
 		// Carets.
-		if len(ed.sels) <= 100 {
+		if !ed.o.noScrollbarCarets && len(ed.sels) <= 100 {
 			for _, s := range ed.sels {
 				mark(h.top(v.text.LineOf(s.head)), 2, 0, width, ct.Text.Alpha(0.5))
 			}

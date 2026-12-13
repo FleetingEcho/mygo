@@ -906,6 +906,7 @@ func (l *ListElement[T, K]) ScrollToEnd() {
 func (l *ListElement[T, K]) Header(fn func(item T) bool) *ListElement[T, K] {
 	isHeader := func(i int) bool { return fn(l.items[i]) }
 	l.v.header = isHeader
+	l.ch.skip = isHeader
 	step := l.ch.step
 	l.ch.step = func(i int, k Key) int {
 		j := step(i, k)
@@ -916,6 +917,16 @@ func (l *ListElement[T, K]) Header(fn func(item T) bool) *ListElement[T, K] {
 		d := 1
 		if k == KeyEnd || j < i && k != KeyHome {
 			d = -1
+		}
+		if i >= 0 && (k == KeyPageUp || k == KeyPageDown) {
+			// A page ends before the header, if that moves at all.
+			to := j
+			for to != i && isHeader(to) {
+				to -= d
+			}
+			if to != i {
+				return to
+			}
 		}
 		for j >= 0 && j < n && isHeader(j) {
 			j += d

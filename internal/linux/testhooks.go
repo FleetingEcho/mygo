@@ -754,6 +754,12 @@ func TestClickSurface(handle uintptr, x, y float64) bool {
 	return clickSurface(handle, x, y, 1)
 }
 
+// TestMiddleClickSurface clicks (x, y), in DIPs, in a window showing
+// native UI with the middle mouse button, through XTEST.
+func TestMiddleClickSurface(handle uintptr, x, y float64) bool {
+	return clickSurface(handle, x, y, 2)
+}
+
 func clickSurface(handle uintptr, x, y float64, button uint32) bool {
 	w := windowByHandle(handle)
 	if w == nil || w.surface == nil {
