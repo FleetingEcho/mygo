@@ -58,9 +58,10 @@ func TestLinkTooltip(t *testing.T) {
 	if tip.Y+tip.H > hereBox.Y || tip.X+tip.W < hereBox.X || tip.X > hereBox.X+hereBox.W {
 		t.Errorf("tip at %v, not above the link at %v", tip, hereBox)
 	}
-	// To the next link, its tip at once, in its look.
+	// To the next link, its tip after a delay of its own, in its look.
 	there, _ := runAt("there")
 	tt.MoveTo(there)
+	tt.Advance(700 * time.Millisecond)
 	if tt.HasText("Goes to https://a.example") || !tt.HasText("A preview of b") {
 		t.Errorf("on the next link: %q", tt.Texts())
 	}

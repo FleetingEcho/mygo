@@ -200,7 +200,7 @@ func (d *dragger) source(id nodeID) *dragSource {
 		delete(d.sources, id)
 		return nil
 	}
-	if n.flags&flagDisabled != 0 {
+	if d.e.disabledIn(id, 0) {
 		return nil
 	}
 	return s
@@ -220,6 +220,9 @@ func (d *dragger) press(p Point, button int) {
 	}
 	e := d.e
 	for id := e.deepHit(p); id != 0; id = e.n(id).parent {
+		if e.n(id).flags&flagDisabled != 0 {
+			return
+		}
 		if d.source(id) != nil {
 			d.src, d.gen, d.from = id, e.n(id).gen, p
 			return
@@ -359,6 +362,13 @@ func (d *dragger) target(dr *drops, p Point) (nodeID, *dropRecord) {
 	takes := func(r *dropRecord) bool { return r.takesValue(a.value) }
 	id, r := dr.at(p, takes)
 	if k, ok := a.shower.(targetKeeper); ok && id == 0 {
+		// Past the window's edge, a source that hears of a miss gets it
+		// (OnDragMissed), as a row torn out into a window of its own.
+		if !(Rect{0, 0, d.e.width, d.e.height}).Contains(p) {
+			if src := d.source(a.src); src != nil && src.missed != nil {
+				return 0, nil
+			}
+		}
 		if t := k.keeps(p); t != 0 {
 			if r = dr.record(t); r != nil && takes(r) {
 				return t, r
@@ -560,7 +570,7 @@ func (e *engine) taint(id nodeID) {
 }
 
 // cancelPress ends the press of the element pressed without a click, as
-// a drag takes it.
+// a drag takes it or it is disabled.
 func (e *engine) cancelPress(p Point) {
 	id := e.pressed
 	if id == 0 {
@@ -569,7 +579,7 @@ func (e *engine) cancelPress(p Point) {
 	e.pressed = 0
 	e.setState(id, statePressed, false)
 	if e.n(id).flags&flagRemoved == 0 {
-		e.pointerTo(id, PointerCancel, p, 0, 0)
+		e.pointerTo(id, PointerCancel, p, e.pressButton, 0)
 	}
 }
 

@@ -130,8 +130,12 @@ type window struct {
 	ignoreMouse bool
 	inputRegion []platform.Rect
 	// tlsRetry is the page to load again once WebKit finished its load
-	// that failed with a certificate the app allowed (auth.go).
-	tlsRetry string
+	// that failed with a certificate the app allowed, or was canceled
+	// with a connection whose certificate does not verify (auth.go).
+	// Another load in between forgets it. canceledLoads counts the latter
+	// until a page commits.
+	tlsRetry      string
+	canceledLoads int
 	// icon is the window's own icon, set on X11 (SetIcon).
 	icon []byte
 
@@ -1785,6 +1789,11 @@ func (w *window) readDraggedFiles(drop ptr) {
 	}
 	w.draggedDrop = gObjectRef(drop)
 	w.dragged = nil
+	// A drag of the app's that native UI didn't begin is a page's, maybe an
+	// iframe's, which can name any file.
+	if drag := gdkDropGetDrag(drop); drag != 0 && dragSources[drag] == nil {
+		return
+	}
 	if !gdkContentFormatsContainMimeType(gdkDropGetFormats(drop), cs("text/uri-list")) {
 		return
 	}
@@ -1896,6 +1905,12 @@ func initWindowCallbacks() {
 			return
 		}
 		if gtkWindowIsActive(w.win) {
+			// The keyboard stays with a flyout's popover that has it:
+			// on X11 its grab takes X's focus from the window and gives
+			// it back, which GDK tells as the window active again.
+			if w.flyoutHasKeyboard() {
+				return
+			}
 			w.h.Focused()
 			return
 		}

@@ -205,6 +205,8 @@ type MacOS struct {
 	// which builds compile on a Mac with Xcode 26 or later and skip
 	// elsewhere. The .icns from icon remains the fallback. Or it is an .icns
 	// in place of the one rendered from icon, for an icon drawn per size.
+	// Beside it, the same name with -dev, as AppIcon-dev.icon, is the
+	// development app's, when it exists.
 	Icon string `json:"icon"`
 	// MinimumSystemVersion is the oldest macOS version supported (default
 	// "13.0", the oldest Go's programs run on).
@@ -369,7 +371,9 @@ type Android struct {
 	// (default: from the version, major×10000 + minor×100 + patch).
 	VersionCode int `json:"versionCode"`
 	// Permissions are those the manifest declares, in addition to INTERNET,
-	// as "android.permission.CAMERA" or just "CAMERA".
+	// as "android.permission.CAMERA" or just "CAMERA". With
+	// MANAGE_EXTERNAL_STORAGE the app also asks for the legacy storage of
+	// Android 10 (requestLegacyExternalStorage).
 	Permissions []string `json:"permissions"`
 	// Keystore is the keystore of the upload key that signs release
 	// builds, KeyAlias the key's alias in it; their passwords come from
@@ -384,6 +388,9 @@ type Android struct {
 	// takes its subdomains; "example.com/s" only that path, leaving the
 	// host's other pages to the browser.
 	AppLinks []string `json:"appLinks"`
+	// ReceiveSharedText lists the app in Android's Share sheet for plain
+	// text and links (ACTION_SEND, text/plain). See mygo.App.OnOpenShare.
+	ReceiveSharedText bool `json:"receiveSharedText"`
 	// CleartextLocalhost lets the app's web views and requests reach
 	// localhost, 127.0.0.1 and ::1 over plain http, which Android refuses
 	// otherwise before Android 16: for a server of the app's own on the
@@ -1060,8 +1067,7 @@ func (c *Config) devIcon() string {
 	if c.Icon == "" {
 		return ""
 	}
-	ext := filepath.Ext(c.Icon)
-	dev := strings.TrimSuffix(c.Icon, ext) + "-dev" + ext
+	dev := devIconPath(c.Icon)
 	if !fileExists(c.path(dev)) {
 		return ""
 	}
@@ -1085,4 +1091,10 @@ func olderMacOS(a, b string) bool {
 		}
 	}
 	return false
+}
+
+// devIconPath names the -dev sibling of icon, preserving its extension.
+func devIconPath(icon string) string {
+	ext := filepath.Ext(icon)
+	return strings.TrimSuffix(icon, ext) + "-dev" + ext
 }

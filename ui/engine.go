@@ -696,8 +696,13 @@ type toucher interface {
 	paint(p *Painter, id nodeID, box Rect)
 	bars(id nodeID) float32
 	// stretch returns the transform of what id holds as Android's
-	// stretch shows it.
+	// stretch shows it. paintStretched paints what id holds stretched by
+	// m from a temporary GPU layer of it unstretched
+	// (Painter.paintStretchLayer), or reports false for the painter to
+	// paint it stretched itself: here, for apps of desktops, which have
+	// no touch, not to link it.
 	stretch(id nodeID, box Rect) (scene.Affine, bool)
+	paintStretched(p *Painter, id nodeID, st *cstyle, box, inner Rect, ox, oy, sx, sy float32, m scene.Affine, clips bool) bool
 	// paintTop paints over all the window shows: a text's handles.
 	// typed hears keys typed and commands, which hide them.
 	paintTop(p *Painter)
@@ -1655,11 +1660,12 @@ func (el Element) Label[V StringValue](v V) Element {
 }
 
 // Disabled turns the element off while v is true, with what is inside
-// it: they take no input and no focus, assistive technology reads them
-// as disabled, and their Disabled styles apply. The element shows at half
-// its opacity (the theme's DisabledOpacity) with what is inside it,
-// unless its Disabled style sets an opacity, DimDisabled(false) keeps it,
-// or the theme's DisableAutoDimming.
+// it: they take no input and no focus, a press held on them ends without
+// a click, assistive technology reads them as disabled, and their
+// Disabled styles apply. The element shows at half its opacity (the
+// theme's DisabledOpacity) with what is inside it, unless its Disabled
+// style sets an opacity, DimDisabled(false) keeps it, or the theme's
+// DisableAutoDimming.
 func (el Element) Disabled[V BoolValue](v V) Element {
 	if id := el.node(); id != 0 {
 		e := el.c.e
@@ -1672,6 +1678,9 @@ func (el Element) Disabled[V BoolValue](v V) Element {
 				n.flags |= flagDisabled
 				if e.within(e.focused, id) {
 					e.setFocus(e.focusOutside(id), false)
+				}
+				if e.within(e.pressed, id) {
+					e.cancelPress(e.pointer)
 				}
 			} else {
 				n.flags &^= flagDisabled

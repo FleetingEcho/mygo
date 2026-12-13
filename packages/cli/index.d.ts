@@ -225,7 +225,8 @@ export interface MacOSConfig {
    * an Icon Composer `.icon`, which builds compile on a Mac with Xcode 26 or
    * later and skip elsewhere. The `.icns` made from `icon` remains the
    * fallback. Or an `.icns` in place of the one made from `icon`, for an
-   * icon drawn per size.
+   * icon drawn per size. Beside it, the same name with `-dev`, as
+   * `AppIcon-dev.icon`, is the development app's, when it exists.
    */
   icon?: string;
   /** The oldest macOS the app runs on, 13.0 or later (default: `13.0`). */
@@ -428,6 +429,8 @@ export interface AndroidConfig {
    * path, leaving the host's other pages to the browser.
    */
   appLinks?: string[];
+  /** Lists the app in Android's Share sheet for plain text and links. See `App.OnOpenShare`. */
+  receiveSharedText?: boolean;
   /**
    * Lets the app reach `localhost`, `127.0.0.1` and `::1` over plain http,
    * which Android refuses before Android 16, for a server of its own on the

@@ -162,7 +162,8 @@ func TestCodeEditorGutterBorderLeavesScrolledTextVisible(t *testing.T) {
 	white, blue, red := style.RGB(255, 255, 255), style.RGB(0, 0, 255), style.RGB(255, 0, 0)
 	green := style.RGB(0, 255, 0)
 	line := strings.Repeat("M", 150)
-	ct := newEditorTest(t, "", line+"\n|"+line)
+	// The rows differ, so the word at the caret lights nothing in the other.
+	ct := newEditorTest(t, "", line+"\n|"+strings.Repeat("W", 150))
 	st := ct.st
 	st.NoActiveLine = true
 	st.Theme = &Theme{Background: white, Text: green, Cursor: blue, GutterBorder: red}

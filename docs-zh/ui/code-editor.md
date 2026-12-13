@@ -117,7 +117,7 @@ ui.Button("Sort lines").OnClick(func() {
 - `Selections`、`Selection`、`SetSelections`、`Select`、`Cursor`、`CursorPos`、`SelectedText`、`Insert`、`GoTo` 和 `ScrollTo`；
 - `Find`、`FindMatches`、`FindQuery` 和 `SetFindQuery`；
 - `Fold`、`Unfold`、`Folded` 和 `FoldImports`；
-- `Focused`、`VisibleLines`、`ScrollY`、`SetScrollY`、`ScrollX`、`SetScrollX`、`ViewportHeight` 和 `LineTop`（`LineTop(buf.LineCount())` 是内容的总高度）。
+- `Focused`、`VisibleLines`、`ScrollY`、`SetScrollY`、`ScrollX`、`MaxScrollX`、`SetScrollX`、`ViewportHeight` 和 `LineTop`（`LineTop(buf.LineCount())` 是内容的总高度）。
 
 `OnInput` 在编辑器处理之前截获 `editor.InputEvent` 值（按键、`editor.InputText`、`editor.InputCommand`、指针、滚动）；返回 true 表示消费了该事件。`NoInputMethod` 在获得焦点期间禁用系统输入法，让按键以 `editor.InputText` 的形式直接到达 `OnInput`（适用于模式编辑，例如 Vim 的普通模式；浏览器无法禁用输入法）：
 
@@ -134,7 +134,7 @@ st.OnInput = func(ev editor.InputEvent) bool {
 
 ## 选项
 
-- `SoftWrap` 在编辑器的宽度或 `WrapColumn` 处换行；CJK 换行遵守开标点和闭标点的规则。
+- `SoftWrap` 在编辑器的宽度或 `WrapColumn` 处换行；CJK 换行遵守开标点和闭标点的规则。`WrapIndent` 决定一行折出的后续各行从哪里开始：与该行同样缩进（`WrapIndentSame`，默认）、顶格（`WrapIndentNone`）或再缩进一级（`WrapIndentDeeper`）。
 - `LineNumbers`（`LineNumbersOn`、`LineNumbersRelative`、`LineNumbersOff`）、`GutterDigits`（为零时取 3）、`GutterPadding`（行号栏与文本之间的间距：为零时有行号栏取 4 DIP、没有时取 8 DIP，为负时没有间距）、`GutterMarks` 和 `OnGutterClick`。
 - 在 `View` 中，`Theme.ActiveLineGutter` 为光标所在行及其折行的行号栏填充背景。即使启用 `DiffState.Editable`，`DiffView` 也使用差异视图的行号栏样式。`Theme.GutterBorder` 沿行号栏右边缘的内侧绘制分隔线，取代最外层缩进引导线。两种颜色默认透明。
 - `LineBackgrounds` 和 `TextBackgrounds` 在文本和选区下方填充整行或字节区段；`st.Version()` 变化时重新计算它们。
@@ -325,6 +325,15 @@ th := editor.DefaultTheme(ui.Current().Theme())
 th.Tokens[editor.TokenKeyword] = editor.TokenStyle{Color: s.RGB(0xc6, 0x78, 0xdd), Bold: true}
 st.Theme = th
 ```
+
+除 `Color`、`Bold`、`Italic` 外，`TokenStyle` 还能给标记加 `Underline`（下划线）或 `Strikethrough`（删除线），换用另一个 `Font` 字体族（如正文里的行内代码），按 `SizeScale` 缩放行的字号，并用 `BaselineShift` 抬高或降低（上标、下标）：
+
+```go
+th.Tokens[editor.TokenCode].Font = "monospace"
+th.Tokens[editor.TokenDeleted].Strikethrough = true
+```
+
+装饰线画在排好的文字之上，只改它们（或 `Color`）不会重新排版。行高保持不变：要放大整行（如标题），用 `SetLineStyles`。
 
 ### 栏与浮层
 

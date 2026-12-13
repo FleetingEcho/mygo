@@ -175,9 +175,13 @@ Programmatic control on `State`:
   `SelectedText`, `Insert`, `GoTo`, and `ScrollTo`;
 - `Find`, `FindMatches`, `FindQuery`, and `SetFindQuery`;
 - `Fold`, `Unfold`, `Folded`, and `FoldImports`;
-- `Focused`, `VisibleLines`, `ScrollY`, `SetScrollY`, `ScrollX`, `SetScrollX`,
-  `ViewportHeight`, and `LineTop` (`LineTop(buf.LineCount())` is the total
-  content height).
+- `Composing` and `MarkedRange`: whether an input method is composing text,
+  and the bytes it composes at the newest selection. Bindings reading them
+  follow the composition, so a live preview built with `SetReplacements` can
+  keep its markers as they are until it commits or cancels;
+- `Focused`, `VisibleLines`, `ScrollY`, `SetScrollY`, `ScrollX`, `MaxScrollX`,
+  `SetScrollX`, `ViewportHeight`, and `LineTop` (`LineTop(buf.LineCount())`
+  is the total content height).
 
 `OnInput` intercepts `editor.InputEvent` values (keys, `editor.InputText`,
 `editor.InputCommand`, pointer, scroll) before the editor handles them;
@@ -199,7 +203,10 @@ st.OnInput = func(ev editor.InputEvent) bool {
 ## Options
 
 - `SoftWrap` wraps lines at the editor's width or `WrapColumn`; CJK wrapping
-  respects opening and closing punctuation.
+  respects opening and closing punctuation. `WrapIndent` is where the rows
+  after a line's first start: as far in as the line (`WrapIndentSame`, the
+  default), at the left edge (`WrapIndentNone`), or a level deeper
+  (`WrapIndentDeeper`).
 - `LineNumbers` (`LineNumbersOn`, `LineNumbersRelative`, `LineNumbersOff`),
   `GutterDigits` (3 when zero), `GutterPadding` (the space between the
   gutter and the text: 4 DIPs with a gutter and 8 without when zero, none
@@ -449,6 +456,20 @@ th := editor.DefaultTheme(ui.Current().Theme())
 th.Tokens[editor.TokenKeyword] = editor.TokenStyle{Color: s.RGB(0xc6, 0x78, 0xdd), Bold: true}
 st.Theme = th
 ```
+
+Besides `Color`, `Bold` and `Italic`, a `TokenStyle` can draw a token
+`Underline`d or with a `Strikethrough`, in another `Font` family (inline
+code in prose), at a `SizeScale` of the line's font size, and raised or
+lowered by `BaselineShift` (superscripts and subscripts):
+
+```go
+th.Tokens[editor.TokenCode].Font = "monospace"
+th.Tokens[editor.TokenDeleted].Strikethrough = true
+```
+
+Decorations are painted over the shaped text, so changing only them (or
+`Color`) lays nothing out again. Rows keep the line's height: use
+`SetLineStyles` for larger lines, as headings.
 
 ### Bars and popups
 
