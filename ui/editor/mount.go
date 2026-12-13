@@ -171,6 +171,9 @@ func (ed *editor) watchBuffer(edit bool) {
 // update has the editor show its state in the next frame: it places its
 // lines again, which paint again only where what they show changed.
 func (ed *editor) update() {
+	for _, m := range ed.minimaps {
+		m.el.Relayout()
+	}
 	if ed.c == nil || !ed.root.Valid() {
 		return
 	}
@@ -393,6 +396,7 @@ func (ed *editor) Place(w, h float32) {
 	}
 	ed.placeParts(w, h)
 	ed.syncParts()
+	ed.followMinimaps()
 	if ed.afterPlace != nil {
 		ed.afterPlace()
 	}

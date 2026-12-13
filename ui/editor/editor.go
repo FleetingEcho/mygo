@@ -280,6 +280,8 @@ type editor struct {
 	afterPlace  func()
 	// beforeParts is a diff's, as its side's parts follow its state.
 	beforeParts func()
+	// minimaps are the minimaps mounted of the editor.
+	minimaps []*minimap
 	// barsIn holds the bars in place of the editor's element: a diff's
 	// box over its side, above what it shows over its lines.
 	barsIn    ui.Element
