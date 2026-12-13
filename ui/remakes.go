@@ -349,10 +349,71 @@ func (r *remakeDyn) remember(p uintptr) {
 	r.nextKey = (r.nextKey + 1) % len(r.keys)
 }
 
-// printsSame reports whether a and b, keys, print the same (%#v).
+// printsSame reports whether a and b, keys, print the same (%#v). Keys too
+// large to print are not the same: they are printed on the main thread, and
+// a pointer to what holds an app's files would stop the window.
 func printsSame(a, b any) (same bool) {
-	untracked(func() { same = fmt.Sprintf("%#v", a) == fmt.Sprintf("%#v", b) })
+	untracked(func() {
+		same = printsSoon(a) && printsSoon(b) && fmt.Sprintf("%#v", a) == fmt.Sprintf("%#v", b)
+	})
 	return same
+}
+
+// printBudget is about how many values a key printed may hold.
+const printBudget = 4096
+
+// printsSoon reports whether %#v of k writes no more than printBudget.
+func printsSoon(k any) bool {
+	left := printBudget
+	return spendPrint(reflect.ValueOf(k), 0, &left)
+}
+
+// spendPrint takes what printing v writes out of left, going where fmt goes,
+// and stops as soon as none is left.
+func spendPrint(v reflect.Value, depth int, left *int) bool {
+	*left--
+	if *left < 0 {
+		return false
+	}
+	switch v.Kind() {
+	case reflect.Pointer:
+		// Only a pointer at the top is followed: fmt prints those
+		// within as addresses.
+		if depth == 0 && !v.IsNil() {
+			return spendPrint(v.Elem(), depth+1, left)
+		}
+	case reflect.Interface:
+		if !v.IsNil() {
+			return spendPrint(v.Elem(), depth+1, left)
+		}
+	case reflect.String:
+		*left -= v.Len() / 16
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if !spendPrint(v.Field(i), depth+1, left) {
+				return false
+			}
+		}
+	case reflect.Array, reflect.Slice:
+		if v.Len() > *left {
+			return false
+		}
+		for i := range v.Len() {
+			if !spendPrint(v.Index(i), depth+1, left) {
+				return false
+			}
+		}
+	case reflect.Map:
+		if v.Len() > *left {
+			return false
+		}
+		for it := v.MapRange(); it.Next(); {
+			if !spendPrint(it.Key(), depth+1, left) || !spendPrint(it.Value(), depth+1, left) {
+				return false
+			}
+		}
+	}
+	return *left >= 0
 }
 
 // sameKey tells that r's key changed to one that prints the same.
