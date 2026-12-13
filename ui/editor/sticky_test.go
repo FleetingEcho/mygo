@@ -197,3 +197,18 @@ func TestStickyHeadersKeepTheOutermost(t *testing.T) {
 		t.Fatalf("pinned %v", ed.sticky)
 	}
 }
+
+// What is kept of the lines' indentation follows their edits.
+func TestIndentHeadersFollowEdits(t *testing.T) {
+	ct := newEditorTest(t, "py", "def f():\n    if a:\n        b()\n")
+	ed := &ct.st.ed
+	if got := ed.scopeHeaders(2); !slices.Equal(got, []int{1, 0}) {
+		t.Fatalf("the scopes are %v", got)
+	}
+	start := ed.view.text.LineStart(1)
+	ct.st.Buffer.Edit(Edit{Start: start, End: start + 4})
+	ct.tt.Frame()
+	if got := ed.scopeHeaders(2); !slices.Equal(got, []int{1}) {
+		t.Fatalf("after outdenting line 1, the scopes are %v", got)
+	}
+}

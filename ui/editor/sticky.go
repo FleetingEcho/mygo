@@ -44,43 +44,77 @@ func (ed *editor) scopeHeaders(line int) []int {
 
 // indentHeaderLines bounds how far up the headers of an indented line are
 // looked for.
-const indentHeaderLines = 10_000
+const indentHeaderLines = bracketDepthLines
+
+// lineIndents keeps the indentation of the lines looked at, so that a
+// long way up to a header is read once, not at every frame.
+type lineIndents struct {
+	// of is each line's: 0 when not known, -1 for a blank or comment
+	// line, else twice its columns, plus 1 when it starts with a closing
+	// bracket, plus 1.
+	of  []int32
+	tab int
+}
+
+// invalidate takes the lines from line on as not known.
+func (c *lineIndents) invalidate(line int) {
+	if line < len(c.of) {
+		c.of = c.of[:line]
+	}
+}
+
+// scopeIndent returns the columns line i is indented, whether it starts with a
+// closing bracket, and false for a blank or comment line.
+func (ed *editor) scopeIndent(l *Language, i int) (width int, closer, ok bool) {
+	c := &ed.view.indents
+	if tab := ed.tabSize(); c.tab != tab {
+		c.of, c.tab = c.of[:0], tab
+	}
+	if i >= len(c.of) {
+		c.of = append(c.of, make([]int32, i+1-len(c.of))...)
+	}
+	if c.of[i] == 0 {
+		s := ed.view.text.Line(i)
+		t := strings.TrimLeft(s, " \t")
+		if t == "" || l.LineComment != "" && strings.HasPrefix(t, l.LineComment) {
+			c.of[i] = -1
+		} else {
+			c.of[i] = int32(2*indentWidth(s, c.tab) + 1)
+			if t[0] == ')' || t[0] == ']' || t[0] == '}' {
+				c.of[i]++
+			}
+		}
+	}
+	v := c.of[i]
+	if v < 0 {
+		return 0, false, false
+	}
+	return int(v-1) / 2, (v-1)%2 == 1, true
+}
 
 // indentHeaders are the scopeHeaders of indentation: going up from line,
 // each line indented less than the last one found. A blank or comment
 // line is where the code after it is.
 func (ed *editor) indentHeaders(l *Language, line int) []int {
-	r := &ed.view.text
-	tab := ed.tabSize()
-	code := func(s string) (string, bool) {
-		t := strings.TrimLeft(s, " \t")
-		return t, t != "" && (l.LineComment == "" || !strings.HasPrefix(t, l.LineComment))
-	}
 	need := 0
-	for i := line; i < min(r.LineCount(), line+indentHeaderLines); i++ {
-		s := r.Line(i)
-		if _, ok := code(s); ok {
-			need = indentWidth(s, tab)
+	for i := line; i < min(ed.view.text.LineCount(), line+indentHeaderLines); i++ {
+		if width, _, ok := ed.scopeIndent(l, i); ok {
+			need = width
 			break
 		}
 	}
 	var headers []int
 	for i := line - 1; i >= max(0, line-indentHeaderLines) && need > 0; i-- {
-		s := r.Line(i)
-		t, ok := code(s)
-		if !ok {
-			continue
-		}
-		in := indentWidth(s, tab)
+		width, closer, ok := ed.scopeIndent(l, i)
 		switch {
-		case in >= need:
-		case t[0] == ')' || t[0] == ']' || t[0] == '}':
+		case !ok || width >= need:
+		case closer:
 			// The end of what a line above opened at this indentation,
 			// as a signature over several lines: that line is the header.
-			need = in + 1
+			need = width + 1
 		default:
 			headers = append(headers, i)
-			need = in
+			need = width
 		}
 	}
 	return headers

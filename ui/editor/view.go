@@ -29,6 +29,8 @@ type view struct {
 	readOnly bool
 	// depths are how deep the brackets nest at the lines.
 	depths bracketDepths
+	// indents are those of the lines, for the headers of indented scopes.
+	indents lineIndents
 	// semantic are the colors given over the highlighter\'s.
 	semantic []SemanticToken
 
@@ -616,7 +618,7 @@ func (v *view) setBuffer(b *Buffer) {
 	v.buf = b
 	v.text, v.version = b.snapshot()
 	v.hl = nil
-	v.depths = bracketDepths{}
+	v.depths, v.indents = bracketDepths{}, lineIndents{}
 	v.lines.m = nil
 	v.measured.reset()
 	v.heights.setLines(v.text.LineCount())
@@ -650,7 +652,7 @@ func (v *view) sync(moved func(cs []change)) bool {
 		// Too far behind the buffer's log to follow its edits: the
 		// changes of the lines between the text it had and the text.
 		cs := changesBetween(old, text)
-		v.depths = bracketDepths{}
+		v.depths, v.indents = bracketDepths{}, lineIndents{}
 		v.heights.setLines(text.LineCount())
 		v.heights.wraps.reset(text.LineCount(), v.wrap)
 		v.wrapAt = 0
@@ -678,6 +680,7 @@ func (v *view) sync(moved func(cs []change)) bool {
 			v.measured.splice(c.newLine, c.oldEndLine-c.oldLine+1, c.newEndLine-c.newLine+1)
 			v.wrapAt = min(v.wrapAt, c.newLine)
 			v.depths.invalidate(c.newLine)
+			v.indents.invalidate(c.newLine)
 		}
 		for i := range v.inlays {
 			v.inlays[i].at = mapOffset(v.inlays[i].at, cs, biasRight)
@@ -782,7 +785,7 @@ func (v *view) followHighlighter() Highlighter {
 		v.hl = hl
 		v.lines.m = nil
 		v.hlGen++
-		v.depths = bracketDepths{}
+		v.depths, v.indents = bracketDepths{}, lineIndents{}
 		if v.styled {
 			// Its tokens may show in other faces, of other widths.
 			v.measured.reset()
