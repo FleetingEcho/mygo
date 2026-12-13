@@ -259,7 +259,8 @@ st.OnInput = func(ev editor.InputEvent) bool {
 in the colors of its syntax, with the rows in view lit. It has a row for
 each row of the editor, so wrapped lines and folds match. A text taller
 than it scrolls in it with the editor. A click brings the row clicked to
-the top of the view; a drag or the wheel scrolls.
+the top of the view; a drag or the wheel scrolls. Assistive technology
+reads the editor and leaves the minimap out, as VS Code does.
 
 ```go
 ui.Row().Children(func() {

@@ -32,20 +32,21 @@ func besideMinimap(state *State) *tester {
 	tt := newTester(func() {
 		ui.Row().Style(fillStyle).Children(func() {
 			View(state).Style(style.Grow(1), style.Height(style.Fill))
-			Minimap(state).Style(style.Width(86), style.Height(style.Fill)).Label("minimap overview")
+			Minimap(state).Style(style.Width(86), style.Height(style.Fill))
 		})
 	}, 400, 500)
 	tt.Frame()
 	return tt
 }
 
-func center(t *testing.T, tt *tester, label string) ui.Point {
+// center is the middle of the minimap's row i of state's editor.
+func center(t *testing.T, state *State, i int) ui.Point {
 	t.Helper()
-	r, ok := tt.Find(label)
-	if !ok {
-		t.Fatalf("%q not found among %q", label, tt.Texts())
+	m := state.ed.minimaps[0]
+	if i >= len(m.rows) {
+		t.Fatalf("the minimap has %d rows, not %d", len(m.rows), i+1)
 	}
-	return r.Center()
+	return m.rows[i].el.Bounds().Center()
 }
 
 func TestMinimapRowsNavigate(t *testing.T) {
@@ -54,26 +55,46 @@ func TestMinimapRowsNavigate(t *testing.T) {
 		Minimap(state).Style(style.Width(86))
 	}, 320, 240)
 	tt.Frame()
-	short, shortOK := tt.Find("Go to line 1")
-	long, longOK := tt.Find("Go to line 2")
-	if !shortOK || !longOK {
-		t.Fatalf("Minimap rows are missing: %q", tt.Texts())
+	m := state.ed.minimaps[0]
+	if len(m.rows) < 2 {
+		t.Fatalf("the minimap has %d rows", len(m.rows))
 	}
+	short, long := m.rows[0].el.Bounds(), m.rows[1].el.Bounds()
 	if short.X != long.X || long.Y != short.Y+minimapRowStep {
 		t.Fatalf("Minimap rows are not stacked and left-aligned: %+v, %+v", short, long)
 	}
-	if err := tt.Click("Go to line 2"); err != nil {
-		t.Fatal(err)
-	}
+	p := long.Center()
+	tt.ClickAt(p.X, p.Y)
+	tt.Frame()
 	if state.ScrollY() <= 0 {
 		t.Fatal("clicking the Minimap did not reveal its document line")
+	}
+}
+
+// Assistive technology reads the editor, not the minimap's picture of it,
+// as VS Code hides its minimap.
+func TestMinimapIsLeftOutOfAccessibility(t *testing.T) {
+	state := &State{Buffer: NewBuffer(strings.Repeat("value\n", 200))}
+	without := newTester(func() {
+		ui.Row().Style(fillStyle).Children(func() {
+			View(state).Style(style.Grow(1), style.Height(style.Fill))
+		})
+	}, 400, 500)
+	without.Frame()
+	want := len(without.AccessAll())
+	tt := besideMinimap(&State{Buffer: NewBuffer(strings.Repeat("value\n", 200))})
+	if got := len(tt.AccessAll()); got != want {
+		for _, a := range tt.AccessAll() {
+			t.Logf("%v %q at %v", a.Role, a.Name, a.Bounds)
+		}
+		t.Fatalf("with a minimap, assistive technology reads %d elements, %d without", got, want)
 	}
 }
 
 func TestMinimapDragScrollsEditorContinuously(t *testing.T) {
 	state := &State{Buffer: NewBuffer(strings.Repeat("value\n", 200))}
 	tt := besideMinimap(state)
-	p := center(t, tt, "Go to line 1")
+	p := center(t, state, 0)
 	down := ui.Point{X: p.X, Y: p.Y + 48}
 	tt.Press(p.X, p.Y)
 	tt.Move(down.X, down.Y)
@@ -102,7 +123,7 @@ func TestMinimapDragScrollsEditorContinuously(t *testing.T) {
 func TestMinimapCancelEndsDrag(t *testing.T) {
 	state := &State{Buffer: NewBuffer(strings.Repeat("value\n", 200))}
 	tt := besideMinimap(state)
-	p := center(t, tt, "Go to line 1")
+	p := center(t, state, 0)
 	tt.Press(p.X, p.Y)
 	tt.Move(p.X, p.Y+36)
 	tt.Frame()
