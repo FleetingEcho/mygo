@@ -102,6 +102,8 @@ type options struct {
 	sharedScroll *sharedScroll
 	// signs leaves room for a diff's + and - before the text.
 	signs bool
+	// noCaretFind is DiffState's NoCaretFind.
+	noCaretFind bool
 	// hoverDelay and noPointerHover are State's HoverDelay and
 	// NoPointerHover.
 	hoverDelay     time.Duration

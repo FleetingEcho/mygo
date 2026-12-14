@@ -78,6 +78,10 @@ type DiffState struct {
 	// as State's do unless NoScrollPastEnd, so that GoToHunk can bring a
 	// change near the end to the middle of the view too.
 	ScrollPastEnd bool
+	// NoCaretFind opens the find bar without the word at the caret: only
+	// a selection seeds its query. A caret in a diff is often where it was
+	// left, not on something to search for.
+	NoCaretFind bool
 	// KeepScrollbars and NoScrollbars are those of State: the scroll
 	// bars stay with the pointer away, or are taken away with their room.
 	KeepScrollbars bool
@@ -680,6 +684,17 @@ func (d *DiffState) Run(cmd Command) bool {
 	return ed.retry(func() bool { return ed.run(cmd) })
 }
 
+// BarOpen reports whether a find or go-to-line bar shows over the view,
+// so an app can keep what it floats over the diff out of the bar's way.
+func (d *DiffState) BarOpen() bool {
+	for i := range d.eds {
+		if d.eds[i].find.open || d.eds[i].goTo.open {
+			return true
+		}
+	}
+	return false
+}
+
 // Find opens the find bar of the active side's editor (ActiveSide) with
 // query, and selects its first match after the caret.
 func (d *DiffState) Find(query string) {
@@ -790,6 +805,7 @@ func (d *DiffState) sideOptions(old bool) options {
 		theme: d.Theme, bindings: d.Bindings, multiCursorModifier: d.MultiCursorModifier, fitContent: d.FitContent, minDigits: digits,
 		scrollPastEnd:  d.ScrollPastEnd && !d.FitContent,
 		keepScrollbars: d.KeepScrollbars, hideScrollbars: d.NoScrollbars,
+		noCaretFind:   d.NoCaretFind,
 		renderFindBar: d.RenderFindBar, renderGoToLine: d.RenderGoToLine,
 	}
 	o.scrollMargin = defaultScrollMargin
