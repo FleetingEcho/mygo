@@ -1427,6 +1427,12 @@ func (w *window) checkDragStart(x, y float64, state uint32) bool {
 		w.layerMove = &layerMove{edge: -1, start: w.layerBounds()}
 		return w.moveLayer(x, y, state)
 	}
+	if w.state&stateFullscreen != 0 {
+		// Window managers do not move a full screen window: dragging it
+		// takes it out of full screen.
+		gtkWindowUnfullscreen(w.win)
+		return false
+	}
 	w.beginMove()
 	return false
 }
@@ -1650,6 +1656,11 @@ func (w *window) pressed(event ptr, x, y float64) {
 	w.press.device = gdkEventGetDevice(event)
 	w.press.x, w.press.y = x, y
 	w.press.hasPressed = true
+	// A drag asked for with an earlier press that never moved is over: the
+	// second press of a double click maximizes, which moves the window under
+	// the pointer, and that drag would take it for the pointer moving and
+	// pull the window out again.
+	w.dragPending = false
 	w.layerMove = nil
 	w.forgetPress()
 	w.press.event = gdkEventRef(event)
