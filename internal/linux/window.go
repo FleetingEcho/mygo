@@ -1429,8 +1429,10 @@ func (w *window) checkDragStart(x, y float64, state uint32) bool {
 	}
 	if w.state&stateFullscreen != 0 {
 		// Window managers do not move a full screen window: dragging it
-		// takes it out of full screen.
+		// takes it out of full screen, and out of the maximized window it may
+		// have been before, which would not move either.
 		gtkWindowUnfullscreen(w.win)
+		gtkWindowUnmaximize(w.win)
 		return false
 	}
 	w.beginMove()
