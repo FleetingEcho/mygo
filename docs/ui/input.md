@@ -158,6 +158,10 @@ scrolls enclosing scroll containers just enough to reveal the element.
   `ui.FocusOptions{FocusVisible: true}` shows its ring even after a click,
   as `focus({focusVisible: true})` does. Use it for focus that a gamepad or
   a remote moved. The next click that moves the focus hides the ring.
+- `c.FocusInOverlay()` reports whether the focus is in an open overlay (a menu,
+  a popover or a dialog), and `c.FocusSelectsText()` whether it is on text the
+  user can select but not edit. An app that moves the focus after a click, as
+  to the control nearest to it, leaves it where either is true.
 - `el.AutoFocus()` gives the element the focus once it shows, as HTML's
   `autofocus`: the first field of a form, the button of a dialog.
 - `el.TabStop(false)` takes the focus from a click or `Focus` while Tab
