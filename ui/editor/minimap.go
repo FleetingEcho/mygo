@@ -3,7 +3,6 @@ package editor
 import (
 	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -57,10 +56,10 @@ type minimapSeen struct {
 }
 
 // Minimap shows st's buffer small beside its editor, a syntax-colored row
-// for each row of the editor, wrapped as there, with those in view lit. A text taller than it
-// scrolls in it in step with the editor. Clicking a row reveals its line
-// and dragging scrolls the editor of st. Give it a width and a height; its
-// content follows the editor's theme.
+// for each row of the editor, wrapped as there, with those in view lit. A
+// text taller than it scrolls in it in step with the editor. Clicking a row
+// brings it to the top of the view, and dragging scrolls the editor of st.
+// Give it a width and a height; its content follows the editor's theme.
 func Minimap(st *State) ui.Element {
 	if st == nil {
 		return ui.Column()
@@ -78,9 +77,11 @@ func Minimap(st *State) ui.Element {
 	}
 	st.ensure()
 	m := &minimap{c: c, st: st}
-	m.el = ui.Box()
+	// Assistive technology reads the editor, not its picture, as VS Code
+	// hides its minimap (aria-hidden).
+	m.el = ui.Box().Role(ui.RoleNone)
 	// A press leaves the keyboard where it is, as in the editor.
-	m.el.KeepFocus().OnScroll(m.wheel).OnPointer(func(ev ui.PointerEvent) { m.pointer(ev, 0) }).
+	m.el.KeepFocus().OnScroll(m.wheel).OnPointer(m.pointer).
 		OnClick(m.clickBetween)
 	m.el.Placer(m)
 	ed.minimaps = append(ed.minimaps, m)
@@ -156,14 +157,7 @@ func (m *minimap) Place(w, h float32) {
 			runs = text.runs(line, wrap)
 		}
 		lit := i >= litFirst && i <= litLast
-		if r.line != line || r.wrap != wrap {
-			r.line, r.wrap = line, wrap
-			label := ""
-			if wrap == 0 {
-				label = ed.texts.GoToLine() + " " + strconv.Itoa(line+1)
-			}
-			r.el.Label(label)
-		}
+		r.line, r.wrap = line, wrap
 		if r.lit != lit || r.theme != ed.theme || !slices.Equal(r.runs, runs) {
 			r.lit, r.theme, r.runs = lit, ed.theme, runs
 			r.el.Repaint()
@@ -246,10 +240,10 @@ func (ed *editor) followMinimaps() {
 func (m *minimap) addRow() {
 	r := &minimapRow{line: -1}
 	m.el.Children(func() {
-		r.el = ui.Box().Role(ui.RoleButton)
+		r.el = ui.Box().Role(ui.RoleNone)
 	})
 	r.el.KeepFocus().
-		OnPointer(func(ev ui.PointerEvent) { m.pointer(ev, r.line) }).
+		OnPointer(m.pointer).
 		OnClick(func() {
 			if !m.st.minimapDrag.moved {
 				m.goTo(m.first + slices.Index(m.rows, r))
@@ -321,11 +315,11 @@ func (m *minimap) goToEnd() {
 	m.el.Relayout()
 }
 
-func (m *minimap) pointer(ev ui.PointerEvent, line int) {
+func (m *minimap) pointer(ev ui.PointerEvent) {
 	switch ev.Kind {
 	case ui.PointerPress:
 		if ev.Button == 0 {
-			m.st.minimapPress(ev.Window.Y, line)
+			m.st.minimapPress(ev.Window.Y)
 		}
 	case ui.PointerMove:
 		if m.st.minimapMove(ev.Window.Y, len(m.rows)) {
@@ -349,12 +343,11 @@ func (m *minimap) wheel(ev ui.ScrollEvent) bool {
 type minimapDragState struct {
 	active, moved bool
 	downY         float32
-	downLine      int
 	downScroll    float64
 }
 
-func (st *State) minimapPress(y float32, line int) {
-	st.minimapDrag = minimapDragState{active: true, downY: y, downLine: line, downScroll: st.ed.scrollY}
+func (st *State) minimapPress(y float32) {
+	st.minimapDrag = minimapDragState{active: true, downY: y, downScroll: st.ed.scrollY}
 }
 
 // minimapMove scrolls as a press on a minimap of rows rows moves to y,

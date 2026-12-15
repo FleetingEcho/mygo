@@ -264,9 +264,11 @@ st.OnInput = func(ev editor.InputEvent) bool {
 ## Minimap
 
 `editor.Minimap(st)` shows the text of an editor's `State` small beside it,
-a row for each line in the colors of its syntax, with the lines in view
-lit. A text taller than it scrolls in it with the editor. A click reveals
-the line clicked, a drag or the wheel scrolls.
+in the colors of its syntax, with the rows in view lit. It has a row for
+each row of the editor, so wrapped lines and folds match. A text taller
+than it scrolls in it with the editor. A click brings the row clicked to
+the top of the view; a drag or the wheel scrolls. Assistive technology
+reads the editor and leaves the minimap out, as VS Code does.
 
 ```go
 ui.Row().Children(func() {

@@ -42,9 +42,85 @@ func (ed *editor) scopeHeaders(line int) []int {
 	return headers
 }
 
-// indentHeaderLines bounds how far up the headers of an indented line are
-// looked for.
+// bracketDepthLines bounds how far into a text the depths of brackets
+// are worked out, and how far up an indented line's headers are looked
+// for.
+const bracketDepthLines = 50_000
+
 const indentHeaderLines = bracketDepthLines
+
+// bracketDepths is how deep the brackets nest at each line's start,
+// worked out a line at a time as the lines are shown.
+type bracketDepths struct {
+	// starts holds the depth of each line's start from the first through
+	// the last it holds, and lows the lowest each line comes down to.
+	starts, lows []int
+}
+
+// invalidate takes the depths after the start of line as unknown: a
+// change leaves the depth the line it starts at started with.
+func (d *bracketDepths) invalidate(line int) {
+	if line+1 < len(d.starts) {
+		d.starts, d.lows = d.starts[:line+1], d.lows[:line]
+	}
+}
+
+// of returns how deep the brackets nest at the start of line, and false
+// when that is not known: past bracketDepthLines, or past what the
+// highlighter has read.
+func (d *bracketDepths) of(v *view, line int, opens, closes string) (int, bool) {
+	if line < 0 || line >= v.text.LineCount() || line > bracketDepthLines {
+		return 0, false
+	}
+	if len(d.starts) == 0 {
+		d.starts = append(d.starts, 0)
+	}
+	for len(d.starts) <= line {
+		i := len(d.starts) - 1
+		if th, ok := v.hl.(*tokenHighlighter); ok {
+			if _, known := th.stateOf(i); !known {
+				return 0, false
+			}
+		}
+		s := v.text.Line(i)
+		var toks []Token
+		if hasAnyByte(s, opens, closes) {
+			toks = v.lineTokens(i, s)
+		}
+		end, low := walkBrackets(s, toks, opens, closes, d.starts[i])
+		d.starts, d.lows = append(d.starts, end), append(d.lows, low)
+	}
+	return d.starts[line], true
+}
+
+// walkBrackets follows the brackets of a line outside its strings and
+// comments from depth, and returns the depth it ends at and the lowest
+// it comes down to.
+func walkBrackets(text string, toks []Token, opens, closes string, depth int) (end, low int) {
+	low = depth
+	at := 0
+	run := func(to int) {
+		for ; at < to; at++ {
+			c := text[at]
+			switch o, cl := indexByte(opens, c), indexByte(closes, c); {
+			case o >= 0 && cl < 0:
+				depth++
+			case cl >= 0 && o < 0:
+				depth--
+				low = min(low, depth)
+			}
+		}
+	}
+	for _, t := range toks {
+		if to := min(t.End, len(text)); bracketToken(t.Kind) {
+			run(to)
+		} else {
+			at = max(at, to)
+		}
+	}
+	run(len(text))
+	return depth, low
+}
 
 // lineIndents keeps the indentation of the lines looked at, so that a
 // long way up to a header is read once, not at every frame.
@@ -197,10 +273,7 @@ func (ed *editor) hashSticky(h *hasher) {
 			h.int(t.End)
 			h.int(int(t.Kind))
 		}
-		depth, _ := ed.bracketDepth(line)
-		h.int(depth)
 		h.bool(line == cur)
-		ed.hashLineAnnotation(h, line)
 	}
 }
 
