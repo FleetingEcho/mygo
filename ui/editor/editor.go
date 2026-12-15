@@ -47,6 +47,7 @@ type options struct {
 	folding             bool
 	keepFoldMarkers     bool
 	activeLine          bool
+	plainBrackets       bool // no colors for the brackets by depth
 	cursorShape         CursorShape
 	fitContent          bool
 	placeholder         string
@@ -485,6 +486,7 @@ func (ed *editor) init(buf *Buffer, o options, t *ui.Theme) {
 	ed.theme = o.theme.resolve(t)
 	ed.view.setTheme(ed.theme)
 	ed.view.readOnly = o.readOnly
+	ed.view.plainBrackets = o.plainBrackets
 	ed.view.semantic.set(o.semantic)
 	if ed.view.buf != nil && ed.view.buf != buf {
 		ed.resetForBuffer()

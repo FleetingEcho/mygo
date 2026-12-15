@@ -776,6 +776,9 @@ func (ed *editor) rowKey(line int, g lineGeometry) uint64 {
 		h.int(int(t.Kind))
 	}
 	h.f32(l.rowHeight)
+	depth, known := ed.bracketDepth(line)
+	h.int(depth)
+	h.bool(known)
 	// Offsets relative to the line's start, which an edit above moves.
 	a, z := l.start, l.start+len(l.text)
 	for _, t := range v.semantic.between(a, z) {
