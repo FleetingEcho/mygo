@@ -2090,8 +2090,13 @@ func (el Element) Focus(options ...FocusOptions) {
 		moved := e.focused != id
 		// The ring shows as the last input left it, as the web's focus()
 		// shows it: after Tab or a key pressing a button, not after a
-		// press of the pointer, unless options say FocusVisible.
-		e.setFocus(id, e.focusVisible || len(options) > 0 && options[0].FocusVisible)
+		// press of the pointer, unless options say FocusVisible. Silent
+		// gives no ring at all.
+		visible := e.focusVisible || len(options) > 0 && options[0].FocusVisible
+		if len(options) > 0 && options[0].Silent {
+			visible = false
+		}
+		e.setFocus(id, visible)
 		if moved && e.focused == id && e.pressed == 0 && (len(options) == 0 || !options[0].PreventScroll) {
 			e.revealFocus = true
 			e.wake()
@@ -2108,6 +2113,9 @@ func (el Element) Focus(options ...FocusOptions) {
 type FocusOptions struct {
 	PreventScroll bool
 	FocusVisible  bool
+	// Silent gives focus without keyboard focus rings or tooltips, as when
+	// a pointer chooses where keyboard navigation should continue.
+	Silent bool
 }
 
 // Ref keeps the element in r, to reach it from elsewhere.

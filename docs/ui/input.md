@@ -158,6 +158,9 @@ scrolls enclosing scroll containers just enough to reveal the element.
   `ui.FocusOptions{FocusVisible: true}` shows its ring even after a click,
   as `focus({focusVisible: true})` does. Use it for focus that a gamepad or
   a remote moved. The next click that moves the focus hides the ring.
+  `ui.FocusOptions{Silent: true}` gives focus with no ring even after a key
+  was the last input, and no focus tooltip: for a pointer that chooses where
+  keyboard navigation continues from.
 - `el.AutoFocus()` gives the element the focus once it shows, as HTML's
   `autofocus`: the first field of a form, the button of a dialog.
 - `el.TabStop(false)` takes the focus from a click or `Focus` while Tab
