@@ -71,6 +71,10 @@ changing individual call sites, call
 `c.SetMenuPresentation(ui.PopoverMenus)` (see
 [every menu of a window](context-menu.md#every-menu-of-a-window)).
 
+`c.PopoverMenuOpen()` reports whether a menu is drawn in the window, and a
+binding, memo or effect reading it runs again as menus open and close: what a
+menu was opened from can stay shown, as controls that show under the pointer.
+
 A drawn menu opens below the button (or above it where the window lacks
 room), closes when the button is clicked again, and uses the same
 keyboard navigation as `PopoverMenu`: Up, Down, Home, End, Page Up, Page
