@@ -134,7 +134,7 @@ var uiNames = set(
 	"SpringOptions", "SquareCap", "Stats", "StepSlider", "Stepper", "Store", "StringValue",
 	"Stripes", "Super", "Switch", "SwitchBase", "SystemMenus", "TabPanels", "Table",
 	"TableColumn", "TableElement", "TableLayout", "Tabs", "TabsBase", "TabsParts",
-	"TakeTurn", "Tester", "TesterOptions", "Text", "TextAffinity", "TextArea",
+	"TakeTurn", "TestWebView", "Tester", "TesterOptions", "Text", "TextAffinity", "TextArea",
 	"TextAreaBase", "TextAreaBuffer", "TextAreaBufferBase", "TextAreaElement", "TextBuffer",
 	"TextCaretPosition", "TextChanges", "TextClient", "TextDownstream", "TextEdit",
 	"TextHighlight", "TextInput", "TextInputBase", "TextInputBuffer", "TextInputBufferBase",

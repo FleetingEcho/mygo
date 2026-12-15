@@ -822,12 +822,7 @@ func (e *engine) moveHover(id nodeID) {
 
 // hoverHas reports whether the chain of the hover holds r.
 func hoverHas(chain []movingRef, r movingRef) bool {
-	for _, c := range chain {
-		if c == r {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(chain, r)
 }
 
 // updateCursor shows the cursor of the innermost hovered node that sets
@@ -921,7 +916,6 @@ func (e *engine) pointerDown(p Point, button, clicks int, mods Modifiers) {
 	// A handle that moves the window (DragWindow) and takes nothing else
 	// moves it, or does what a double click on a title bar does.
 	if target != 0 && button == 0 && e.dragWin != nil && e.n(target).flags&(flagClickable|flagFocusable|flagTextInput|flagDragWindow) == flagDragWindow {
-		e.setFocus(0, false)
 		e.dragWin(target, clicks)
 		return
 	}

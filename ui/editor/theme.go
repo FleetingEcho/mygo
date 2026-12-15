@@ -191,6 +191,7 @@ func (ct *Theme) resolve(t *ui.Theme) *Theme {
 	fill(&out.StickyBorder, def.StickyBorder)
 	out.ActiveLineGutter = t.Resolve(out.ActiveLineGutter)
 	out.GutterBorder = t.Resolve(out.GutterBorder)
+	fill(&out.StickyBorder, def.StickyBorder)
 	fill(&out.Selection, def.Selection)
 	fill(&out.InactiveSelection, def.InactiveSelection)
 	fill(&out.Cursor, def.Cursor)

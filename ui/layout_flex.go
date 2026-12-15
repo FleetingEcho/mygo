@@ -728,10 +728,13 @@ func (e *engine) tryFastArrange(id nodeID, w, h float32, needSameHeight bool, de
 	if needSameHeight && row {
 		return false
 	}
+	if n.dirtyKid == dirtyKidSome {
+		return e.tryTextBatch(id, w, h, needSameHeight, depth)
+	}
 	c := n.dirtyKid
 	for c != 0 && e.n(c).kind == kindGroup {
 		gn := e.n(c)
-		if gn.dirty&dirtyLayout != 0 || gn.flags&(flagHidden|flagExiting) != 0 || gn.dirtyKid == 0 || gn.dirtyKid == dirtyKidMany {
+		if gn.dirty&dirtyLayout != 0 || gn.flags&(flagHidden|flagExiting) != 0 || gn.dirtyKid == 0 || gn.dirtyKid >= dirtyKidSome {
 			return false
 		}
 		c = gn.dirtyKid
@@ -960,7 +963,7 @@ func (e *engine) flex(id nodeID, s *cstyle, cw, ch float32, commit, sx, sy bool,
 	} else {
 		c = e.firstKid(id)
 	}
-	for ; c != 0; {
+	for c != 0 {
 		nextC := nodeID(0)
 		if commit {
 			nextC = e.nextKidCommit(c, id)
@@ -1724,7 +1727,7 @@ func (e *engine) isTightBoundary(id nodeID) bool {
 // running flex on their ancestors.
 func (e *engine) layoutTight() {
 	n := len(e.tightDirty)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		id := e.tightDirty[i]
 		bn := e.n(id)
 		if bn.flags&(flagRemoved|flagHidden|flagExiting) != 0 || !bn.laid || bn.deferred || bn.dirty&(dirtyLayout|dirtyLayout<<16) == 0 {
@@ -2045,4 +2048,43 @@ func stackOffset(a style.Alignment, free float32, rtl bool) float32 {
 		return 0
 	}
 	return 0
+}
+
+// tryTextBatch reuses the single-child checks for a small batch of direct
+// text leaves whose words changed, and not their places (dirtyKidSome).
+// Any change of height or new invalidation needs normal flex.
+func (e *engine) tryTextBatch(id nodeID, w, h float32, same bool, depth int) bool {
+	s := e.style(id)
+	sx, sy := s.scrolls()
+	if sx || !sy || s.Direction == style.Horizontal {
+		return false
+	}
+	var kids [16]nodeID
+	count := 0
+	for c := e.n(id).first; c != 0; c = e.n(c).next {
+		n := e.n(c)
+		if !layoutDirty(n) {
+			continue
+		}
+		if count == len(kids) || n.kind != kindText || n.first != 0 || n.flags != 0 || n.deferred || !n.laid || e.ext[c] != nil {
+			return false
+		}
+		kids[count] = c
+		count++
+	}
+	if count < 2 {
+		return false
+	}
+	for _, c := range kids[:count] {
+		n := e.n(id)
+		n.dirty |= dirtyLayout << 16
+		n.dirtyKid = c
+		if !e.tryFastArrange(id, w, h, same, depth) || layoutDirty(e.n(id)) {
+			n = e.n(id)
+			n.dirty |= dirtyLayout << 16
+			n.dirtyKid = dirtyKidMany
+			return false
+		}
+	}
+	return true
 }

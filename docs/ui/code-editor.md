@@ -228,9 +228,12 @@ st.OnInput = func(ev editor.InputEvent) bool {
   scroll; clicking one brings its line into the text. Brackets make the
   scopes, or indentation in a language of `IndentScopes`, as Python and
   YAML.
-- `ReadOnly`, `Placeholder`, `Label`, `NoAutoClose`, `NoFolding`,
-  `NoActiveLine`, `NoScrollPastEnd`, `ScrollMargin` (3 when zero; negative
-  removes margin).
+- `KeepFoldMarkers` keeps fold markers visible when the pointer leaves the
+  gutter. By default only folded lines keep their markers. `NoFolding`
+  turns folding off and hides them all.
+- `ReadOnly`, `Placeholder`, `Label`, `NoAutoClose`, `NoActiveLine`,
+  `NoScrollPastEnd`, `ScrollMargin` (3 when zero; negative removes
+  margin).
 - `NoExtendCommentsAtEnd` leaves a line comment when Enter is pressed at
   its end: the new line keeps the indentation, without the comment's
   marker. Enter before the rest of a comment still keeps that rest
@@ -437,7 +440,20 @@ st.SetBlocks(blocks)
 ```
 
 Only blocks in view are built; `Height` estimates off-screen height until
-measured. Pairing a `Block` with an empty `Replacement` spanning full lines
+measured. Setting blocks again rebuilds their elements with `Content`,
+unless a block has a `Key`: a block set again with the same `Key`, even on
+another line, keeps its element and what it holds, such as an input's
+focus and caret, and `Content` doesn't run again:
+
+```go
+st.SetBlocks([]editor.Block{{
+	Line: cell.Line, Key: cell.ID, Interactive: true,
+	Content: func(e ui.Element, b editor.Block) {
+		e.Children(func() { ui.TextInput(cell.Draft) })
+	},
+}})
+```
+ Pairing a `Block` with an empty `Replacement` spanning full lines
 shows the block in place of those lines (as in
 [`examples/code-editor/preview.go`](../../examples/code-editor/preview.go)).
 

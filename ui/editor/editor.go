@@ -45,6 +45,7 @@ type options struct {
 	autoClose           bool
 	noCommentAtEnd      bool
 	folding             bool
+	keepFoldMarkers     bool
 	activeLine          bool
 	cursorShape         CursorShape
 	fitContent          bool
@@ -300,8 +301,15 @@ type editor struct {
 	// it was bumped for.
 	changes    *reactive.Signal[uint64]
 	changedKey uint64
-	focused    bool // the editor and its window have the keyboard
-	blinkStart time.Time
+	// scrollChanges is bumped when the scroll offsets or visible line range
+	// change, for bindings reading ScrollY, ScrollX, MaxScrollX or
+	// VisibleLines (trackScroll), made as one does; scrollKey is what it
+	// was bumped for. Kept separate from changes so scrolling does not run
+	// bindings that only follow text or selections.
+	scrollChanges *reactive.Signal[uint64]
+	scrollKey     scrollSnapshot
+	focused       bool // the editor and its window have the keyboard
+	blinkStart    time.Time
 	// The retained view (mount.go): the window's context, the State, the
 	// editor's element, its overlay of carets and scroll bars, the rows of
 	// the lines in view and the layout that placed them last, what the
@@ -607,8 +615,18 @@ func (ed *editor) wordChars() string {
 func (ed *editor) sync() {
 	f := &ed.find
 	searched := !f.stale && f.version == ed.view.version
-	ed.view.sync(func(cs []change) {
+	oldText, oldVersion, oldHLGen := ed.view.text, ed.view.version, ed.view.hlGen
+	var singleChange change
+	var singleOK bool
+	batches := 0
+	inLog := ed.view.sync(func(cs []change) {
 		ed.lineAnnotations = nil
+		batches++
+		if batches == 1 && len(cs) == 1 {
+			singleChange, singleOK = cs[0], true
+		} else {
+			singleOK = false
+		}
 		if ed.snippet != nil && !ed.snippet.moved(cs) {
 			ed.snippet = nil
 		}
@@ -662,6 +680,9 @@ func (ed *editor) sync() {
 	})
 	if searched && !f.stale {
 		f.version = ed.view.version
+	}
+	if inLog && singleOK {
+		ed.advanceBracketCache(oldText, oldVersion, oldHLGen, singleChange)
 	}
 	ed.sels = mergeSels(ed.sels)
 }
@@ -1085,8 +1106,8 @@ func (ed *editor) doReveal() {
 	margin := min(float64(ed.o.scrollMargin)*lh, max(0, (h-height)/2))
 	// Above, the headers pinned over the text take of the margin.
 	above := margin
-	if ed.o.decor == nil && !ed.o.fitContent {
-		pinned := float64(len(ed.scopeHeaders(line))) * lh
+	if ed.o.stickyScroll && ed.o.decor == nil && !ed.o.fitContent {
+		pinned := float64(min(stickyRows, len(ed.scopeHeaders(line)))) * lh
 		above = max(above, min(pinned, max(0, (h-height)/2)))
 	}
 	switch mode {

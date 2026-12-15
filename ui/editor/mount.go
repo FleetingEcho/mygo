@@ -109,7 +109,7 @@ func (ed *editor) mount(c *ui.Context, st *State, buf *Buffer, opts func() optio
 		ed.mountParts(c)
 	})
 	root.Placer(ed)
-	ed.unwatch = buf.watch(ed.watchBuffer)
+	ed.unwatch = buf.watch(ed.watchBuffer(c))
 	ui.OnCleanup(func() {
 		if ed.mounts == mount {
 			ed.detach()
@@ -134,7 +134,7 @@ func (ed *editor) setBuffer(buf *Buffer) {
 	ed.view.setBuffer(buf)
 	ed.sync()
 	if ed.c != nil && buf != nil {
-		ed.unwatch = buf.watch(ed.watchBuffer)
+		ed.unwatch = buf.watch(ed.watchBuffer(ed.c))
 	}
 }
 
@@ -150,15 +150,26 @@ func (ed *editor) detach() {
 	ed.rows = nil
 }
 
-// watchBuffer hears of the buffer's edits, from any goroutine, and of
-// what its highlighter found: the editor follows them in the next frame.
-func (ed *editor) watchBuffer(edit bool) {
-	c := ed.c
+// watchBuffer returns what hears of the buffer's edits, from any
+// goroutine, and of what its highlighter found: the editor follows them
+// in the next frame. It posts to c, the editor's as it starts watching,
+// as ed.c changes on the main thread only.
+func (ed *editor) watchBuffer(c *ui.Context) func(edit bool) {
+	return func(edit bool) {
+		ed.followBuffer(c, edit)
+	}
+}
+
+// followBuffer has the editor follow an edit of its buffer, or what its
+// highlighter found, in the next frame of c. A post that comes as the
+// editor detaches, or once it is mounted elsewhere, finds ed.c no longer
+// c and leaves it.
+func (ed *editor) followBuffer(c *ui.Context, edit bool) {
 	if c == nil {
 		return
 	}
 	c.Post(func() {
-		if ed.c == nil {
+		if ed.c != c {
 			return
 		}
 		if edit && ed.view.buf != nil && ed.view.version == ed.view.buf.Version() {
@@ -235,6 +246,45 @@ func (ed *editor) notifyChanges() {
 	if h != ed.changedKey {
 		ed.changedKey = h
 		ed.changes.Set(ed.changes.Peek() + 1)
+	}
+}
+
+type scrollSnapshot struct {
+	scrollY float64
+	scrollX float32
+	maxX    float32
+	shown   [2]int
+}
+
+func (ed *editor) scrollState() scrollSnapshot {
+	return scrollSnapshot{
+		scrollY: ed.scrollY,
+		scrollX: ed.scrollX,
+		maxX:    ed.laidScrollX(),
+		shown:   ed.shown,
+	}
+}
+
+// trackScroll has a binding reading the editor's scroll offsets or visible
+// lines follow them (State.ScrollY, ScrollX, MaxScrollX, VisibleLines).
+func (ed *editor) trackScroll() {
+	if ed.scrollChanges == nil {
+		ed.scrollChanges = reactive.NewSignal(uint64(0)).OwnedWrite()
+		ed.scrollKey = ed.scrollState()
+	}
+	ed.scrollChanges.Get()
+}
+
+// notifyScroll runs the bindings following the editor's scroll or viewport
+// when ScrollY, ScrollX, MaxScrollX or VisibleLines changed: none until one
+// reads them.
+func (ed *editor) notifyScroll() {
+	if ed.scrollChanges == nil {
+		return
+	}
+	if cur := ed.scrollState(); cur != ed.scrollKey {
+		ed.scrollKey = cur
+		ed.scrollChanges.Set(ed.scrollChanges.Peek() + 1)
 	}
 }
 
@@ -407,6 +457,7 @@ func (ed *editor) Place(w, h float32) {
 	if ed.afterPlace != nil {
 		ed.afterPlace()
 	}
+	ed.notifyScroll()
 	if v.approx || more {
 		// The highlighter or the wraps have more to do: another frame
 		// shows what they find.
@@ -755,10 +806,10 @@ func (ed *editor) rowKey(line int, g lineGeometry) uint64 {
 			h.color(m.Color)
 		}
 	}
-	if ed.o.folding && ed.o.decor == nil {
-		h.bool(ed.isFolded(line))
-		hovered := ed.pointerIn && ed.pointer.X < ed.gutterW
-		h.bool(hovered && ed.foldable(line))
+	folded, visible := ed.foldMarker(line)
+	h.bool(visible)
+	if visible {
+		h.bool(folded)
 		h.bool(line == ed.hoverLine)
 	}
 	if ed.gitDiff != nil {
