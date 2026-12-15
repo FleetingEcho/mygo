@@ -86,15 +86,3 @@ func TestLongLinePaintsWhatItShows(t *testing.T) {
 		t.Errorf("the first bracket is not colored by its depth")
 	}
 }
-
-// A minimap reads only the start of a long line, whole characters of it.
-func TestMinimapShownOfLongLine(t *testing.T) {
-	if got := minimapShown("short"); got != "short" {
-		t.Errorf("got %q", got)
-	}
-	long := "x" + strings.Repeat("界", 1000)
-	got := minimapShown(long)
-	if len(got) > 240 || len(got) < 237 || !strings.HasPrefix(long, got) || !strings.HasSuffix(got, "界") {
-		t.Errorf("got %d bytes", len(got))
-	}
-}

@@ -55,11 +55,11 @@ func bracketToken(k TokenKind) bool {
 	return k != TokenString && k != TokenComment && k != TokenRegexp && k != TokenEscape && k != TokenCode
 }
 
-// walkBrackets calls fn for each bracket of one line of code, outside
+// walkBracketsEach calls fn for each bracket of one line of code, outside
 // the tokens that are not code, with the depth of its pair: a closing
 // bracket takes its opener's. From depth, it returns the depth the line
 // ends at, and the lowest it comes down to.
-func walkBrackets(text string, toks []Token, opens, closes string, depth int, fn func(at, depth int)) (end, low int) {
+func walkBracketsEach(text string, toks []Token, opens, closes string, depth int, fn func(at, depth int)) (end, low int) {
 	low = depth
 	at := 0
 	run := func(to int) {
@@ -89,54 +89,6 @@ func walkBrackets(text string, toks []Token, opens, closes string, depth int, fn
 	}
 	run(len(text))
 	return depth, low
-}
-
-// bracketDepthLines bounds how far into a text the depths of brackets
-// are worked out: lines past it have no rainbow and pin no headers.
-const bracketDepthLines = 50_000
-
-// bracketDepths is how deep the brackets nest at each line's start,
-// worked out a line at a time as the lines are shown.
-type bracketDepths struct {
-	// starts holds the depth of each line's start from the first through
-	// the last it holds, and lows the lowest each line comes down to.
-	starts, lows []int
-}
-
-// invalidate takes the depths after the start of line as unknown: a
-// change leaves the depth the line it starts at started with.
-func (d *bracketDepths) invalidate(line int) {
-	if line+1 < len(d.starts) {
-		d.starts, d.lows = d.starts[:line+1], d.lows[:line]
-	}
-}
-
-// of returns how deep the brackets nest at the start of line, and false
-// when that is not known: past bracketDepthLines, or past what the
-// highlighter has read.
-func (d *bracketDepths) of(v *view, line int, opens, closes string) (int, bool) {
-	if line < 0 || line >= v.text.LineCount() || line > bracketDepthLines {
-		return 0, false
-	}
-	if len(d.starts) == 0 {
-		d.starts = append(d.starts, 0)
-	}
-	for len(d.starts) <= line {
-		i := len(d.starts) - 1
-		if th, ok := v.hl.(*tokenHighlighter); ok {
-			if _, known := th.stateOf(i); !known {
-				return 0, false
-			}
-		}
-		s := v.text.Line(i)
-		var toks []Token
-		if hasAnyByte(s, opens, closes) {
-			toks = v.lineTokens(i, s)
-		}
-		end, low := walkBrackets(s, toks, opens, closes, d.starts[i], nil)
-		d.starts, d.lows = append(d.starts, end), append(d.lows, low)
-	}
-	return d.starts[line], true
 }
 
 // bracketDepth is the depth at the start of line, as of knows it.
@@ -176,7 +128,7 @@ func (v *view) rainbowBrackets(l *lineLayout, from, to int, out *runColors) {
 	if !c.ok || c.depth != depth || c.theme != v.theme {
 		*c = rainbowSpans{spans: c.spans[:0], depth: depth, theme: v.theme, ok: l.exact}
 		n := len(v.theme.Brackets)
-		walkBrackets(l.text, l.toks, opens, closes, depth, func(at, d int) {
+		walkBracketsEach(l.text, l.toks, opens, closes, depth, func(at, d int) {
 			if a, b := l.toDisp(at, false), l.toDisp(at+1, false); a < b {
 				c.spans = append(c.spans, colorSpan{a, b, v.theme.Brackets[(d%n+n)%n]})
 			}
