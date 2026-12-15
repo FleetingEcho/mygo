@@ -240,7 +240,7 @@ func (d *DiffState) placing(ed *editor, w, h float32) {
 		d.oldView.setWrap(ed.view.wrap, ed.view.wrapWidth)
 		d.prepare()
 		ed.layout(w, h, scale)
-		if k := d.takeKept(); k != nil {
+		if k := d.takeKept(); k != nil && ed.reveal == revealNone {
 			ed.setScroll(d.LineTop(DiffOld, k.line) - k.at)
 		}
 		return
@@ -583,9 +583,6 @@ func (d *DiffState) placeSeparators(ed *editor, x, width float32, side int) {
 			key = fmt.Sprint("header ", b.hunk, " ", s.Header, " ", s.oldWidth)
 		default:
 			return
-		}
-		if side >= 0 {
-			key = fmt.Sprint(key, " side ", side)
 		}
 		// Made again as the theme changes, whose colors it is built
 		// with.
