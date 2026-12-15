@@ -36,8 +36,8 @@ type Theme struct {
 	StickyBorder style.Color
 	// MatchingBracket outlines the brackets around the caret.
 	MatchingBracket style.Color
-	// Brackets colors the brackets of each nesting depth, around again
-	// from the fourth pair: the rainbow of bracket pairs.
+	// Brackets colors the brackets by how deep their pairs nest, starting
+	// over past the fourth, in an editor with BracketColors.
 	Brackets [4]style.Color
 	// Match highlights the matches of the find bar, CurrentMatch the one
 	// chosen; Occurrence other occurrences of the selected text.

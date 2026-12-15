@@ -29,8 +29,8 @@ type view struct {
 	hl       Highlighter // the buffer's, as of the last frame
 	hlGen    int         // counts the highlighters the view had
 	readOnly bool
-	// plainBrackets keeps the brackets in their tokens' color.
-	plainBrackets bool
+	// bracketColors colors the brackets by their depth.
+	bracketColors bool
 	// depths are how deep the brackets nest at the lines, and indents
 	// those of the lines, for the headers of scopes.
 	depths  bracketDepths
@@ -834,6 +834,7 @@ func (v *view) line(n int) *lineLayout {
 			// A guess: the highlighter may know better now. The layout
 			// depends on the tokens only through their faces.
 			l.toks, l.exact = v.tokens(n, l.text, l.toks[:0])
+			l.rainbow.ok = false
 			if v.styled {
 				v.faceScratch = v.facesOf(l, v.faceScratch[:0])
 				if !slices.Equal(v.faceScratch, l.faces) {
@@ -1835,8 +1836,9 @@ func (v *view) colorsOf(l *lineLayout, out *runColors) {
 		out.ends = append(out.ends, l.toDisp(t.End, false))
 		out.colors = append(out.colors, v.theme.TokenColor(t.Kind))
 	}
-	// Brackets of nested pairs take the color of their depth.
-	v.rainbowBrackets(l, 0, len(l.disp), out)
+	if v.bracketColors {
+		v.rainbowBrackets(l, out)
+	}
 	lineEnd := l.start + len(l.text)
 	for _, token := range v.semantic.between(l.start, lineEnd) {
 		start, end := max(token.Start, l.start), min(token.End, lineEnd)
