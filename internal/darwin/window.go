@@ -114,6 +114,9 @@ type window struct {
 	// Space empty; enteringFullScreen that it is on its way in, when
 	// AppKit ignores toggleFullScreen: (endEnteringFullScreen).
 	hideAfterFullScreen, enteringFullScreen bool
+	// leavingFullScreen tells that the window is on its way out of full
+	// screen, its traffic lights back before its style says so (TitleBar).
+	leavingFullScreen bool
 	// onTop is what AlwaysOnTop asked for, which the window's level
 	// follows, or its parent's when higher (applyLevel). attached tells
 	// that a child window is an AppKit child window of its parent, which
@@ -1938,9 +1941,11 @@ func (w *window) hiddenTitleBar() bool {
 // button: ControlsLeft) and from the top edge to their bottom
 // edge, in the title bar, which is as tall as the window's own or, with
 // TrafficLightPosition, leaves as much room below them as above. They hide
-// in full screen, and with HideWindowButtons.
+// in full screen, and with HideWindowButtons. They show again as the window
+// starts to leave full screen, and take their room from then on.
 func (w *window) TitleBar() platform.TitleBar {
-	if !w.hiddenTitleBar() || w.closed || w.hasStyle(styleFullScreen) || w.opts.HideWindowButtons {
+	if !w.hiddenTitleBar() || w.closed || w.opts.HideWindowButtons ||
+		w.hasStyle(styleFullScreen) && !w.leavingFullScreen {
 		return platform.TitleBar{}
 	}
 	closeBtn := send(w.win, "standardWindowButton:", 0)
@@ -1970,6 +1975,15 @@ func (w *window) TitleBar() platform.TitleBar {
 		Left:         int(math.Ceil(z.Origin.X + z.Size.Width)),
 		Bottom:       int(math.Ceil(frame.Size.Height - lights.Origin.Y)),
 		ControlsLeft: int(math.Floor(lights.Origin.X)),
+	}
+}
+
+// setLeavingFullScreen says whether the window is on its way out of full
+// screen, and tells the view of the room its traffic lights then take.
+func (w *window) setLeavingFullScreen(leaving bool) {
+	w.leavingFullScreen = leaving
+	if w.hiddenTitleBar() && !w.closed {
+		w.h.TitleBarChanged()
 	}
 }
 
@@ -2969,8 +2983,14 @@ func registerWindowClasses() {
 					}
 				}
 			}),
+			method("windowWillExitFullScreen:", func(self id, _ objc.SEL, n id) {
+				if w := b().windowFor(self); w != nil {
+					w.setLeavingFullScreen(true)
+				}
+			}),
 			method("windowDidExitFullScreen:", func(self id, _ objc.SEL, n id) {
 				if w := b().windowFor(self); w != nil {
+					w.leavingFullScreen = false
 					w.leftFullScreen()
 					w.layoutTrafficLights()
 					w.h.LeftFullScreen()
@@ -2982,6 +3002,7 @@ func registerWindowClasses() {
 			}),
 			method("windowDidFailToExitFullScreen:", func(self id, _ objc.SEL, win id) {
 				if w := b().windowFor(self); w != nil {
+					w.setLeavingFullScreen(false)
 					w.hideLeftFullScreen() // still in it, but hidden all the same
 				}
 			}),
