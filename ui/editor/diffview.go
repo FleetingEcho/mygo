@@ -78,6 +78,10 @@ type DiffState struct {
 	// as State's do unless NoScrollPastEnd, so that GoToHunk can bring a
 	// change near the end to the middle of the view too.
 	ScrollPastEnd bool
+	// NoCaretFind opens the find bar without the word at the caret: only
+	// a selection seeds its query. A caret in a diff is often where it was
+	// left, not on something to search for.
+	NoCaretFind bool
 	// KeepScrollbars and NoScrollbars are those of State: the scroll
 	// bars stay with the pointer away, or are taken away with their room.
 	KeepScrollbars bool
@@ -103,6 +107,8 @@ type DiffState struct {
 	// a unified view too. RenderLineActions is given the element placed
 	// there to fill, once as it comes into view: give an action another
 	// Key for another look.
+	// Flagged marks lines of the sides, in the warning color.
+	Flagged           []DiffFlag
 	LineActions       []DiffLineAction
 	RenderLineActions func(bar ui.Element, a DiffLineAction)
 	// LineSelection lets the numbers of lines be clicked and dragged to
@@ -175,8 +181,10 @@ type DiffState struct {
 	revealedVer uint64
 	revealedOf  *Buffer
 	expandV     int
-	selected    DiffLineRange
-	hasSel      bool
+	// keep is the line the next layout leaves where it was in the view.
+	keep     *keptLine
+	selected DiffLineRange
+	hasSel   bool
 	// extraSel are further ranges painted as selected, beside the one the
 	// clicks and keys extend (SetExtraSelectedLines).
 	extraSel []DiffLineRange
@@ -310,6 +318,14 @@ type DiffLineAction struct {
 	Key  any
 }
 
+// DiffFlag marks the lines First to Last, from 0, of a side as ones to look
+// at, as the lines of a merge conflict: their numbers and gutter take the
+// warning color and their sign is "!".
+type DiffFlag struct {
+	Side        DiffSide
+	First, Last int
+}
+
 // DiffHunk is a change: the old lines OldStart to OldEnd, exclusive,
 // replaced by the new lines NewStart to NewEnd.
 type DiffHunk struct {
@@ -429,6 +445,10 @@ func (d *DiffState) CollapseAll() {
 	d.revealed = nil
 	d.expandV++
 }
+
+// Expanded reports whether unchanged lines are shown that CollapseAll
+// would collapse again: expanded by their separators, or by ExpandAll.
+func (d *DiffState) Expanded() bool { return d.ExpandUnchanged || len(d.revealed) > 0 }
 
 // SelectedLines returns the lines selected by their numbers, and whether
 // there are.
@@ -664,6 +684,17 @@ func (d *DiffState) Run(cmd Command) bool {
 	return ed.retry(func() bool { return ed.run(cmd) })
 }
 
+// BarOpen reports whether a find or go-to-line bar shows over the view,
+// so an app can keep what it floats over the diff out of the bar's way.
+func (d *DiffState) BarOpen() bool {
+	for i := range d.eds {
+		if d.eds[i].find.open || d.eds[i].goTo.open {
+			return true
+		}
+	}
+	return false
+}
+
 // Find opens the find bar of the active side's editor (ActiveSide) with
 // query, and selects its first match after the caret.
 func (d *DiffState) Find(query string) {
@@ -774,6 +805,7 @@ func (d *DiffState) sideOptions(old bool) options {
 		theme: d.Theme, bindings: d.Bindings, multiCursorModifier: d.MultiCursorModifier, fitContent: d.FitContent, minDigits: digits,
 		scrollPastEnd:  d.ScrollPastEnd && !d.FitContent,
 		keepScrollbars: d.KeepScrollbars, hideScrollbars: d.NoScrollbars,
+		noCaretFind:   d.NoCaretFind,
 		renderFindBar: d.RenderFindBar, renderGoToLine: d.RenderGoToLine,
 	}
 	o.scrollMargin = defaultScrollMargin
@@ -852,6 +884,12 @@ func (d *DiffState) fit() {
 	}
 }
 
+// keptLine is a line of Old and how far below the view's top it was.
+type keptLine struct {
+	line int
+	at   float64
+}
+
 // expand reveals lines of the gap starting at old line a: at its top,
 // below the change before it (dir 1), at its bottom (dir -1), or all.
 func (d *DiffState) expand(a int, dir int, all bool) {
@@ -868,6 +906,14 @@ func (d *DiffState) expand(a int, dir int, all bool) {
 			to = min(to, from+n-1)
 		default:
 			from = max(from, to-n+1)
+		}
+		// Lines revealed above what is read, as those before the first
+		// change or right above the change below, come in above the view:
+		// the line after the gap stays where it is (placing). Others come
+		// in below the lines above them, which do not move.
+		after := g.hideA + g.hidden
+		if (g.hideA == 0 || dir < 0 && !all) && !d.FitContent && after < d.Old.LineCount() {
+			d.keep = &keptLine{after, d.LineTop(DiffOld, after) - d.ScrollY()}
 		}
 		d.revealed = mergeSpans(append(d.revealed, lineSpan{from, to}))
 		d.expandV++
