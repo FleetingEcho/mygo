@@ -71,9 +71,12 @@ changing individual call sites, call
 `c.SetMenuPresentation(ui.PopoverMenus)` (see
 [every menu of a window](context-menu.md#every-menu-of-a-window)).
 
-`c.PopoverMenuOpen()` reports whether a menu is drawn in the window, and a
-binding, memo or effect reading it runs again as menus open and close: what a
-menu was opened from can stay shown, as controls that show under the pointer.
+`c.PopoverMenuOpen()` reports whether a menu shows drawn in the window,
+whichever element it is of: an app showing controls on the row under the
+pointer keeps them there until the menu opened from the row closes. A
+binding, memo or effect reading it runs again as that changes. The menus
+the system shows do not count. To know of one button's menu alone, give it
+`Open` (see [below](#placement-opening-and-styling)).
 
 A drawn menu opens below the button (or above it where the window lacks
 room), closes when the button is clicked again, and uses the same

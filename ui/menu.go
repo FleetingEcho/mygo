@@ -400,13 +400,17 @@ func (c *Context) SetMenuPresentation(p MenuPresentation) {
 	}
 }
 
-// PopoverMenuOpen reports whether a menu is drawn in the window for an
-// element: a PopoverMenu, a PopoverMenuButton's, or a ContextMenu's or
-// Menu's while the window draws its menus. A binding, memo or effect
-// reading it runs again as menus open and close, so that what a menu was
-// opened from stays, as controls that show under the pointer.
+// PopoverMenuOpen reports whether an element's menu shows drawn in the
+// window: a PopoverMenu, a PopoverMenuButton's, or a ContextMenu's or
+// Menu's while the window draws its menus, whichever element it is of.
+// The menus the system shows do not count, nor those of MenuBase and
+// ContextMenuBase, which have a signal of the app's. A binding, memo or
+// effect reading it runs again as it changes: an app showing controls on
+// the row under the pointer keeps them there until the menu opened from
+// the row closes. Whether one button's menu shows is its
+// PopoverMenuButtonOptions.Open.
 func (c *Context) PopoverMenuOpen() bool {
-	readChanges(&c.e.menuSig)
+	readWindowValue(&c.e.menuSig)
 	t, _ := c.e.menuOpen.(*menuTrigger)
 	return t != nil && t.dm != nil
 }
@@ -749,9 +753,9 @@ func (t *menuTrigger) show(p Point, keys bool) {
 		t.dm = nil
 		if o, _ := e.menuOpen.(*menuTrigger); o == t {
 			e.menuOpen = nil
-			e.changed(e.menuSig)
 		}
 		t.open.Set(false)
+		e.changed(e.menuSig)
 	}}
 	// A press outside closes it and goes on to what it is on: a
 	// right-click elsewhere opens the menu there, a press on a button
