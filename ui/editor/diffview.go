@@ -100,6 +100,10 @@ type DiffState struct {
 	// or the caret's, which put the old lines back in New, or make the
 	// new lines Old's, as an agent's changes are reviewed.
 	HunkActions bool
+	// HunkActionsOnCaret keeps the actions on the change the caret is in
+	// while the pointer is over none and the viewer has no focus, as when
+	// an app steps from change to change with its own buttons or keys.
+	HunkActionsOnCaret bool
 	// LineActions show what RenderLineActions makes at the right edge of
 	// the row of a line of a side, as the buttons a merge tool puts on a
 	// conflict marker: they take no room of their own and follow the line
@@ -1024,7 +1028,7 @@ func (d *DiffState) activeHunk() int {
 		}
 	}
 	ed := &d.eds[1]
-	if ed.focused && len(ed.sels) > 0 {
+	if (ed.focused || d.HunkActionsOnCaret) && len(ed.sels) > 0 {
 		line := ed.view.text.LineOf(ed.primary().head)
 		return d.model.hunkAtNew(line)
 	}

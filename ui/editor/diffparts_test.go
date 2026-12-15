@@ -113,3 +113,32 @@ func TestExpandUpKeepsTheViewInPlace(t *testing.T) {
 		}
 	}
 }
+
+// An app that steps between changes with its own buttons moves the caret
+// without focusing the viewer: the actions follow it when asked to.
+func TestHunkActionsFollowTheCaretWithoutFocus(t *testing.T) {
+	d := &DiffState{Old: NewBuffer("a\nb\nc\nd\ne\nf\ng"), New: NewBuffer("a\nB\nc\nd\ne\nF\ng"), HunkActions: true}
+	tt := newTester(func() {
+		DiffView(d).Style(fillStyle)
+	}, 900, 500)
+	tt.Frame()
+	if len(d.Hunks()) != 2 {
+		t.Fatalf("hunks %v", d.Hunks())
+	}
+	d.GoToHunk(1)
+	tt.Frame()
+	if got := d.activeHunk(); got != -1 {
+		t.Fatalf("an unfocused viewer showed the actions on change %d", got)
+	}
+	d.HunkActionsOnCaret = true
+	d.GoToHunk(0)
+	tt.Frame()
+	if got := d.activeHunk(); got != 0 {
+		t.Fatalf("the actions did not follow the caret to change 0: %d", got)
+	}
+	d.GoToHunk(1)
+	tt.Frame()
+	if got := d.activeHunk(); got != 1 {
+		t.Fatalf("the actions did not follow the caret to change 1: %d", got)
+	}
+}
