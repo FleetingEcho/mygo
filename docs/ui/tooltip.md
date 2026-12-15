@@ -39,8 +39,8 @@ ui.Button("Commit").
   [`TooltipPlacement` and `TooltipFollowsPointer`](#placement) place it
   otherwise.
 - **Dismissal.** Moving the pointer off the element hides the tip. Pressing
-  the element or pressing Escape hides it until the pointer (or focus) leaves
-  and returns.
+  the element, pressing Escape or scrolling the wheel or touchpad hides it until
+  the pointer (or focus) leaves and returns.
 - **Nesting and disabled elements.** Over nested elements, the innermost
   element's tip shows, and only one tip shows at a time. A disabled element
   still shows its tip under the pointer so it can explain why it is
