@@ -2090,11 +2090,10 @@ func (el Element) Focus(options ...FocusOptions) {
 		moved := e.focused != id
 		// The ring shows as the last input left it, as the web's focus()
 		// shows it: after Tab or a key pressing a button, not after a
-		// press of the pointer, unless options say FocusVisible. Silent
-		// gives no ring at all.
-		visible := e.focusVisible || len(options) > 0 && options[0].FocusVisible
-		if len(options) > 0 && options[0].Silent {
-			visible = false
+		// press of the pointer, unless options say otherwise.
+		visible := e.focusVisible
+		if len(options) > 0 {
+			visible = (visible || options[0].FocusVisible) && !options[0].NoRing
 		}
 		e.setFocus(id, visible)
 		if moved && e.focused == id && e.pressed == 0 && (len(options) == 0 || !options[0].PreventScroll) {
@@ -2110,12 +2109,18 @@ func (el Element) Focus(options ...FocusOptions) {
 // would, also when the last input was the pointer: a focus moved by a
 // gamepad or a remote, which the app handles itself. The next press of
 // the pointer that moves the focus hides it.
+//
+// NoRing gives the focus with no ring, no FocusVisible style and no
+// tooltip, also when the last input was the keyboard's, as focusVisible:
+// false does on the web: for a pointer that chooses where the keyboard
+// goes on from without moving the focus itself, as it enters a row,
+// presses its secondary button on it or presses one that keeps the focus
+// where it is (KeepFocus). The next Tab shows the ring again. It wins over
+// FocusVisible.
 type FocusOptions struct {
 	PreventScroll bool
 	FocusVisible  bool
-	// Silent gives focus without keyboard focus rings or tooltips, as when
-	// a pointer chooses where keyboard navigation should continue.
-	Silent bool
+	NoRing        bool
 }
 
 // Ref keeps the element in r, to reach it from elsewhere.
