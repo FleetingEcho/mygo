@@ -136,7 +136,8 @@ type view struct {
 type inlay struct {
 	at       int
 	text     string
-	kind     int // 0 a hint, 1 a suggestion, inlayNoNewline a diff's mark, inlayTrailing text at a line's end
+	kind     int  // 0 a hint, 1 a suggestion, inlayNoNewline a diff's mark, inlayTrailing text at a line's end
+	suffix   bool // as Inlay.Suffix
 	ellipsis string
 }
 
@@ -182,7 +183,7 @@ type dispSeg struct {
 	kind     uint8
 	inlay    int
 	rep      int  // the replacement, in lineLayout.reps
-	ghost    bool // a suggestion or trailing text, which a caret at it shows before
+	ghost    bool // a suggestion, trailing text or a suffix hint, which a caret at it shows before
 }
 
 const (
@@ -1142,7 +1143,7 @@ func (v *view) display(l *lineLayout) {
 				continue
 			}
 			flush(at)
-			l.segs = append(l.segs, dispSeg{disp: b.Len(), from: at, to: at, kind: segInlay, inlay: ii, ghost: in.kind == 1 || in.kind == inlayTrailing})
+			l.segs = append(l.segs, dispSeg{disp: b.Len(), from: at, to: at, kind: segInlay, inlay: ii, ghost: in.kind == 1 || in.kind == inlayTrailing || in.suffix})
 			b.WriteString(in.text)
 			col += utf8.RuneCountInString(in.text)
 			ii++
@@ -1214,6 +1215,25 @@ func (v *view) inlaysIn(a, b int) []inlay {
 	return v.inlays[i:j]
 }
 
+// selectionSpan returns the displayed bytes a selection of the line's
+// bytes a to b covers: the hints between them, not those at either end. A
+// replacement a or b is inside is covered whole.
+func (l *lineLayout) selectionSpan(a, b int) (int, int) {
+	da, db := l.toDisp(a, false), l.toDisp(b, true)
+	for i, s := range l.segs {
+		if s.kind != segInlay {
+			continue
+		}
+		if s.from == a {
+			da = max(da, s.disp+segLen(l, i))
+		}
+		if s.from == b {
+			db = min(db, s.disp)
+		}
+	}
+	return da, db
+}
+
 // toDisp maps a byte of the line to its displayed byte; after places an
 // offset at an inlay after it, and one inside a replacement after what it
 // shows, else before.
@@ -1226,6 +1246,11 @@ func (l *lineLayout) toDisp(col int, after bool) int {
 		s := l.segs[i]
 		switch s.kind {
 		case segText:
+			// Text starting at col yields to a ghost just before it, which
+			// a caret at col shows before.
+			if col == s.from && i > 0 && l.segs[i-1].kind == segInlay && l.segs[i-1].ghost && l.segs[i-1].from == col {
+				continue
+			}
 			if col >= s.from && col <= s.to {
 				return s.disp + col - s.from
 			}

@@ -809,3 +809,52 @@ func TestReplaceAllBatches(t *testing.T) {
 		t.Fatal("redo did not restore the replacements")
 	}
 }
+
+// A selection does not cover a hint at either of its ends, only those
+// inside it.
+func TestSelectionSkipsEndHints(t *testing.T) {
+	ct := newEditorTest(t, "", "|foo(x)")
+	ct.st.SetInlays([]Inlay{{Offset: 3, Text: ": T"}, {Offset: 4, Text: "n: "}})
+	ct.tt.Frame()
+	l := ct.st.ed.view.line(0)
+	for _, c := range []struct {
+		a, b int
+		want string
+	}{{0, 3, "foo"}, {4, 5, "x"}, {0, 6, "foo: T(n: x)"}} {
+		da, db := l.selectionSpan(c.a, c.b)
+		if got := l.disp[da:db]; got != c.want {
+			t.Errorf("selection %d to %d covers %q, want %q", c.a, c.b, got, c.want)
+		}
+	}
+}
+
+// The caret stays before a hint on the text before it, and after one that
+// leads the text that follows.
+func TestSuffixHintCaret(t *testing.T) {
+	ct := newEditorTest(t, "", "|foo(x)")
+	ct.st.SetInlays([]Inlay{{Offset: 3, Text: ": T", Suffix: true}, {Offset: 4, Text: "n: "}})
+	ct.tt.Frame()
+	l := ct.st.ed.view.line(0)
+	if got := l.disp[:l.toDisp(3, true)]; got != "foo" {
+		t.Errorf("caret after a suffix hint shows after %q", got)
+	}
+	if got := l.disp[:l.toDisp(4, true)]; got != "foo: T(n: " {
+		t.Errorf("caret at a parameter shows after %q", got)
+	}
+}
+
+// The caret drawn for a selected word stays before its type hint, with text
+// after the hint.
+func TestSuffixHintCaretAfterSelect(t *testing.T) {
+	ct := newEditorTest(t, "", "const na|me = 1")
+	ct.st.SetInlays([]Inlay{{Offset: len("const name"), Text: ": number", Suffix: true}})
+	ct.tt.Frame()
+	ed := &ct.st.ed
+	ed.selectNext(false)
+	ct.tt.Frame()
+	l := ed.view.line(0)
+	head := ed.sels[0].head
+	if got := l.disp[:l.toDisp(head, true)]; got != "const name" {
+		t.Errorf("caret shows after %q", got)
+	}
+}
