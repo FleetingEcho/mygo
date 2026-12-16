@@ -775,7 +775,7 @@ func (ed *editor) selectionRects(l *lineLayout, ri int, s sel, scratch []ui.Rect
 	}
 	row := &l.rows[ri]
 	a, b := max(s.start()-l.start, 0), min(s.end()-l.start, len(l.text))
-	da, db := l.toDisp(a, false), l.toDisp(b, true)
+	da, db := l.selectionSpan(a, b)
 	out := ed.view.rangeRects(l, row, da, db, scratch[:0])
 	// Past the end of the line, the newline, on its last row.
 	if s.end() > l.start+len(l.text) && ri == len(l.rows)-1 {

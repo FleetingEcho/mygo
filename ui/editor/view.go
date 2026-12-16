@@ -1199,6 +1199,25 @@ func (v *view) inlaysIn(a, b int) []inlay {
 	return v.inlays[i:j]
 }
 
+// selectionSpan returns the displayed bytes a selection of the line's
+// bytes a to b covers: the hints between them, not those at either end. A
+// replacement a or b is inside is covered whole.
+func (l *lineLayout) selectionSpan(a, b int) (int, int) {
+	da, db := l.toDisp(a, false), l.toDisp(b, true)
+	for i, s := range l.segs {
+		if s.kind != segInlay {
+			continue
+		}
+		if s.from == a {
+			da = max(da, s.disp+segLen(l, i))
+		}
+		if s.from == b {
+			db = min(db, s.disp)
+		}
+	}
+	return da, db
+}
+
 // toDisp maps a byte of the line to its displayed byte; after places an
 // offset at an inlay after it, and one inside a replacement after what it
 // shows, else before.

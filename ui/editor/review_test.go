@@ -809,3 +809,21 @@ func TestReplaceAllBatches(t *testing.T) {
 		t.Fatal("redo did not restore the replacements")
 	}
 }
+
+// A selection does not cover a hint at either of its ends, only those
+// inside it.
+func TestSelectionSkipsEndHints(t *testing.T) {
+	ct := newEditorTest(t, "", "|foo(x)")
+	ct.st.SetInlays([]Inlay{{Offset: 3, Text: ": T"}, {Offset: 4, Text: "n: "}})
+	ct.tt.Frame()
+	l := ct.st.ed.view.line(0)
+	for _, c := range []struct {
+		a, b int
+		want string
+	}{{0, 3, "foo"}, {4, 5, "x"}, {0, 6, "foo: T(n: x)"}} {
+		da, db := l.selectionSpan(c.a, c.b)
+		if got := l.disp[da:db]; got != c.want {
+			t.Errorf("selection %d to %d covers %q, want %q", c.a, c.b, got, c.want)
+		}
+	}
+}
