@@ -134,14 +134,15 @@ type view struct {
 type inlay struct {
 	at       int
 	text     string
-	kind     int // 0 a hint, 1 a suggestion, inlayNoNewline a diff's mark, inlayTrailing text at a line's end
+	kind     int  // 0 a hint, 1 a suggestion, inlayNoNewline a diff's mark, inlayTrailing text at a line's end
+	suffix   bool // as Inlay.Suffix
 	ellipsis string
 	click    func()
 }
 
 // looks reports whether in shows as o does, whatever a click of it does.
 func (in inlay) looks(o inlay) bool {
-	return in.at == o.at && in.text == o.text && in.kind == o.kind && in.ellipsis == o.ellipsis
+	return in.at == o.at && in.text == o.text && in.kind == o.kind && in.suffix == o.suffix && in.ellipsis == o.ellipsis
 }
 
 // inlayNoNewline is the kind of inlay a diff marks the last line of a
@@ -186,7 +187,7 @@ type dispSeg struct {
 	kind     uint8
 	inlay    int
 	rep      int  // the replacement, in lineLayout.reps
-	ghost    bool // a suggestion or trailing text, which a caret at it shows before
+	ghost    bool // a suggestion, trailing text or a suffix hint, which a caret at it shows before
 }
 
 const (
@@ -1127,7 +1128,7 @@ func (v *view) display(l *lineLayout) {
 				continue
 			}
 			flush(at)
-			l.segs = append(l.segs, dispSeg{disp: b.Len(), from: at, to: at, kind: segInlay, inlay: ii, ghost: in.kind == 1 || in.kind == inlayTrailing})
+			l.segs = append(l.segs, dispSeg{disp: b.Len(), from: at, to: at, kind: segInlay, inlay: ii, ghost: in.kind == 1 || in.kind == inlayTrailing || in.suffix})
 			b.WriteString(in.text)
 			col += utf8.RuneCountInString(in.text)
 			ii++

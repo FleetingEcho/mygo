@@ -827,3 +827,18 @@ func TestSelectionSkipsEndHints(t *testing.T) {
 		}
 	}
 }
+
+// The caret stays before a hint on the text before it, and after one that
+// leads the text that follows.
+func TestSuffixHintCaret(t *testing.T) {
+	ct := newEditorTest(t, "", "|foo(x)")
+	ct.st.SetInlays([]Inlay{{Offset: 3, Text: ": T", Suffix: true}, {Offset: 4, Text: "n: "}})
+	ct.tt.Frame()
+	l := ct.st.ed.view.line(0)
+	if got := l.disp[:l.toDisp(3, true)]; got != "foo" {
+		t.Errorf("caret after a suffix hint shows after %q", got)
+	}
+	if got := l.disp[:l.toDisp(4, true)]; got != "foo: T(n: " {
+		t.Errorf("caret at a parameter shows after %q", got)
+	}
+}
