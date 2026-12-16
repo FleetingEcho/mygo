@@ -842,3 +842,19 @@ func TestSuffixHintCaret(t *testing.T) {
 		t.Errorf("caret at a parameter shows after %q", got)
 	}
 }
+
+// The caret drawn for a selected word stays before its type hint, with text
+// after the hint.
+func TestSuffixHintCaretAfterSelect(t *testing.T) {
+	ct := newEditorTest(t, "", "const na|me = 1")
+	ct.st.SetInlays([]Inlay{{Offset: len("const name"), Text: ": number", Suffix: true}})
+	ct.tt.Frame()
+	ed := &ct.st.ed
+	ed.selectNext(false)
+	ct.tt.Frame()
+	l := ed.view.line(0)
+	head := ed.sels[0].head
+	if got := l.disp[:l.toDisp(head, true)]; got != "const name" {
+		t.Errorf("caret shows after %q", got)
+	}
+}

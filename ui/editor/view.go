@@ -1231,6 +1231,11 @@ func (l *lineLayout) toDisp(col int, after bool) int {
 		s := l.segs[i]
 		switch s.kind {
 		case segText:
+			// Text starting at col yields to a ghost just before it, which
+			// a caret at col shows before.
+			if col == s.from && i > 0 && l.segs[i-1].kind == segInlay && l.segs[i-1].ghost && l.segs[i-1].from == col {
+				continue
+			}
 			if col >= s.from && col <= s.to {
 				return s.disp + col - s.from
 			}
