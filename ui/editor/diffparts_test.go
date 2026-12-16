@@ -114,6 +114,86 @@ func TestExpandUpKeepsTheViewInPlace(t *testing.T) {
 	}
 }
 
+// With a line above the gap in view, that line stays in place: the lines
+// expanded up come in below it.
+func TestExpandUpKeepsTheLineAboveInPlace(t *testing.T) {
+	old := numberedLines(400, "")
+	nw := strings.Replace(strings.Replace(old, "line 20 ", "changed 20 ", 1), "line 300 ", "changed 300 ", 1)
+	for _, connectors := range []bool{false, true} {
+		d := &DiffState{Old: NewBuffer(old), New: NewBuffer(nw), ExpansionLines: 50, Connectors: connectors}
+		tt := newTester(func() { DiffView(d).Style(fillStyle) }, 900, 160)
+		tt.Frame()
+		g := d.gapList[1]
+		sep := &DiffSeparator{Lines: g.hidden, Step: d.expansionLines(), d: d, a: g.a}
+		// The separator is at the bottom of the view, then at its top.
+		for _, top := range []int{g.hideA - 3, g.hideA} {
+			d.CollapseAll()
+			tt.Frame()
+			d.SetScrollY(d.LineTop(DiffOld, top))
+			tt.Frame()
+			read := g.hideA + g.hidden
+			if top < g.hideA {
+				read = g.hideA - 1
+			}
+			at := d.LineTop(DiffOld, read) - d.ScrollY()
+			sep.ExpandUp()
+			tt.Frame()
+			tt.Frame()
+			if got := d.LineTop(DiffOld, read) - d.ScrollY(); math.Abs(got-at) > 1 {
+				t.Errorf("connectors %v, from line %d: line %d moved from %v to %v", connectors, top, read, at, got)
+			}
+		}
+	}
+}
+
+// A scroll or a jump asked for with an expansion wins over the place it
+// keeps.
+func TestExpandThenScroll(t *testing.T) {
+	old := numberedLines(400, "")
+	nw := strings.Replace(strings.Replace(old, "line 200 ", "changed 200 ", 1), "line 390 ", "changed 390 ", 1)
+	for _, layout := range []DiffLayout{DiffUnified, DiffSplit} {
+		d := &DiffState{Old: NewBuffer(old), New: NewBuffer(nw), Layout: layout, ExpansionLines: 50}
+		tt := newTester(func() { DiffView(d).Style(fillStyle) }, 900, 160)
+		tt.Frame()
+		g := d.gapList[0]
+		sep := &DiffSeparator{Lines: g.hidden, Step: d.expansionLines(), First: true, d: d, a: g.a}
+		if layout == DiffSplit {
+			sep.ExpandUp()
+			d.SetScrollY(0)
+			tt.Frame()
+			if got := d.ScrollY(); got != 0 {
+				t.Errorf("scrolled to %v after SetScrollY(0)", got)
+			}
+		}
+		sep.ExpandUp()
+		d.GoToHunk(1)
+		tt.Frame()
+		tt.Frame()
+		h := d.Hunks()[1]
+		if at := d.LineTop(DiffNew, h.NewStart) - d.ScrollY(); at < 0 || at > 160 {
+			t.Errorf("layout %v: GoToHunk after an expansion left its hunk at %v", layout, at)
+		}
+	}
+}
+
+// The text of a separator, which says how many lines are unmodified,
+// expands one step of them, as its button does.
+func TestDefaultSeparatorTextExpandsAStep(t *testing.T) {
+	old := numberedLines(1000, "")
+	nw := strings.Replace(old, "line 999 ", "changed 999 ", 1)
+	d := &DiffState{Old: NewBuffer(old), New: NewBuffer(nw)}
+	tt := newTester(func() { DiffView(d).Style(fillStyle) }, 900, 400)
+	tt.Frame()
+	hidden := d.gapList[0].hidden
+	if err := tt.Click(fmt.Sprintf("Expand %d unmodified lines", hidden)); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := d.gapList[0].hidden; got != hidden-100 {
+		t.Fatalf("the separator's text left %d of %d lines collapsed", got, hidden)
+	}
+}
+
 // An app that steps between changes with its own buttons moves the caret
 // without focusing the viewer: the actions follow it when asked to.
 func TestHunkActionsFollowTheCaretWithoutFocus(t *testing.T) {

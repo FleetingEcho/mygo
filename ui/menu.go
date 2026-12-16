@@ -400,13 +400,17 @@ func (c *Context) SetMenuPresentation(p MenuPresentation) {
 	}
 }
 
-// PopoverMenuOpen reports whether a menu is drawn in the window for an
-// element: a PopoverMenu, a PopoverMenuButton's, or a ContextMenu's or
-// Menu's while the window draws its menus. A binding, memo or effect
-// reading it runs again as menus open and close, so that what a menu was
-// opened from stays, as controls that show under the pointer.
+// PopoverMenuOpen reports whether an element's menu shows drawn in the
+// window: a PopoverMenu, a PopoverMenuButton's, or a ContextMenu's or
+// Menu's while the window draws its menus, whichever element it is of.
+// The menus the system shows do not count, nor those of MenuBase and
+// ContextMenuBase, which have a signal of the app's. A binding, memo or
+// effect reading it runs again as it changes: an app showing controls on
+// the row under the pointer keeps them there until the menu opened from
+// the row closes. Whether one button's menu shows is its
+// PopoverMenuButtonOptions.Open.
 func (c *Context) PopoverMenuOpen() bool {
-	readChanges(&c.e.menuSig)
+	readWindowValue(&c.e.menuSig)
 	t, _ := c.e.menuOpen.(*menuTrigger)
 	return t != nil && t.dm != nil
 }
@@ -752,6 +756,7 @@ func (t *menuTrigger) show(p Point, keys bool) {
 			e.changed(e.menuSig)
 		}
 		t.open.Set(false)
+		e.changed(e.menuSig)
 	}}
 	// A press outside closes it and goes on to what it is on: a
 	// right-click elsewhere opens the menu there, a press on a button
@@ -878,8 +883,8 @@ type drawnMenu struct {
 	subOf       int
 	// subAt is the item whose submenu shows, -1 for none, which its row
 	// reads expanded by; name is a submenu's, its item's label.
-	subAt   *Signal[int]
-	name    string
+	subAt *Signal[int]
+	name  string
 	// trigger is the menu button a root menu opened from, which names
 	// it when it has no name of its own, as ARIA's menu button pattern.
 	trigger nodeID
@@ -1761,9 +1766,6 @@ func shortcutText(mods Modifiers, key Key) string {
 	if name == "" {
 		return ""
 	}
-	if len(name) == 1 {
-		name = strings.ToUpper(name)
-	}
 	var b strings.Builder
 	if platform.MacKeys || platform.MacBrowser {
 		if platform.MacBrowser {
@@ -1820,7 +1822,7 @@ var macKeySymbols = map[Key]string{
 func keyName(k Key) string {
 	switch {
 	case k >= KeyA && k <= KeyZ:
-		return string(rune('a' + k - KeyA))
+		return string(rune('A' + k - KeyA))
 	case k >= Key0 && k <= Key9:
 		return string(rune('0' + k - Key0))
 	case k >= KeyF1 && k <= KeyF12:

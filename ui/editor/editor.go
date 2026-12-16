@@ -47,6 +47,7 @@ type options struct {
 	folding             bool
 	keepFoldMarkers     bool
 	activeLine          bool
+	bracketColors       bool // the brackets colored by their depth
 	cursorShape         CursorShape
 	fitContent          bool
 	placeholder         string
@@ -523,6 +524,7 @@ func (ed *editor) init(buf *Buffer, o options, t *ui.Theme) {
 	ed.theme = o.theme.resolve(t)
 	ed.view.setTheme(ed.theme)
 	ed.view.readOnly = o.readOnly
+	ed.view.bracketColors = o.bracketColors
 	ed.view.semantic.set(o.semantic)
 	if ed.view.buf != nil && ed.view.buf != buf {
 		ed.resetForBuffer()
@@ -537,9 +539,12 @@ func (ed *editor) init(buf *Buffer, o options, t *ui.Theme) {
 		// No text has come into view yet: -1, not the text's start.
 		ed.revealAt, ed.revealed = -1, -1
 	}
-	if ed.view.lineHeight == 0 {
-		ed.view.setStyle(o.font, o.lineHeight, 1, ed.tabSize())
+	// Snap line heights to the window's pixels before the first paint.
+	scale := ed.scaleOr1()
+	if ed.c != nil {
+		scale = ed.c.Scale().Peek() * ui.Untrack(ed.c.Zoom)
 	}
+	ed.view.setStyle(o.font, o.lineHeight, scale, ed.tabSize())
 }
 
 func (ed *editor) buf() *Buffer { return ed.view.buf }

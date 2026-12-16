@@ -55,11 +55,11 @@ func bracketToken(k TokenKind) bool {
 	return k != TokenString && k != TokenComment && k != TokenRegexp && k != TokenEscape && k != TokenCode
 }
 
-// walkBracketsEach calls fn for each bracket of one line of code, outside
+// walkBrackets calls fn for each bracket of one line of code, outside
 // the tokens that are not code, with the depth of its pair: a closing
 // bracket takes its opener's. From depth, it returns the depth the line
 // ends at, and the lowest it comes down to.
-func walkBracketsEach(text string, toks []Token, opens, closes string, depth int, fn func(at, depth int)) (end, low int) {
+func walkBrackets(text string, toks []Token, opens, closes string, depth int, fn func(at, depth int)) (end, low int) {
 	low = depth
 	at := 0
 	run := func(to int) {
@@ -128,7 +128,7 @@ func (v *view) rainbowBrackets(l *lineLayout, from, to int, out *runColors) {
 	if !c.ok || c.depth != depth || c.theme != v.theme {
 		*c = rainbowSpans{spans: c.spans[:0], depth: depth, theme: v.theme, ok: l.exact}
 		n := len(v.theme.Brackets)
-		walkBracketsEach(l.text, l.toks, opens, closes, depth, func(at, d int) {
+		walkBrackets(l.text, l.toks, opens, closes, depth, func(at, d int) {
 			if a, b := l.toDisp(at, false), l.toDisp(at+1, false); a < b {
 				c.spans = append(c.spans, colorSpan{a, b, v.theme.Brackets[(d%n+n)%n]})
 			}

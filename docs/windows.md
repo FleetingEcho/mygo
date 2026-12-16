@@ -61,6 +61,7 @@ on the screen. Sizes and positions are in device-independent pixels.
 | `BackgroundColor` | fills the window until the page paints, in CSS syntax such as `"#1e1e1e"`, or `"light-dark(#f5f5f7, #1e1e1e)"` to follow the appearance |
 | `Opacity` | between 0 and 1 |
 | `IgnoreMouseEvents` | creates the window letting the mouse through to what is behind it, as `SetIgnoreMouseEvents(true)` does later (see [click-through windows](#click-through-windows)) |
+| `ContentProtection` | creates the window excluded from screenshots and screen recordings, as `SetContentProtection(true)` does later, so it never flashes into a capture before it shows (macOS, Windows) |
 | `DisableResize`, `DisableMove`, `DisableMinimize`, `DisableMaximize`, `DisableClose`, `DisableFocus`, `DisableFullScreen`, `DisableShadow` | take abilities away. `DisableFocus` keeps the window from taking focus or activating the app when shown or clicked — useful for HUDs and edge sensors; because it never takes keyboard focus, it cannot receive text input (desktop only; flyouts use `FlyoutOptions.Focusable`). On Linux under Wayland, `DisableShadow` keeps a frameless window or a hidden title bar without the shadow and border GTK draws around them. On Windows, a frameless window with `DisableShadow` and `DisableResize`, and no `CornerRadius`, shows nothing of the system's: it takes any size, below the 136 by 39 pixels Windows keeps windows with a caption at, and a panel keeps square corners |
 | `AlwaysOnTop` | keeps the window above others; under Wayland only a frameless one out of the taskbar, see [click-through windows](#click-through-windows) |
 | `SkipTaskbar` | leaves the window out of the taskbar (Linux, Windows) |
@@ -668,8 +669,6 @@ hides. Clicks in the panel leave it active too.
 ```go
 mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory) // no Dock icon (macOS)
 mygo.App.OnWindowAllClosed(func() {})                     // keep running with no window
-var quitting bool // a quit closes the panel
-mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { quitting = true })
 
 mygo.App.WhenReady(func() {
 	panel := mygo.NewWindow(mygo.WindowOptions{
@@ -686,7 +685,7 @@ mygo.App.WhenReady(func() {
 	// on Escape, Cmd-W or Alt-F4, and as the user goes elsewhere. A quit
 	// closes it: a window kept open cancels the quit.
 	panel.OnClose(func(e *mygo.CloseEvent) {
-		if !quitting {
+		if !e.Quitting {
 			e.PreventDefault()
 			panel.Hide()
 		}
@@ -808,7 +807,7 @@ slow work. Each `On…` method returns a function that removes the listener.
 
 | Event | When |
 |---|---|
-| `OnClose(func(e *mygo.CloseEvent))` | the window is about to close, by the user or `Close`; `e.PreventDefault()` keeps it open |
+| `OnClose(func(e *mygo.CloseEvent))` | the window is about to close, by the user or `Close`; `e.PreventDefault()` keeps it open, and `e.Quitting` says that the app is quitting, which closes it |
 | `OnClosed` | the window closed |
 | `OnFocus`, `OnBlur` | it gained or lost the keyboard focus |
 | `OnShow`, `OnHide` | it was shown or hidden |

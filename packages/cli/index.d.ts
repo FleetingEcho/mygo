@@ -86,6 +86,8 @@ export interface Config {
   main?: string;
   /** Where `mygo build` writes the builds, one directory per platform (default: `dist`). */
   out?: string;
+  /** Where the browser app is served, e.g. `/` or `/app/` (default: relative URLs). */
+  webBasePath?: string;
   /**
    * Where `mygo generate` writes the TypeScript client (default:
    * `src/mygo.ts` when package.json at the project root depends on
@@ -298,6 +300,11 @@ export interface NotarizeConfig {
 
 /** Windows packaging. */
 export interface WindowsConfig {
+  /**
+   * An .ico for the executable and installer in place of the one rendered
+   * from icon. The development app uses its -dev sibling when it exists.
+   */
+  icon?: string;
   /**
    * The name Windows shows the app by: its shortcuts, its entry in
    * Settings > Apps, the installer's title and the executable's product

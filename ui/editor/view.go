@@ -27,6 +27,8 @@ type view struct {
 	hl       Highlighter // the buffer's, as of the last frame
 	hlGen    int         // counts the highlighters the view had
 	readOnly bool
+	// bracketColors colors the brackets by their depth.
+	bracketColors bool
 	// depths are how deep the brackets nest at the lines.
 	depths bracketDepths
 	// indents are those of the lines, for the headers of indented scopes.
@@ -715,6 +717,24 @@ func (v *view) moveLines(cs []change) {
 	if len(v.lines.m) == 0 || len(cs) == 0 {
 		return
 	}
+	// One edit that keeps its line numbers can reuse the cache in place.
+	// A batch can shift lines between edits even if the total is unchanged.
+	if len(cs) == 1 {
+		c := cs[0]
+		if c.oldLine == c.newLine && c.oldEndLine == c.newEndLine {
+			for n, l := range v.lines.m {
+				if n < c.newLine {
+					continue
+				}
+				if n < c.newEndLine || n == c.newEndLine && !c.keepsEndLine {
+					delete(v.lines.m, n)
+				} else {
+					l.exact = false
+				}
+			}
+			return
+		}
+	}
 	moved := make(map[int]*lineLayout, len(v.lines.m))
 	first := cs[0].newLine
 	for n, l := range v.lines.m {
@@ -821,6 +841,7 @@ func (v *view) line(n int) *lineLayout {
 			// A guess: the highlighter may know better now. The layout
 			// depends on the tokens only through their faces.
 			l.toks, l.exact = v.tokens(n, l.text, l.toks[:0])
+			l.rainbow.ok = false
 			if v.styled {
 				v.faceScratch = v.facesOf(l, v.faceScratch[:0])
 				if !slices.Equal(v.faceScratch, l.faces) {
@@ -1200,10 +1221,14 @@ func (v *view) inlaysIn(a, b int) []inlay {
 	return v.inlays[i:j]
 }
 
-// selectionSpan returns the displayed bytes a selection of the line's
-// bytes a to b covers: the hints between them, not those at either end. A
-// replacement a or b is inside is covered whole.
-func (l *lineLayout) selectionSpan(a, b int) (int, int) {
+// dispSpan returns the displayed bytes a source range a to b of l covers:
+// the hints strictly inside it, not those at either end. A replacement a
+// or b is inside is covered whole.
+func (l *lineLayout) dispSpan(a, b int) (int, int) {
+	if a >= b {
+		d := l.toDisp(a, false)
+		return d, d
+	}
 	da, db := l.toDisp(a, false), l.toDisp(b, true)
 	for i, s := range l.segs {
 		if s.kind != segInlay {
@@ -1216,12 +1241,12 @@ func (l *lineLayout) selectionSpan(a, b int) (int, int) {
 			db = min(db, s.disp)
 		}
 	}
-	return da, db
+	return da, max(da, db)
 }
 
 // toDisp maps a byte of the line to its displayed byte; after places an
-// offset at an inlay after it, and one inside a replacement after what it
-// shows, else before.
+// offset at an inlay after it (or before a ghost inlay), and one inside
+// a replacement after what it shows, else before.
 func (l *lineLayout) toDisp(col int, after bool) int {
 	if l.segs == nil {
 		return col
@@ -1229,13 +1254,13 @@ func (l *lineLayout) toDisp(col int, after bool) int {
 	out := len(l.disp)
 	for i := len(l.segs) - 1; i >= 0; i-- {
 		s := l.segs[i]
+		// Content starting at col yields to a ghost just before it when
+		// placing a caret (after), so the caret stays before the ghost.
+		if after && s.kind != segInlay && col == s.from && i > 0 && l.segs[i-1].kind == segInlay && l.segs[i-1].ghost && l.segs[i-1].from == col {
+			continue
+		}
 		switch s.kind {
 		case segText:
-			// Text starting at col yields to a ghost just before it, which
-			// a caret at col shows before.
-			if col == s.from && i > 0 && l.segs[i-1].kind == segInlay && l.segs[i-1].ghost && l.segs[i-1].from == col {
-				continue
-			}
 			if col >= s.from && col <= s.to {
 				return s.disp + col - s.from
 			}
@@ -1853,7 +1878,9 @@ func (v *view) colorsWithin(l *lineLayout, from, to int, out *runColors) {
 		out.colors = append(out.colors, v.theme.TokenColor(t.Kind))
 	}
 	// Brackets of nested pairs take the color of their depth.
-	v.rainbowBrackets(l, from, to, out)
+	if v.bracketColors {
+		v.rainbowBrackets(l, from, to, out)
+	}
 	lineEnd := l.start + len(l.text)
 	for _, token := range v.semantic.between(l.start, lineEnd) {
 		start, end := max(token.Start, l.start), min(token.End, lineEnd)

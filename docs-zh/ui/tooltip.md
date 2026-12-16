@@ -26,16 +26,17 @@ ui.Button("Commit").
 
 ## 行为
 
-- **时机。** 指针在元素上停留 `0.6` 秒（`Theme.TooltipDelay`）后出现提示；键盘焦点落到元素上时则立即出现。一条提示隐藏后，在延迟的三分之二时间内（默认 `0.4` 秒），下一条提示会立即出现，因此在工具栏上移动时感觉不到等待。
+- **时机。** 指针在元素上停留 `0.6` 秒（`Theme.TooltipDelay`）后出现提示；键盘焦点落到元素上时则立即出现。指针移到的每个新元素都会重新计算延迟，除非设置了 [`Theme.TooltipWarm`](#延迟)。
 - **位置。** 提示位于元素上方居中（`SideTop`，偏移 `6`），上方没有空间时翻到下方。[`TooltipPlacement` 和 `TooltipFollowsPointer`](#位置) 可以把它放到别处。
 - **消失。** 指针离开元素时提示隐藏。按下元素或按 Escape 会隐藏提示，直到指针（或焦点）离开后再回来。
+- **滚动。** 滚轮或触控板滚动提示所在的元素时提示隐藏，指针再次移动后经过延迟重新显示。滚动带到指针下的元素，在滚动停止并经过延迟后显示自己的提示。
 - **嵌套和禁用的元素。** 在嵌套的元素上，显示最内层元素的提示，且同一时间只显示一条。禁用的元素在指针下仍会显示提示，以便说明它为何不可用；它仍然不接受单击和键盘焦点。
 
 提示以 `s.Palette.Text` 为背景，以 `s.Palette.Background` 为文字颜色。
 
 ## 延迟
 
-`Theme.TooltipDelay` 控制指针停留多久后出现提示：`0` 表示 `0.6` 秒，负值表示立即显示。下一条提示立即出现的预热时间随之缩放（延迟的三分之二）：
+`Theme.TooltipDelay` 控制指针停留多久后出现提示：`0` 表示 `0.6` 秒，负值表示立即显示：
 
 ```go
 c := ui.Current()
@@ -43,6 +44,24 @@ t := *c.Theme()
 t.TooltipDelay = 300 * time.Millisecond
 c.SetTheme(&t)
 ```
+
+`Theme.TooltipWarm` 控制一条提示隐藏后多久之内下一条会立即出现。默认值 `0` 或负值表示指针在每个元素上都要停留完整的延迟，即使它直接来自一个正在显示提示的元素。正值适合工具栏，使指针在上面移动时感觉不到等待。[`ui.Themed`](styling.md#视图局部的主题) 可以只为工具栏设置它，下方的列表仍保持默认值：
+
+```go
+c := ui.Current()
+ui.Themed(func() *ui.Theme {
+	t := *c.Theme()
+	t.TooltipWarm = 400 * time.Millisecond
+	return &t
+}).Style(s.Background(s.Transparent)).Children(func() {
+	ui.Row().Children(func() {
+		ui.Button("Back").Tooltip("Goes back")
+		ui.Button("Next").Tooltip("Goes on")
+	})
+})
+```
+
+起作用的是指针所到元素所在的主题；为键盘焦点显示的提示始终立即出现。
 
 ## 位置
 

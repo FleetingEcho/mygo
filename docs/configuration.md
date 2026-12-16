@@ -63,6 +63,7 @@ the fields of [the frontend](#development-and-the-frontend).
 | `frontendDist` | | the directory of the built frontend, which `mygo build` embeds into the app; `mygo dev` serves it from disk when there is no `devUrl` |
 | `bindings` | `frontend/src/mygo.ts` when `frontend/package.json` depends on `mygo-runtime`, else `src/mygo.ts` when package.json at the root does, else `mygo.ts` when the configuration has a frontend (`devUrl`, `devCommand`, `buildCommand` or `frontendDist`); none for an app without one, such as one of [native UI](ui/README.md) | where `mygo generate` writes the TypeScript client |
 | `out` | `dist` | where `mygo build` writes the builds, one directory per platform |
+| `webBasePath` | relative URLs | the directory serving the browser app, as `/` or `/app/`, for [path routing](ui/navigation.md#browser-history) with `mygo dev -web` and `mygo build -platform web` |
 
 See [the frontend](frontend.md#how-pages-load) for how they fit together.
 New projects set `out` to `build`, apart from Vite's `dist`.
@@ -137,6 +138,7 @@ See [macOS](distribution.md#macos).
 
 | Field | Default | |
 |---|---|---|
+| `icon` | | an `.ico` for the executable, the installer and the uninstaller, in place of the one rendered from `icon`, e.g. with small sizes drawn separately. Its name with `-dev`, as `app-dev.ico`, beside it is the development app's, when it exists. See [the icon](distribution.md#name-icon-and-version) |
 | `displayName` | `name` | the name Windows shows the app by: its Start menu and desktop shortcuts, its entry in Settings > Apps, the installer's title and messages, and the product name in the executable's file properties. The executable, its install folder and the files named after `name` or `slug` keep their names, e.g. `天气助手` for an app named `weather`, whose executable stays `weather.exe` |
 | `installDirName` | `name` | the name of the folder the installer installs the app in, `%LOCALAPPDATA%\Programs\<installDirName>`, e.g. an ASCII `ZhiLian` for an app named `智链`; the executable, the shortcuts, the entry in Settings > Apps and everything else users see keep the name. No path separators, `:*?"<>\|`, or `.` and `..`. Changing it moves new installs only. See [the installer](distribution.md#the-installer) |
 | `certificate` | | a code signing certificate (`.pfx`) for the executable, the unsigned executables and libraries among the resources, and the installer; its password comes from `MYGO_WINDOWS_CERTIFICATE_PASSWORD` |

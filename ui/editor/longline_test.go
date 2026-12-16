@@ -54,7 +54,7 @@ func TestOverlayAllColorsEachByte(t *testing.T) {
 // shows: the occurrences of the word at the caret, all along it, do not
 // have all of it shaped.
 func TestLongLinePaintsWhatItShows(t *testing.T) {
-	st := &State{Buffer: NewBuffer("[" + strings.Repeat(`{"id":[1,2]},`, 8000) + "{}]")}
+	st := &State{Buffer: NewBuffer("[" + strings.Repeat(`{"id":[1,2]},`, 8000) + "{}]"), BracketColors: true}
 	st.Buffer.SetLanguage(LanguageNamed("json"))
 	tt := newTester(func() { focus(View(st).Style(fillStyle)) }, 800, 600)
 	tt.Frame()

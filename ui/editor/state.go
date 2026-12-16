@@ -88,6 +88,9 @@ type State struct {
 	// KeepFoldMarkers keeps the markers on unfolded lines visible when
 	// the pointer leaves the gutter. NoFolding hides all markers.
 	KeepFoldMarkers bool
+	// BracketColors colors the brackets of nested pairs by their depth
+	// (Theme.Brackets), as VS Code's bracket pair colorization.
+	BracketColors bool
 	// NoActiveLine stops highlighting the text area of lines with a caret.
 	NoActiveLine bool
 	// CursorShape is the shape of the carets: bars by default, blocks
@@ -374,7 +377,7 @@ func (st *State) options() options {
 		wrapGuides: st.WrapGuides, indentGuides: !st.NoIndentGuides, stickyScroll: !st.NoStickyScroll,
 		scrollPastEnd: !st.NoScrollPastEnd && !st.FitContent, scrollMargin: scrollMargin,
 		keepScrollbars: st.KeepScrollbars, hideScrollbars: st.NoScrollbars, noScrollbarCarets: st.NoScrollbarCarets, scrollbar: st.Scrollbar,
-		autoClose: !st.NoAutoClose, noCommentAtEnd: st.NoExtendCommentsAtEnd, folding: !st.NoFolding, keepFoldMarkers: st.KeepFoldMarkers, activeLine: !st.NoActiveLine, cursorShape: st.CursorShape, fitContent: st.FitContent,
+		autoClose: !st.NoAutoClose, noCommentAtEnd: st.NoExtendCommentsAtEnd, folding: !st.NoFolding, keepFoldMarkers: st.KeepFoldMarkers, bracketColors: st.BracketColors, activeLine: !st.NoActiveLine, cursorShape: st.CursorShape, fitContent: st.FitContent,
 		placeholder: st.Placeholder, label: st.Label, theme: st.Theme, bindings: st.Bindings, multiCursorModifier: st.MultiCursorModifier, snippets: st.Snippets, gutterMarks: st.GutterMarks,
 		backgrounds: st.LineBackgrounds, textBgs: st.TextBackgrounds, semantic: st.SemanticTokens, diffBase: st.DiffBase, changeColumn: st.ChangeColumn, onCompletion: st.OnCompletion, onHover: st.OnHover, onSignatureHelp: st.OnSignatureHelp, onCodeActions: st.OnCodeActions, onRename: st.OnRename, symbols: st.Symbols, onDefinition: st.OnDefinition,
 		hoverDelay: st.HoverDelay, noPointerHover: st.NoPointerHover,
