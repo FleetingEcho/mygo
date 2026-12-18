@@ -533,8 +533,13 @@ func (ed *editor) gutterMarkTip(x, y float32) string {
 	if cy < geometry.rows || cy >= geometry.below {
 		return ""
 	}
+	onDot := false
+	if ed.lineHasIconAndBookmark(line) {
+		from, _ := ed.bookmarkDotZone()
+		onDot = x >= ed.annotationW+3+from-2
+	}
 	for _, m := range ed.o.gutterMarks {
-		if m.Line == line && m.Tooltip != "" {
+		if m.Line == line && m.Tooltip != "" && (!ed.lineHasIconAndBookmark(line) || onDot == (m.Icon == GutterBookmark)) {
 			ed.annotationTipX = ed.annotationW + 3 + ed.view.lineHeight*0.3
 			ed.annotationTipRow = float32(geometry.rows - ed.scrollY)
 			return m.Tooltip

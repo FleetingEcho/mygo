@@ -1289,5 +1289,34 @@ func (ed *editor) markHintLine(line int) bool {
 // markWidth is the width of the gutter's icon column: a little under a line
 // tall, as the icons are, so it costs the line numbers little room.
 func (ed *editor) markWidth() float32 {
+	if bookmark, other := ed.markKinds(); bookmark && other {
+		// Room for a diagnostic's icon with a bookmark's dot beside it.
+		return ed.view.lineHeight * 0.95
+	}
 	return ed.view.lineHeight * 0.85 * float32(ed.markColumns())
+}
+
+// bookmarkDotZone is where, from the left of the icon column, a bookmark that
+// shares its line with a diagnostic icon is drawn and answers the pointer.
+func (ed *editor) bookmarkDotZone() (from, size float32) {
+	lh := ed.view.lineHeight
+	return lh * 0.68, lh * 0.26
+}
+
+// lineHasIconAndBookmark reports whether line has a bookmark and another icon.
+func (ed *editor) lineHasIconAndBookmark(line int) bool {
+	var icon, bookmark bool
+	for _, m := range ed.o.gutterMarks {
+		if m.Line != line {
+			continue
+		}
+		switch m.Icon {
+		case GutterBookmark:
+			bookmark = true
+		case GutterDot:
+		default:
+			icon = true
+		}
+	}
+	return icon && bookmark
 }

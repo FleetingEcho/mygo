@@ -1307,7 +1307,13 @@ func (ed *editor) paintGutterLine(p *ui.Painter, r ui.Rect, f *frame, line int, 
 		for pass := 0; pass < 2; pass++ {
 			for _, m := range ed.o.gutterMarks {
 				if m.Line == line && (m.Icon == GutterBookmark) == (pass == 0) {
-					paintGutterMark(p, m, markX, ny, lh, ed.lightTheme())
+					if m.Icon == GutterBookmark && ed.lineHasIconAndBookmark(line) {
+						// A small dot beside the icon, so neither hides the other.
+						from, size := ed.bookmarkDotZone()
+						p.Fill(ui.Rect{X: markX + from, Y: ny + (lh-size)/2, W: size, H: size}, m.Color, size/2)
+					} else {
+						paintGutterMark(p, m, markX, ny, lh, ed.lightTheme())
+					}
 					hinted = false
 				}
 			}
