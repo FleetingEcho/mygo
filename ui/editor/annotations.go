@@ -563,10 +563,16 @@ func (ed *editor) paintAnnotationTip(p *ui.Painter, r ui.Rect) {
 	}
 	v := &ed.view
 	const padX, padY, gap = float32(9), float32(5), float32(4)
-	lines := strings.Split(ed.annotationTip, "\n")
+	// A long tip wraps at a width that fits the editor, never past it.
+	maxText := max(min(float32(480), r.W-2*gap-2*padX), 80)
+	measure := func(text string) float32 { return v.shaped.get(text, v.style).Width }
+	var lines []string
+	for _, line := range strings.Split(ed.annotationTip, "\n") {
+		lines = append(lines, wrapTipLine(line, maxText, measure)...)
+	}
 	var textW float32
 	for _, line := range lines {
-		textW = max(textW, v.shaped.get(line, v.style).Width)
+		textW = max(textW, measure(line))
 	}
 	w, h := textW+padX*2, v.lineHeight*float32(len(lines))+padY*2
 	x := min(max(r.X+ed.annotationTipX-w/2, r.X+gap), r.X+r.W-w-gap)
@@ -624,4 +630,54 @@ func (ed *editor) annotationCursor(x, y float32) (style.CursorShape, bool) {
 		return style.CursorDefault, true
 	}
 	return 0, false
+}
+
+// wrapTipLine breaks a line at spaces so each piece is no wider than max, and
+// inside a word that is wider on its own.
+func wrapTipLine(line string, max float32, measure func(string) float32) []string {
+	if line == "" || measure(line) <= max {
+		return []string{line}
+	}
+	var out []string
+	current := ""
+	flush := func() {
+		if current != "" {
+			out = append(out, current)
+			current = ""
+		}
+	}
+	for _, word := range strings.Fields(line) {
+		candidate := word
+		if current != "" {
+			candidate = current + " " + word
+		}
+		if measure(candidate) <= max {
+			current = candidate
+			continue
+		}
+		flush()
+		for measure(word) > max {
+			cut := 0
+			for i := range word {
+				if i > 0 && measure(word[:i]) > max {
+					break
+				}
+				cut = i
+			}
+			if cut == 0 {
+				cut = len(word)
+				for i := range word {
+					if i > 0 {
+						cut = i
+						break
+					}
+				}
+			}
+			out = append(out, word[:cut])
+			word = word[cut:]
+		}
+		current = word
+	}
+	flush()
+	return out
 }

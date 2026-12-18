@@ -363,3 +363,18 @@ func TestLineAnnotationButtonsTrackTheirTooltips(t *testing.T) {
 		t.Fatalf("tooltip stayed: %q, hover shown %v", ed.annotationTip, ed.hover.shown)
 	}
 }
+
+func TestWrapTipLineKeepsPiecesWithinTheWidth(t *testing.T) {
+	measure := func(s string) float32 { return float32(len([]rune(s))) }
+	for _, line := range []string{"alpha beta gamma delta epsilon zeta", "short", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bb"} {
+		pieces := wrapTipLine(line, 10, measure)
+		if strings.Join(strings.Fields(strings.Join(pieces, " ")), "") != strings.Join(strings.Fields(line), "") {
+			t.Fatalf("%q lost text: %q", line, pieces)
+		}
+		for _, piece := range pieces {
+			if measure(piece) > 10 {
+				t.Fatalf("%q piece %q is too wide", line, piece)
+			}
+		}
+	}
+}
