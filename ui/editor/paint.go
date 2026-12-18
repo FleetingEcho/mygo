@@ -1311,11 +1311,11 @@ func (ed *editor) paintGutterLine(p *ui.Painter, r ui.Rect, f *frame, line int, 
 		}
 		for _, m := range ed.o.gutterMarks {
 			if m.Line == line {
-				paintGutterMark(p, m, markX(m), ny, lh)
+				paintGutterMark(p, m, markX(m), ny, lh, ed.lightTheme())
 			}
 		}
 		if ed.markHintLine(line) {
-			paintGutterMark(p, GutterMark{Line: line, Color: ed.o.markHint, Icon: GutterBookmark}, r.X+ed.annotationW+3, ny, lh)
+			paintGutterMark(p, GutterMark{Line: line, Color: ed.o.markHint, Icon: GutterBookmark}, r.X+ed.annotationW+3, ny, lh, ed.lightTheme())
 		}
 		// Change bars.
 		barX := r.X + ed.gutterW - 4 - 3
@@ -1495,7 +1495,7 @@ func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect, f *frame) {
 
 // paintGutterMark draws a mark in the gutter at x, in the row at y that is lh
 // high: a dot, or an icon with its glyph cut out in a dark ink.
-func paintGutterMark(p *ui.Painter, m GutterMark, x, y, lh float32) {
+func paintGutterMark(p *ui.Painter, m GutterMark, x, y, lh float32, light bool) {
 	if m.Icon == GutterDot {
 		d := lh * 0.45
 		p.Fill(ui.Rect{X: x, Y: y + (lh-d)/2, W: d, H: d}, m.Color, d/2)
@@ -1505,6 +1505,10 @@ func paintGutterMark(p *ui.Painter, m GutterMark, x, y, lh float32) {
 	top := y + (lh-d)/2
 	cx, cy := x+d/2, top+d/2
 	dark := style.RGBA(0, 0, 0, 0.78)
+	if light {
+		// The warning's amber is deep on a light theme: a dark mark would vanish in it.
+		dark = style.RGBA(255, 255, 255, 0.96)
+	}
 	white := style.RGBA(255, 255, 255, 0.96)
 	stroke := max(d*0.12, 1.3)
 	switch m.Icon {
@@ -1543,3 +1547,6 @@ func fillSegment(p *ui.Painter, a, b ui.Point, width float32, col style.Color) {
 	path.MoveTo(a.X+nx, a.Y+ny).LineTo(b.X+nx, b.Y+ny).LineTo(b.X-nx, b.Y-ny).LineTo(a.X-nx, a.Y-ny).Close()
 	p.FillPath(&path, col)
 }
+
+// lightTheme reports whether the window's theme is a light one.
+func (ed *editor) lightTheme() bool { return ed.uiTheme != nil && !ed.uiTheme.Dark }
