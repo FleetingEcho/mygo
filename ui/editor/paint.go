@@ -1490,24 +1490,25 @@ func paintGutterMark(p *ui.Painter, m GutterMark, x, y, lh float32) {
 		p.Fill(ui.Rect{X: x, Y: y + (lh-d)/2, W: d, H: d}, m.Color, d/2)
 		return
 	}
-	d := lh * 0.62
+	d := lh * 0.74
 	top := y + (lh-d)/2
 	cx, cy := x+d/2, top+d/2
-	ink := style.RGBA(0, 0, 0, 0.78)
-	stroke := max(d*0.12, 1)
+	dark := style.RGBA(0, 0, 0, 0.78)
+	white := style.RGBA(255, 255, 255, 0.96)
+	stroke := max(d*0.15, 1.5)
 	switch m.Icon {
 	case GutterWarning:
 		fillTriangle(p, ui.Point{X: cx, Y: top}, ui.Point{X: x + d, Y: top + d*0.92}, ui.Point{X: x, Y: top + d*0.92}, m.Color)
-		p.Line(cx, top+d*0.30, cx, top+d*0.60, stroke, ink)
-		p.Fill(ui.Rect{X: cx - stroke/2, Y: top + d*0.70, W: stroke, H: stroke}, ink, stroke/2)
+		p.Line(cx, top+d*0.32, cx, top+d*0.60, stroke, dark)
+		p.Fill(ui.Rect{X: cx - stroke/2, Y: top + d*0.68, W: stroke, H: stroke}, dark, stroke/2)
 	case GutterError:
 		p.Fill(ui.Rect{X: x, Y: top, W: d, H: d}, m.Color, d/2)
 		k := d * 0.20
-		p.Line(cx-k, cy-k, cx+k, cy+k, stroke, ink)
-		p.Line(cx-k, cy+k, cx+k, cy-k, stroke, ink)
+		p.Line(cx-k, cy-k, cx+k, cy+k, stroke, white)
+		p.Line(cx-k, cy+k, cx+k, cy-k, stroke, white)
 	default:
 		p.Fill(ui.Rect{X: x, Y: top, W: d, H: d}, m.Color, d/2)
-		p.Fill(ui.Rect{X: cx - stroke/2, Y: top + d*0.22, W: stroke, H: stroke}, ink, stroke/2)
-		p.Line(cx, top+d*0.42, cx, top+d*0.76, stroke, ink)
+		p.Fill(ui.Rect{X: cx - stroke/2, Y: top + d*0.20, W: stroke, H: stroke}, white, stroke/2)
+		p.Line(cx, top+d*0.42, cx, top+d*0.78, stroke, white)
 	}
 }

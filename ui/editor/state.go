@@ -349,6 +349,9 @@ type GutterMark struct {
 	// gutter widens to make room for an icon, as for a dot with no line
 	// numbers.
 	Icon GutterIcon
+	// Tooltip shows in a card beside the mark while the pointer rests on
+	// it, one line of the card to each line of the text.
+	Tooltip string
 }
 
 // GutterIcon is the shape of a GutterMark.

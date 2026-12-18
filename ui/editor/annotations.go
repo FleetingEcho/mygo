@@ -508,6 +508,9 @@ func (ed *editor) hoverAnnotationButton(x, y float32) (changed bool) {
 		ed.annotationTipX = ed.annotationW - lineAnnotationActionWidth*float32(index+1) + 14
 		ed.annotationTipRow = float32(ed.view.heights.geometry(annotation.Line).rows - ed.scrollY)
 	}
+	if tip == "" {
+		tip = ed.gutterMarkTip(x, y)
+	}
 	if tip == ed.annotationTip {
 		return false
 	}
@@ -516,6 +519,28 @@ func (ed *editor) hoverAnnotationButton(x, y float32) (changed bool) {
 		ed.c.After(annotationTipDelay, ed.update)
 	}
 	return true
+}
+
+// gutterMarkTip is the tooltip of the gutter mark under x, y, and places the
+// card beside it. It is empty where there is none.
+func (ed *editor) gutterMarkTip(x, y float32) string {
+	if len(ed.o.gutterMarks) == 0 || x < ed.annotationW || x > ed.annotationW+ed.view.lineHeight+6 {
+		return ""
+	}
+	_, cy := ed.toContent(x, y)
+	line := ed.view.heights.lineAt(cy)
+	geometry := ed.view.heights.geometry(line)
+	if cy < geometry.rows || cy >= geometry.below {
+		return ""
+	}
+	for _, m := range ed.o.gutterMarks {
+		if m.Line == line && m.Tooltip != "" {
+			ed.annotationTipX = ed.annotationW + 3 + ed.view.lineHeight*0.3
+			ed.annotationTipRow = float32(geometry.rows - ed.scrollY)
+			return m.Tooltip
+		}
+	}
+	return ""
 }
 
 // annotationTipDue reports whether the button's name shows now.
@@ -533,8 +558,12 @@ func (ed *editor) paintAnnotationTip(p *ui.Painter, r ui.Rect) {
 	}
 	v := &ed.view
 	const padX, padY, gap = float32(9), float32(5), float32(4)
-	layout := v.shaped.get(ed.annotationTip, v.style)
-	w, h := layout.Width+padX*2, v.lineHeight+padY*2
+	lines := strings.Split(ed.annotationTip, "\n")
+	var textW float32
+	for _, line := range lines {
+		textW = max(textW, v.shaped.get(line, v.style).Width)
+	}
+	w, h := textW+padX*2, v.lineHeight*float32(len(lines))+padY*2
 	x := min(max(r.X+ed.annotationTipX-w/2, r.X+gap), r.X+r.W-w-gap)
 	y := r.Y + ed.annotationTipRow - h - gap
 	if y < r.Y+gap {
@@ -543,7 +572,9 @@ func (ed *editor) paintAnnotationTip(p *ui.Painter, r ui.Rect) {
 	card := ui.Rect{X: x, Y: y, W: w, H: h}
 	p.Fill(card, ed.theme.Background, 5)
 	p.Border(card, ed.theme.StickyBorder, 1, 5)
-	v.paintLineAnnotationText(p, ed.annotationTip, x+padX, y+padY, ed.theme.Text)
+	for i, line := range lines {
+		v.paintLineAnnotationText(p, line, x+padX, y+padY+v.lineHeight*float32(i), ed.theme.Text)
+	}
 }
 
 // pressLineAnnotation runs what a press at x, y of the annotation column

@@ -1202,7 +1202,7 @@ func (ed *editor) gutterWidth(width float32) float32 {
 		w += v.lineHeight * 0.7
 	}
 	if slices.ContainsFunc(ed.o.gutterMarks, func(m GutterMark) bool { return m.Icon != GutterDot }) {
-		w += v.lineHeight * 0.9
+		w += v.lineHeight * 1.0
 	}
 	if w > 0 {
 		w += 4
