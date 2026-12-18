@@ -73,7 +73,7 @@ func NumberInput(value *Signal[float64], lo, hi, step float64, options ...Number
 	row.Children(func() {
 		in := TextInput(text)
 		// Assistive technology learns the step Up and Down move it by.
-		in.Style(style.Width(80), style.MinWidth(0)).Step(step)
+		in.Style(style.Width(80), style.MinWidth(0), style.MinHeight(0)).Step(step)
 		// Named by the row's Label.
 		r := c.e.relOf(in.id)
 		r.label, r.labelOwn = row, true
@@ -280,7 +280,7 @@ func DecimalInput(value *Signal[string], lo, hi, step string) Element {
 	})
 	row.Children(func() {
 		in := TextInput(text)
-		in.Style(style.Width(80), style.MinWidth(0)).Step(decimalFloat(d.unit, d.scale))
+		in.Style(style.Width(80), style.MinWidth(0), style.MinHeight(0)).Step(decimalFloat(d.unit, d.scale))
 		// What is wrong marks the input invalid, which shows its border
 		// in the Danger color, and says why: assistive technology reads
 		// it, and a Field shows it below the input.
