@@ -66,6 +66,9 @@ type options struct {
 	onHover             func(HoverRequest)
 	onDefinition        func(int)
 	onGutterClick       func(int)
+	bookmarkColumn      bool
+	markHint            style.Color
+	onMarkClick         func(int)
 	contextMenu         func(m *ui.Menu)
 	onInput             func(InputEvent) bool
 	noInputMethod       bool
@@ -1201,9 +1204,7 @@ func (ed *editor) gutterWidth(width float32) float32 {
 	if len(ed.o.gutterMarks) > 0 && !ed.numbersOn() {
 		w += v.lineHeight * 0.7
 	}
-	if slices.ContainsFunc(ed.o.gutterMarks, func(m GutterMark) bool { return m.Icon != GutterDot }) {
-		w += v.lineHeight * 1.0
-	}
+	w += v.lineHeight * float32(ed.markColumns())
 	if w > 0 {
 		w += 4
 	}
@@ -1241,4 +1242,48 @@ func (ed *editor) selectedText() string {
 		}
 	}
 	return strings.Join(parts, "\n")
+}
+
+// markColumns is how many icon columns the gutter has: one for bookmarks,
+// when it is asked for or one is set, and one for the other icons.
+func (ed *editor) markColumns() int {
+	bookmark, other := ed.markKinds()
+	n := 0
+	if bookmark {
+		n++
+	}
+	if other {
+		n++
+	}
+	return n
+}
+
+// markKinds reports whether the bookmark column and the column of the other
+// icons are in use.
+func (ed *editor) markKinds() (bookmark, other bool) {
+	bookmark = ed.o.bookmarkColumn
+	for _, m := range ed.o.gutterMarks {
+		switch m.Icon {
+		case GutterDot:
+		case GutterBookmark:
+			bookmark = true
+		default:
+			other = true
+		}
+	}
+	return bookmark, other
+}
+
+// markHintLine reports whether line shows the faint bookmark the pointer's
+// gutter offers: the pointer is in the gutter on it, and it has no bookmark.
+func (ed *editor) markHintLine(line int) bool {
+	if ed.o.markHint.A == 0 || !ed.pointerIn || ed.pointer.X >= ed.gutterW || ed.hoverLine != line {
+		return false
+	}
+	for _, m := range ed.o.gutterMarks {
+		if m.Line == line && m.Icon == GutterBookmark {
+			return false
+		}
+	}
+	return true
 }

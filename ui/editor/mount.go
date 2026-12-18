@@ -667,6 +667,8 @@ func (ed *editor) optionsKey() uint64 {
 	h.int(int(o.cursorShape))
 	h.str(o.placeholder)
 	h.int(len(o.gutterMarks))
+	h.bool(o.bookmarkColumn)
+	h.color(o.markHint)
 	for _, m := range o.gutterMarks {
 		h.int(m.Line)
 		h.color(m.Color)
@@ -813,6 +815,7 @@ func (ed *editor) rowKey(line int, g lineGeometry) uint64 {
 			h.int(int(m.Icon))
 		}
 	}
+	h.bool(ed.markHintLine(line))
 	folded, visible := ed.foldMarker(line)
 	h.bool(visible)
 	if visible {

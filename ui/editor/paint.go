@@ -1301,10 +1301,21 @@ func (ed *editor) paintGutterLine(p *ui.Painter, r ui.Rect, f *frame, line int, 
 				v.paintRow(p, &lineLayout{disp: s}, &row, numRight-lay.Width, ny, -1e9, 2e9, &cc, func(int, style.Color) style.Color { return col })
 			}
 		}
+		bookmarkColumn, _ := ed.markKinds()
+		markX := func(m GutterMark) float32 {
+			x := r.X + ed.annotationW + 3
+			if bookmarkColumn && m.Icon != GutterBookmark && m.Icon != GutterDot {
+				x += lh
+			}
+			return x
+		}
 		for _, m := range ed.o.gutterMarks {
 			if m.Line == line {
-				paintGutterMark(p, m, r.X+ed.annotationW+3, ny, lh)
+				paintGutterMark(p, m, markX(m), ny, lh)
 			}
+		}
+		if ed.markHintLine(line) {
+			paintGutterMark(p, GutterMark{Line: line, Color: ed.o.markHint, Icon: GutterBookmark}, r.X+ed.annotationW+3, ny, lh)
 		}
 		// Change bars.
 		barX := r.X + ed.gutterW - 4 - 3
@@ -1495,20 +1506,40 @@ func paintGutterMark(p *ui.Painter, m GutterMark, x, y, lh float32) {
 	cx, cy := x+d/2, top+d/2
 	dark := style.RGBA(0, 0, 0, 0.78)
 	white := style.RGBA(255, 255, 255, 0.96)
-	stroke := max(d*0.15, 1.5)
+	stroke := max(d*0.12, 1.3)
 	switch m.Icon {
+	case GutterBookmark:
+		w := d * 0.62
+		left := x + (d-w)/2
+		ribbon := ui.Path{}
+		ribbon.MoveTo(left, top).LineTo(left+w, top).LineTo(left+w, top+d).LineTo(cx, top+d*0.74).LineTo(left, top+d).Close()
+		p.FillPath(&ribbon, m.Color)
 	case GutterWarning:
 		fillTriangle(p, ui.Point{X: cx, Y: top}, ui.Point{X: x + d, Y: top + d*0.92}, ui.Point{X: x, Y: top + d*0.92}, m.Color)
 		p.Line(cx, top+d*0.32, cx, top+d*0.60, stroke, dark)
 		p.Fill(ui.Rect{X: cx - stroke/2, Y: top + d*0.68, W: stroke, H: stroke}, dark, stroke/2)
 	case GutterError:
 		p.Fill(ui.Rect{X: x, Y: top, W: d, H: d}, m.Color, d/2)
-		k := d * 0.20
-		p.Line(cx-k, cy-k, cx+k, cy+k, stroke, white)
-		p.Line(cx-k, cy+k, cx+k, cy-k, stroke, white)
+		k := d * 0.21
+		fillSegment(p, ui.Point{X: cx - k, Y: cy - k}, ui.Point{X: cx + k, Y: cy + k}, stroke, white)
+		fillSegment(p, ui.Point{X: cx - k, Y: cy + k}, ui.Point{X: cx + k, Y: cy - k}, stroke, white)
 	default:
 		p.Fill(ui.Rect{X: x, Y: top, W: d, H: d}, m.Color, d/2)
 		p.Fill(ui.Rect{X: cx - stroke/2, Y: top + d*0.20, W: stroke, H: stroke}, white, stroke/2)
 		p.Line(cx, top+d*0.42, cx, top+d*0.78, stroke, white)
 	}
+}
+
+// fillSegment fills a straight stroke of the given width from a to b as a
+// polygon, so a slanted one is as solid as an upright one.
+func fillSegment(p *ui.Painter, a, b ui.Point, width float32, col style.Color) {
+	dx, dy := b.X-a.X, b.Y-a.Y
+	length := float32(math.Hypot(float64(dx), float64(dy)))
+	if length == 0 {
+		return
+	}
+	nx, ny := -dy/length*width/2, dx/length*width/2
+	var path ui.Path
+	path.MoveTo(a.X+nx, a.Y+ny).LineTo(b.X+nx, b.Y+ny).LineTo(b.X-nx, b.Y-ny).LineTo(a.X-nx, a.Y-ny).Close()
+	p.FillPath(&path, col)
 }

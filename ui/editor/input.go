@@ -736,6 +736,10 @@ func (ed *editor) gutterPress(ev InputEvent) bool {
 			return true
 		}
 	}
+	if ed.o.onMarkClick != nil && ev.X >= ed.annotationW && ev.X < ed.annotationW+3+ed.view.lineHeight*float32(ed.markColumns()) {
+		ed.o.onMarkClick(line)
+		return true
+	}
 	if ed.o.onGutterClick != nil {
 		ed.o.onGutterClick(line)
 		return true

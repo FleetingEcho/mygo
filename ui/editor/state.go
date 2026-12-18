@@ -197,6 +197,15 @@ type State struct {
 	// GutterMarks marks lines in the gutter, as breakpoints or
 	// bookmarks: a dot of their color.
 	GutterMarks []GutterMark
+	// GutterBookmarkColumn reserves a column at the gutter's left for
+	// GutterBookmark marks, so it is there before the first one is set.
+	GutterBookmarkColumn bool
+	// GutterMarkHint, when not clear, is the color a faint GutterBookmark
+	// shows in on the line under the pointer that has no mark yet.
+	GutterMarkHint style.Color
+	// OnGutterMarkClick is called for a click in the mark columns, before
+	// OnGutterClick, which the rest of the number's width keeps.
+	OnGutterMarkClick func(line int)
 	// LineAnnotationWidth reserves room for SetLineAnnotations to the left
 	// of the line numbers. Zero hides the annotation column; on a narrow
 	// editor the column is capped so the source text retains room.
@@ -366,6 +375,9 @@ const (
 	GutterWarning
 	// GutterInfo is a disc with an i, as of information.
 	GutterInfo
+	// GutterBookmark is a ribbon, as of a bookmark. It has a column of its
+	// own, left of the others.
+	GutterBookmark
 )
 
 // LineBackground fills lines First to Last, from 0, with Color. The lines
@@ -404,7 +416,7 @@ func (st *State) options() options {
 		hoverDelay: st.HoverDelay, noPointerHover: st.NoPointerHover,
 		lineAnnotationWidth: st.LineAnnotationWidth, onLineAnnotationResize: st.OnLineAnnotationResize,
 		noDefinitionClick: st.NoDefinitionClick, noDefinitionLink: st.NoDefinitionLink,
-		onGutterClick: st.OnGutterClick, contextMenu: st.ContextMenu, onInput: st.OnInput, noInputMethod: st.NoInputMethod, minDigits: gutterDigits(st.GutterDigits), gutterPad: st.GutterPadding,
+		onGutterClick: st.OnGutterClick, bookmarkColumn: st.GutterBookmarkColumn, markHint: st.GutterMarkHint, onMarkClick: st.OnGutterMarkClick, contextMenu: st.ContextMenu, onInput: st.OnInput, noInputMethod: st.NoInputMethod, minDigits: gutterDigits(st.GutterDigits), gutterPad: st.GutterPadding,
 		renderFindBar: st.RenderFindBar, renderGoToLine: st.RenderGoToLine,
 		renderCompletions: st.RenderCompletions, renderHover: st.RenderHover,
 		renderPalette: st.RenderPalette, renderSymbols: st.RenderSymbols, renderSignature: st.RenderSignature,
