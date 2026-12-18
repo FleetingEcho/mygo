@@ -654,6 +654,10 @@ func (ed *editor) gutterPress(ev InputEvent) bool {
 			return true
 		}
 	}
+	if mw := ed.markWidth(); ed.o.onMarkClick != nil && mw > 0 && ev.X >= 0 && ev.X < 3+mw {
+		ed.o.onMarkClick(line)
+		return true
+	}
 	if ed.o.onGutterClick != nil {
 		ed.o.onGutterClick(line)
 		return true

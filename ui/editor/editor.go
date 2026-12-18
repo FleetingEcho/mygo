@@ -66,6 +66,9 @@ type options struct {
 	onHover             func(HoverRequest)
 	onDefinition        func(int)
 	onGutterClick       func(int)
+	markColumn          bool
+	markHint            GutterMark
+	onMarkClick         func(int)
 	contextMenu         func(m *ui.Menu)
 	onInput             func(InputEvent) bool
 	noInputMethod       bool
@@ -1198,9 +1201,7 @@ func (ed *editor) gutterWidth() float32 {
 	if len(ed.o.gutterMarks) > 0 && !ed.numbersOn() {
 		w += v.lineHeight * 0.7
 	}
-	if ed.iconMarks() {
-		w += v.lineHeight * 0.9
-	}
+	w += ed.markWidth()
 	if w > 0 {
 		w += 4
 	}
