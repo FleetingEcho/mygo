@@ -1291,7 +1291,7 @@ func (ed *editor) markHintLine(line int) bool {
 func (ed *editor) markWidth() float32 {
 	if bookmark, other := ed.markKinds(); bookmark && other {
 		// Room for a diagnostic's icon with a bookmark's dot beside it.
-		return ed.view.lineHeight * 0.95
+		return ed.view.lineHeight * 1.05
 	}
 	return ed.view.lineHeight * 0.85 * float32(ed.markColumns())
 }
@@ -1300,7 +1300,7 @@ func (ed *editor) markWidth() float32 {
 // shares its line with a diagnostic icon is drawn and answers the pointer.
 func (ed *editor) bookmarkDotZone() (from, size float32) {
 	lh := ed.view.lineHeight
-	return lh * 0.68, lh * 0.26
+	return lh * 0.70, lh * 0.24
 }
 
 // lineHasIconAndBookmark reports whether line has a bookmark and another icon.
