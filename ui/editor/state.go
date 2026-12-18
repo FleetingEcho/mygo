@@ -345,7 +345,25 @@ const (
 type GutterMark struct {
 	Line  int
 	Color style.Color
+	// Icon is the shape drawn in Color; the zero value is a dot. The
+	// gutter widens to make room for an icon, as for a dot with no line
+	// numbers.
+	Icon GutterIcon
 }
+
+// GutterIcon is the shape of a GutterMark.
+type GutterIcon uint8
+
+const (
+	// GutterDot is a plain dot, as of a bookmark or a breakpoint.
+	GutterDot GutterIcon = iota
+	// GutterError is a disc with a cross, as of an error.
+	GutterError
+	// GutterWarning is a triangle with an exclamation mark.
+	GutterWarning
+	// GutterInfo is a disc with an i, as of information.
+	GutterInfo
+)
 
 // LineBackground fills lines First to Last, from 0, with Color. The lines
 // are those of the text when it is set: an edit adding or removing lines

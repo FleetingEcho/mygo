@@ -1303,8 +1303,7 @@ func (ed *editor) paintGutterLine(p *ui.Painter, r ui.Rect, f *frame, line int, 
 		}
 		for _, m := range ed.o.gutterMarks {
 			if m.Line == line {
-				d := lh * 0.45
-				p.Fill(ui.Rect{X: r.X + ed.annotationW + 3, Y: ny + (lh-d)/2, W: d, H: d}, m.Color, d/2)
+				paintGutterMark(p, m, r.X+ed.annotationW+3, ny, lh)
 			}
 		}
 		// Change bars.
@@ -1480,5 +1479,35 @@ func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect, f *frame) {
 			Hovered:  ed.pointerIn && ed.region == regionHScroll,
 			Dragging: ed.scrollbar.active && ed.scrollbar.horizontal,
 		})
+	}
+}
+
+// paintGutterMark draws a mark in the gutter at x, in the row at y that is lh
+// high: a dot, or an icon with its glyph cut out in a dark ink.
+func paintGutterMark(p *ui.Painter, m GutterMark, x, y, lh float32) {
+	if m.Icon == GutterDot {
+		d := lh * 0.45
+		p.Fill(ui.Rect{X: x, Y: y + (lh-d)/2, W: d, H: d}, m.Color, d/2)
+		return
+	}
+	d := lh * 0.62
+	top := y + (lh-d)/2
+	cx, cy := x+d/2, top+d/2
+	ink := style.RGBA(0, 0, 0, 0.78)
+	stroke := max(d*0.12, 1)
+	switch m.Icon {
+	case GutterWarning:
+		fillTriangle(p, ui.Point{X: cx, Y: top}, ui.Point{X: x + d, Y: top + d*0.92}, ui.Point{X: x, Y: top + d*0.92}, m.Color)
+		p.Line(cx, top+d*0.30, cx, top+d*0.60, stroke, ink)
+		p.Fill(ui.Rect{X: cx - stroke/2, Y: top + d*0.70, W: stroke, H: stroke}, ink, stroke/2)
+	case GutterError:
+		p.Fill(ui.Rect{X: x, Y: top, W: d, H: d}, m.Color, d/2)
+		k := d * 0.20
+		p.Line(cx-k, cy-k, cx+k, cy+k, stroke, ink)
+		p.Line(cx-k, cy+k, cx+k, cy-k, stroke, ink)
+	default:
+		p.Fill(ui.Rect{X: x, Y: top, W: d, H: d}, m.Color, d/2)
+		p.Fill(ui.Rect{X: cx - stroke/2, Y: top + d*0.22, W: stroke, H: stroke}, ink, stroke/2)
+		p.Line(cx, top+d*0.42, cx, top+d*0.76, stroke, ink)
 	}
 }

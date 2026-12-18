@@ -670,6 +670,7 @@ func (ed *editor) optionsKey() uint64 {
 	for _, m := range o.gutterMarks {
 		h.int(m.Line)
 		h.color(m.Color)
+		h.int(int(m.Icon))
 	}
 	h.int(len(o.backgrounds))
 	for _, b := range o.backgrounds {
@@ -809,6 +810,7 @@ func (ed *editor) rowKey(line int, g lineGeometry) uint64 {
 	for _, m := range ed.o.gutterMarks {
 		if m.Line == line {
 			h.color(m.Color)
+			h.int(int(m.Icon))
 		}
 	}
 	folded, visible := ed.foldMarker(line)
