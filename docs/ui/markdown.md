@@ -123,6 +123,21 @@ selection, completing the emphasis, code and links it cuts through, or the
 whole document when nothing is selected. Text keeps its selection as a
 reply streams in.
 
+Use `Options.Menu` to add actions after Copy as Markdown. The callback
+receives the selected Markdown when the menu opens, or an empty string
+when nothing is selected. For example, a chat can offer to quote the
+selection in a reply without changing the clipboard. A view with
+`ShareSelection` leaves the menu to its container and skips the callback.
+
+```go
+opts.Menu = func(m *ui.Menu, selection string) {
+	if selection != "" {
+		m.Separator()
+		m.Item("Quote").OnClick(func() { quote(selection) })
+	}
+}
+```
+
 `ShareSelection` leaves the selection to a `Selectable` container around
 the view, as one across a chat's messages. A view sharing the selection
 within another, as one a `Code` hook makes of a block of Markdown, shares
@@ -433,7 +448,9 @@ changes.
 Raw HTML blocks show as text by default so replies cannot hide content.
 `Options.HTML` renders HTML blocks instead (such as `<details>` or `<think>`).
 Within inline text, formatting tags (`<b>`, `<i>`, `<u>`, `<s>`, `<code>`,
-`<kbd>`, `<mark>`, `<sub>`, `<sup>`, and `<br>`) apply automatically.
+`<kbd>`, `<mark>`, `<sub>`, `<sup>`, and `<br>`) apply automatically; an
+`<img>` shows its `alt` as a Markdown image within text does, and the
+`<picture>` and `<source>` tags around it show as nothing.
 
 `InlineMath` makes math within text an `InlineObject` of the paragraph,
 from its TeX and the size of the text around it, which wraps with the

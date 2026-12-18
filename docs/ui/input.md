@@ -202,6 +202,7 @@ scrolls enclosing scroll containers just enough to reveal the element.
   what is inside it, is pressed: a field's toolbar whose buttons act on
   its text, the completions of an editor. Only the primary button moves
   the focus; a press of another leaves it.
+- `c.Blur()` clears keyboard focus and dismisses the software keyboard.
 - `c.FocusTakesText()` reports whether the focused element takes typed
   text (a text field, an editor not read only). Shortcuts already leave
   it the keys that type; it guards an `OnKey` taking letters, as a list's
@@ -295,6 +296,9 @@ ui.Shortcut(ui.Cmd, ui.KeyS, save)
   in browsers on a Mac, where Option types.
 - Modal overlays (`ui.Dialog`, `ui.AlertDialog`) hold shortcuts registered
   outside them while open.
+- Shortcuts inside an element wait while it ignores input (`IgnoreInput`)
+  and is hidden from screen readers (`AccessHidden`), for example while
+  an overlay fades out. Either setting alone leaves its shortcuts active.
 - `ui.ShortcutText(mods, key)` formats a shortcut as the platform's menus
   do (`⌘K`, `⇧⌘Z` on macOS; `Ctrl+K`, `Ctrl+Shift+Z` elsewhere).
 - `c.ShortcutRepeated()`, in a shortcut's handler, reports whether the key
@@ -398,6 +402,8 @@ On touchscreens (Windows, Linux, browsers, iOS and Android):
 - `Element.PullToRefresh(refreshing, fn)` adds pull-to-refresh to a scroll
   container, calling `fn` when pulled past the threshold while
   `refreshing` (`*ui.Signal[bool]`) tracks completion.
+- `Element.KeyboardDismiss()` clears focus and dismisses the software
+  keyboard when a finger begins panning inside the element.
 
 ## Dropped files
 

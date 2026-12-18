@@ -36,7 +36,11 @@ type engine struct {
 	paints  uint64
 	free    []nodeID
 	retired []nodeID
-	styles  styleTable
+	// tidyAsked tells that the host was asked to tidy (engine.tidy);
+	// tidyChecked, that a node was retired outside a frame since the
+	// last recycle, which asked whether the window shows.
+	tidyAsked, tidyChecked bool
+	styles                 styleTable
 	// replacing is the group of a Dynamic making its elements anew, in
 	// building, a group aside: the elements it holds besides building
 	// leave once the run went through, which an element made meanwhile
@@ -152,6 +156,12 @@ type engine struct {
 	barDrag     barDrag
 	barOver     nodeID
 	barOverAxis uint8
+	// barFlashes are overlay scroll bars held visible briefly after
+	// scrolling; barFlashStop cancels their shared hold timer, and
+	// barFading tells whether any is actively fading out.
+	barFlashes   []barFlash
+	barFlashStop func()
+	barFading    bool
 	// under is the innermost node under the pointer within the scroll
 	// containers it is over, which show their bars, hitScroller where
 	// hitIn finds it.
@@ -210,12 +220,13 @@ type engine struct {
 	// masks a frame draws for the first time are in their transient room,
 	// which another window's frame may since have drawn over (#750).
 	textVer [2]uint64
-	// tabsUsed, prettyUsed and breakAllUsed say the window's text system
-	// was told to set tab stops, keep last lines from holding a word alone
-	// and break lines between any graphemes, as the first text asked: each window's, which may be its own (a
-	// Recorder's, a Tester's).
-	tabsUsed, prettyUsed, breakAllUsed bool
-	theme0                             *Theme
+	// tabsUsed, prettyUsed, breakAllUsed and trimUsed say the window's
+	// text system was told to set tab stops, keep last lines from holding
+	// a word alone, break lines between any graphemes and trim the boxes
+	// of texts, as the first text asked: each window's, which may be its
+	// own (a Recorder's, a Tester's).
+	tabsUsed, prettyUsed, breakAllUsed, trimUsed bool
+	theme0                                       *Theme
 
 	hovered, pressed, focused nodeID
 	// primarySource and primaryText are the selection last offered as
@@ -716,6 +727,7 @@ type toucher interface {
 	// no touch, not to link it.
 	stretch(id nodeID, box Rect) (scene.Affine, bool)
 	paintStretched(p *Painter, id nodeID, st *cstyle, box, inner Rect, ox, oy, sx, sy float32, m scene.Affine, clips bool) bool
+	invalidateStretch(id nodeID)
 	// paintTop paints over all the window shows: a text's handles.
 	// typed hears keys typed and commands, which hide them.
 	paintTop(p *Painter)
@@ -744,7 +756,7 @@ type toucher interface {
 // not link it.
 type backSwiper interface {
 	edgeRTL() (rtl, ok bool)
-	stackMoves() bool
+	skipEdgeSwipe() bool
 	start()
 	to(x float32)
 	giveUp()
@@ -949,7 +961,7 @@ func (e *engine) wake() {
 // moves reports whether something moves from frame to frame: tracks,
 // fingers, a wheel's glide or a frame loop.
 func (e *engine) moves() bool {
-	return len(e.moving) > 0 || e.fingersMove || len(e.wheels) > 0 || e.loops != nil && e.loops.running()
+	return len(e.moving) > 0 || e.fingersMove || len(e.wheels) > 0 || e.barFading || e.loops != nil && e.loops.running()
 }
 
 // aheadHost is a host that may have frames asked for as the last starts
@@ -988,7 +1000,7 @@ const workBits = (dirtyLayout|dirtyWindow|dirtyPaint)*(1|1<<16) | dirtyRedraw
 // needsFrame reports whether something changed that the last frame did
 // not lay out or paint, or moves.
 func (e *engine) needsFrame() bool {
-	if len(e.moving) > 0 || len(e.beforeLayout) > 0 || len(e.tightDirty) > 0 || e.fingersMove || len(e.wheels) > 0 || len(e.again) > 0 || e.restack || e.n(e.root).dirty&workBits != 0 || e.width != e.laidW || e.height != e.laidH {
+	if len(e.moving) > 0 || len(e.beforeLayout) > 0 || len(e.tightDirty) > 0 || e.fingersMove || len(e.wheels) > 0 || e.barFading || len(e.again) > 0 || e.restack || e.n(e.root).dirty&workBits != 0 || e.width != e.laidW || e.height != e.laidH {
 		return true
 	}
 	if e.access && e.accessDirty {
@@ -1065,6 +1077,9 @@ func (e *engine) frame(now time.Time) {
 	}
 	if len(e.wheels) > 0 {
 		e.glideWheels(now)
+	}
+	if len(e.barFlashes) > 0 {
+		e.tickBarFlashes(now)
 	}
 	if e.moves() {
 		e.frameAhead()
@@ -1166,6 +1181,9 @@ func (e *engine) frame(now time.Time) {
 		// several of them runs once, seeing them all as shown.
 		e.handle(e.afterPresent)
 	}
+	// The frame frees what was retired, a tidy asked out of sight too:
+	// the window idles as a window that showed all along.
+	e.tidyAsked = false
 	e.recycle()
 	e.trimKidsBuf()
 	if !hovered || e.moved != e.hoverMoved || e.hoverLost || reactive.ReadStats().Effects != effects {
@@ -1349,8 +1367,9 @@ type devTools interface {
 	// made notes where the app makes element id, for the Styles tab.
 	made(id nodeID)
 	// keepStyles keeps the ids of the styles it holds through a sweep
-	// (engine.sweepStyles).
-	keepStyles(keep func(uint32))
+	// (engine.sweepStyles), and keepsStyles reports whether it holds any.
+	keepStyles(t *styleTable)
+	keepsStyles() bool
 }
 
 // setTheme changes the theme the window shows: t, or in a window not

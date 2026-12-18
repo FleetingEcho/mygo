@@ -21,20 +21,22 @@ import (
 // with the colors of their tokens, in the bold and italic faces their
 // styles ask for. An editor has one; a diff one per side.
 type view struct {
-	buf      *Buffer
-	text     rope.Text
-	version  uint64
-	hl       Highlighter // the buffer's, as of the last frame
-	hlGen    int         // counts the highlighters the view had
-	readOnly bool
+	// semantic are the colors given over the highlighter's.
+	semantic  semanticTokens
+	buf       *Buffer
+	text      rope.Text
+	version   uint64
+	hl        Highlighter // the buffer's, as of the last frame
+	hlGen     int         // counts the highlighters the view had
+	hlRev     uint64      // the buffer's hlRev last seen
+	hlPending bool        // Highlight returned false on the last frame
+	readOnly  bool
 	// bracketColors colors the brackets by their depth.
 	bracketColors bool
 	// depths are how deep the brackets nest at the lines.
 	depths bracketDepths
 	// indents are those of the lines, for the headers of indented scopes.
 	indents lineIndents
-	// semantic are the colors given over the highlighter\'s.
-	semantic semanticTokens
 
 	font       Font
 	style      text.Style
@@ -624,6 +626,11 @@ func (v *view) setBuffer(b *Buffer) {
 	v.buf = b
 	v.text, v.version = b.snapshot()
 	v.hl = nil
+	v.hlRev = 0
+	if b != nil {
+		v.hlRev = b.hlRev.Load()
+	}
+	v.hlPending = false
 	v.depths, v.indents = bracketDepths{}, lineIndents{}
 	v.lines.m = nil
 	v.measured.reset()
@@ -643,6 +650,7 @@ func (v *view) sync(moved func(cs []change)) bool {
 	changes, version, text, ok := v.buf.changesTo(v.version)
 	if version == v.version && ok {
 		v.text = text
+		v.syncHLRev()
 		return true
 	}
 	old := v.text
@@ -712,11 +720,13 @@ func (v *view) sync(moved func(cs []change)) bool {
 // those the changes touch go, and those after them move, keeping their
 // layouts, which an edit of a line does not change. Their tokens may: the
 // lines from the first changed on ask the highlighter again
-// (lineLayout.exact).
+// (lineLayout.exact), and for a custom Highlighter lines above it do too,
+// as closing a fence, heading underline or tag can recolour earlier lines.
 func (v *view) moveLines(cs []change) {
 	if len(v.lines.m) == 0 || len(cs) == 0 {
 		return
 	}
+	allTokens := v.customHighlighter()
 	// One edit that keeps its line numbers can reuse the cache in place.
 	// A batch can shift lines between edits even if the total is unchanged.
 	if len(cs) == 1 {
@@ -724,6 +734,9 @@ func (v *view) moveLines(cs []change) {
 		if c.oldLine == c.newLine && c.oldEndLine == c.newEndLine {
 			for n, l := range v.lines.m {
 				if n < c.newLine {
+					if allTokens {
+						l.exact = false
+					}
 					continue
 				}
 				if n < c.newEndLine || n == c.newEndLine && !c.keepsEndLine {
@@ -760,7 +773,7 @@ func (v *view) moveLines(cs []change) {
 			continue
 		}
 		l.n = to
-		if to >= first {
+		if to >= first || allTokens {
 			l.exact = false
 		}
 		moved[to] = l
@@ -786,6 +799,40 @@ func (v *view) settleLines() {
 	}
 }
 
+// customHighlighter reports whether v uses an app-supplied Highlighter
+// rather than plain text or the default line-by-line tokenHighlighter.
+func (v *view) customHighlighter() bool {
+	if v.hl == nil {
+		return false
+	}
+	_, ok := v.hl.(*tokenHighlighter)
+	return !ok
+}
+
+// invalidateTokens marks cached lines so they ask the highlighter for
+// tokens again without discarding their layouts.
+func (v *view) invalidateTokens() {
+	for _, l := range v.lines.m {
+		l.exact = false
+	}
+	for _, child := range v.styleViews {
+		child.invalidateTokens()
+	}
+}
+
+// syncHLRev catches up with any highlighter invalidate calls on v.buf.
+func (v *view) syncHLRev() {
+	if v.buf == nil {
+		return
+	}
+	if rev := v.buf.hlRev.Load(); rev != v.hlRev {
+		v.hlRev = rev
+		v.invalidateTokens()
+		v.hlGen++
+		v.depths = bracketDepths{}
+	}
+}
+
 // advanceSyntax has the buffer's highlighter work toward the tokens of
 // the lines up to upTo, for at most budget, and reports whether they are
 // ready.
@@ -794,7 +841,14 @@ func (v *view) advanceSyntax(upTo int, budget time.Duration) bool {
 		return true
 	}
 	if hl := v.followHighlighter(); hl != nil {
-		return hl.Highlight(upTo, budget)
+		wasPending := v.hlPending
+		ready := hl.Highlight(upTo, budget)
+		v.hlPending = !ready
+		if wasPending && v.customHighlighter() {
+			v.invalidateTokens()
+		}
+		v.syncHLRev()
+		return ready
 	}
 	return true
 }
@@ -807,6 +861,8 @@ func (v *view) followHighlighter() Highlighter {
 		// Another language: the lines laid out with the old one's tokens
 		// go, and what was found of its brackets.
 		v.hl = hl
+		v.hlRev = v.buf.hlRev.Load()
+		v.hlPending = false
 		v.lines.m = nil
 		v.hlGen++
 		v.depths, v.indents = bracketDepths{}, lineIndents{}
@@ -814,7 +870,9 @@ func (v *view) followHighlighter() Highlighter {
 			// Its tokens may show in other faces, of other widths.
 			v.measured.reset()
 		}
+		return hl
 	}
+	v.syncHLRev()
 	return hl
 }
 
@@ -840,14 +898,18 @@ func (v *view) line(n int) *lineLayout {
 		if !l.exact {
 			// A guess: the highlighter may know better now. The layout
 			// depends on the tokens only through their faces.
-			l.toks, l.exact = v.tokens(n, l.text, l.toks[:0])
-			l.rainbow.ok = false
-			if v.styled {
-				v.faceScratch = v.facesOf(l, v.faceScratch[:0])
-				if !slices.Equal(v.faceScratch, l.faces) {
-					delete(v.lines.m, n)
-					v.measured.forget(n, n)
-					return v.line(n)
+			v.tokScratch, l.exact = v.tokens(n, l.text, v.tokScratch[:0])
+			if !slices.Equal(l.toks, v.tokScratch) {
+				l.toks = append(l.toks[:0], v.tokScratch...)
+				l.rainbow.ok = false
+				v.depths.invalidate(n)
+				if v.styled {
+					v.faceScratch = v.facesOf(l, v.faceScratch[:0])
+					if !slices.Equal(v.faceScratch, l.faces) {
+						delete(v.lines.m, n)
+						v.measured.forget(n, n)
+						return v.line(n)
+					}
 				}
 			}
 		}
@@ -1242,6 +1304,23 @@ func (l *lineLayout) dispSpan(a, b int) (int, int) {
 		}
 	}
 	return da, max(da, db)
+}
+
+// endHints returns the displayed byte after the hints at the end of l,
+// which is before trailing text or a suggestion there, 0 for no hint.
+func (v *view) endHints(l *lineLayout) int {
+	i := len(l.segs)
+	for i > 0 && l.segs[i-1].kind == segInlay && l.segs[i-1].from == len(l.text) {
+		i--
+	}
+	if i == len(l.segs) {
+		return 0
+	}
+	end, inlays := 0, v.inlaysIn(l.start, l.start+len(l.text))
+	for ; i < len(l.segs) && l.segs[i].inlay < len(inlays) && inlays[l.segs[i].inlay].kind == 0; i++ {
+		end = l.segs[i].disp + segLen(l, i)
+	}
+	return end
 }
 
 // toDisp maps a byte of the line to its displayed byte; after places an
