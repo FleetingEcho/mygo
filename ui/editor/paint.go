@@ -1301,21 +1301,19 @@ func (ed *editor) paintGutterLine(p *ui.Painter, r ui.Rect, f *frame, line int, 
 				v.paintRow(p, &lineLayout{disp: s}, &row, numRight-lay.Width, ny, -1e9, 2e9, &cc, func(int, style.Color) style.Color { return col })
 			}
 		}
-		bookmarkColumn, _ := ed.markKinds()
-		markX := func(m GutterMark) float32 {
-			x := r.X + ed.annotationW + 3
-			if bookmarkColumn && m.Icon != GutterBookmark && m.Icon != GutterDot {
-				x += lh
-			}
-			return x
-		}
-		for _, m := range ed.o.gutterMarks {
-			if m.Line == line {
-				paintGutterMark(p, m, markX(m), ny, lh, ed.lightTheme())
+		markX := r.X + ed.annotationW + 3
+		hinted := ed.markHintLine(line)
+		// Bookmarks first, so a diagnostic icon on the same line draws over them.
+		for pass := 0; pass < 2; pass++ {
+			for _, m := range ed.o.gutterMarks {
+				if m.Line == line && (m.Icon == GutterBookmark) == (pass == 0) {
+					paintGutterMark(p, m, markX, ny, lh, ed.lightTheme())
+					hinted = false
+				}
 			}
 		}
-		if ed.markHintLine(line) {
-			paintGutterMark(p, GutterMark{Line: line, Color: ed.o.markHint, Icon: GutterBookmark}, r.X+ed.annotationW+3, ny, lh, ed.lightTheme())
+		if hinted {
+			paintGutterMark(p, GutterMark{Line: line, Color: ed.o.markHint, Icon: GutterBookmark}, markX, ny, lh, ed.lightTheme())
 		}
 		// Change bars.
 		barX := r.X + ed.gutterW - 4 - 3
@@ -1501,7 +1499,7 @@ func paintGutterMark(p *ui.Painter, m GutterMark, x, y, lh float32, light bool) 
 		p.Fill(ui.Rect{X: x, Y: y + (lh-d)/2, W: d, H: d}, m.Color, d/2)
 		return
 	}
-	d := lh * 0.74
+	d := lh * 0.66
 	top := y + (lh-d)/2
 	cx, cy := x+d/2, top+d/2
 	dark := style.RGBA(0, 0, 0, 0.78)

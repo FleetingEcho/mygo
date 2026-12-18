@@ -1204,7 +1204,7 @@ func (ed *editor) gutterWidth(width float32) float32 {
 	if len(ed.o.gutterMarks) > 0 && !ed.numbersOn() {
 		w += v.lineHeight * 0.7
 	}
-	w += v.lineHeight * float32(ed.markColumns())
+	w += ed.markWidth()
 	if w > 0 {
 		w += 4
 	}
@@ -1248,14 +1248,12 @@ func (ed *editor) selectedText() string {
 // when it is asked for or one is set, and one for the other icons.
 func (ed *editor) markColumns() int {
 	bookmark, other := ed.markKinds()
-	n := 0
-	if bookmark {
-		n++
+	// Bookmarks and diagnostic icons share one column, so the gutter costs
+	// one icon's width; a line with both shows the diagnostic.
+	if bookmark || other {
+		return 1
 	}
-	if other {
-		n++
-	}
-	return n
+	return 0
 }
 
 // markKinds reports whether the bookmark column and the column of the other
@@ -1286,4 +1284,10 @@ func (ed *editor) markHintLine(line int) bool {
 		}
 	}
 	return true
+}
+
+// markWidth is the width of the gutter's icon column: a little under a line
+// tall, as the icons are, so it costs the line numbers little room.
+func (ed *editor) markWidth() float32 {
+	return ed.view.lineHeight * 0.85 * float32(ed.markColumns())
 }

@@ -524,7 +524,7 @@ func (ed *editor) hoverAnnotationButton(x, y float32) (changed bool) {
 // gutterMarkTip is the tooltip of the gutter mark under x, y, and places the
 // card beside it. It is empty where there is none.
 func (ed *editor) gutterMarkTip(x, y float32) string {
-	if len(ed.o.gutterMarks) == 0 || x < ed.annotationW || x > ed.annotationW+ed.view.lineHeight*float32(ed.markColumns())+6 {
+	if len(ed.o.gutterMarks) == 0 || x < ed.annotationW || x > ed.annotationW+ed.markWidth()+6 {
 		return ""
 	}
 	_, cy := ed.toContent(x, y)
