@@ -142,11 +142,12 @@ type inlay struct {
 	suffix   bool // as Inlay.Suffix
 	ellipsis string
 	click    func()
+	color    style.Color // as Inlay.Color; the zero color is the muted default
 }
 
 // looks reports whether in shows as o does, whatever a click of it does.
 func (in inlay) looks(o inlay) bool {
-	return in.at == o.at && in.text == o.text && in.kind == o.kind && in.suffix == o.suffix && in.ellipsis == o.ellipsis
+	return in.at == o.at && in.text == o.text && in.kind == o.kind && in.suffix == o.suffix && in.ellipsis == o.ellipsis && in.color == o.color
 }
 
 // inlayNoNewline is the kind of inlay a diff marks the last line of a
@@ -1970,7 +1971,11 @@ func (v *view) colorsWithin(l *lineLayout, from, to int, out *runColors) {
 	for i, sg := range l.segs {
 		switch sg.kind {
 		case segInlay:
-			out.overlay(sg.disp, sg.disp+segLen(l, i), v.theme.LineNumber)
+			color := v.theme.LineNumber
+			if line := v.inlaysIn(l.start, l.start+len(l.text)); sg.inlay < len(line) && line[sg.inlay].color.A != 0 {
+				color = line[sg.inlay].color
+			}
+			out.overlay(sg.disp, sg.disp+segLen(l, i), color)
 		case segReplace:
 			if n := segLen(l, i); n > 0 && l.reps[sg.rep].Content == nil {
 				c := l.reps[sg.rep].Color

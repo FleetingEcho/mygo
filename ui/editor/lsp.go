@@ -113,6 +113,9 @@ type Inlay struct {
 	// Click runs when the inlay is clicked, which takes the click away
 	// from the text, as a blame's opening its commit.
 	Click func()
+	// Color paints the text instead of the muted default, as a diagnostic
+	// message shows in its severity's color. The zero color keeps the default.
+	Color style.Color
 }
 
 // completions is the list of completions the editor shows.
@@ -579,7 +582,7 @@ func (ed *editor) setInlays(hints []Inlay) {
 		if h.Trailing {
 			kind = inlayTrailing
 		}
-		ed.view.inlays = append(ed.view.inlays, inlay{at: h.Offset, text: h.Text, kind: kind, suffix: h.Suffix, ellipsis: h.Ellipsis, click: h.Click})
+		ed.view.inlays = append(ed.view.inlays, inlay{at: h.Offset, text: h.Text, kind: kind, suffix: h.Suffix, ellipsis: h.Ellipsis, click: h.Click, color: h.Color})
 	}
 	sortInlays(ed.view.inlays)
 	ed.view.inlaysChanged(old)
