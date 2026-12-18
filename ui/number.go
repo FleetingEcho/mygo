@@ -49,7 +49,7 @@ func NumberInput(value *Signal[float64], lo, hi, step float64, options ...Number
 	text := NewSignal(format(value.Peek()))
 	// shown is the value the text was last made from, or that typing set.
 	shown := value.Peek()
-	row := c.add(kindBox).baseStyle(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Role(RoleGroup)
+	row := c.add(kindBox).baseStyle(style.Direction(style.Horizontal), style.Align(style.Stretch), style.Gap(4), style.NoShrink(true)).Role(RoleGroup)
 	set := func(v float64) {
 		shown = v
 		setByUser(c.e, row.id, value, v)
@@ -234,7 +234,7 @@ func DecimalInput(value *Signal[string], lo, hi, step string) Element {
 	text := NewSignal(display(value.Peek()))
 	fault := NewSignal(decimalFine)
 	shown := value.Peek()
-	row := c.add(kindBox).baseStyle(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Role(RoleGroup)
+	row := c.add(kindBox).baseStyle(style.Direction(style.Horizontal), style.Align(style.Stretch), style.Gap(4), style.NoShrink(true)).Role(RoleGroup)
 	set := func(v *big.Int) {
 		if d.min != nil && v.Cmp(d.min) < 0 {
 			v = d.min
