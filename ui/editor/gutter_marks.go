@@ -21,19 +21,80 @@ const (
 	GutterWarning
 	// GutterInfo is a disc with an i, as of information.
 	GutterInfo
+	// GutterBookmark is a ribbon, as of a bookmark. It shares the icon
+	// column with the others: beside one on its line it is a small dot.
+	GutterBookmark
 )
 
 // gutterTipDelay is how long the pointer rests on a mark before its tooltip shows.
 const gutterTipDelay = 350 * time.Millisecond
 
-// iconMarks reports whether any mark is an icon rather than a dot.
-func (ed *editor) iconMarks() bool {
+// markKinds reports whether the gutter has bookmarks (or room kept for them)
+// and icons of the other kinds.
+func (ed *editor) markKinds() (bookmark, other bool) {
+	bookmark = ed.o.bookmarkColumn
 	for _, m := range ed.o.gutterMarks {
-		if m.Icon != GutterDot {
-			return true
+		switch m.Icon {
+		case GutterDot:
+		case GutterBookmark:
+			bookmark = true
+		default:
+			other = true
 		}
 	}
-	return false
+	return bookmark, other
+}
+
+// markWidth is the width of the gutter's icon column: a little under a line
+// tall, as the icons are, wider when a bookmark can sit beside another icon.
+func (ed *editor) markWidth() float32 {
+	bookmark, other := ed.markKinds()
+	switch {
+	case bookmark && other:
+		return ed.view.lineHeight * 1.05
+	case bookmark || other:
+		return ed.view.lineHeight * 0.85
+	}
+	return 0
+}
+
+// bookmarkDotZone is where, from the left of the icon column, a bookmark that
+// shares its line with another icon is drawn and answers the pointer.
+func (ed *editor) bookmarkDotZone() (from, size float32) {
+	lh := ed.view.lineHeight
+	return lh * 0.70, lh * 0.24
+}
+
+// lineHasIconAndBookmark reports whether line has a bookmark and another icon.
+func (ed *editor) lineHasIconAndBookmark(line int) bool {
+	var icon, bookmark bool
+	for _, m := range ed.o.gutterMarks {
+		if m.Line != line {
+			continue
+		}
+		switch m.Icon {
+		case GutterBookmark:
+			bookmark = true
+		case GutterDot:
+		default:
+			icon = true
+		}
+	}
+	return icon && bookmark
+}
+
+// markHintLine reports whether line shows the faint bookmark the gutter offers:
+// the pointer is in the gutter on it, and it has no bookmark.
+func (ed *editor) markHintLine(line int) bool {
+	if ed.o.markHint.A == 0 || !ed.pointerIn || ed.pointer.X >= ed.gutterW || ed.hoverLine != line {
+		return false
+	}
+	for _, m := range ed.o.gutterMarks {
+		if m.Line == line && m.Icon == GutterBookmark {
+			return false
+		}
+	}
+	return true
 }
 
 // lightTheme reports whether the window's theme is a light one.
@@ -59,6 +120,12 @@ func paintGutterMark(p *ui.Painter, m GutterMark, x, y, lh float32, light bool) 
 	white := style.RGBA(255, 255, 255, 0.96)
 	stroke := max(d*0.12, 1.3)
 	switch m.Icon {
+	case GutterBookmark:
+		w := d * 0.62
+		left := x + (d-w)/2
+		ribbon := ui.Path{}
+		ribbon.MoveTo(left, top).LineTo(left+w, top).LineTo(left+w, top+d).LineTo(cx, top+d*0.74).LineTo(left, top+d).Close()
+		p.FillPath(&ribbon, m.Color)
 	case GutterWarning:
 		fillTriangle(p, ui.Point{X: cx, Y: top}, ui.Point{X: x + d, Y: top + d*0.92}, ui.Point{X: x, Y: top + d*0.92}, m.Color)
 		p.Line(cx, top+d*0.32, cx, top+d*0.60, stroke, dark)
@@ -91,7 +158,7 @@ func fillSegment(p *ui.Painter, a, b ui.Point, width float32, col style.Color) {
 
 // gutterMarkTip is the tooltip of the mark under x, y, and where its card goes.
 func (ed *editor) gutterMarkTip(x, y float32) string {
-	if len(ed.o.gutterMarks) == 0 || x < 0 || x > ed.gutterW {
+	if len(ed.o.gutterMarks) == 0 || x < 0 || x > 3+ed.markWidth()+6 {
 		return ""
 	}
 	_, cy := ed.toContent(x, y)
@@ -100,8 +167,14 @@ func (ed *editor) gutterMarkTip(x, y float32) string {
 	if cy < geometry.rows || cy >= geometry.below {
 		return ""
 	}
+	both := ed.lineHasIconAndBookmark(line)
+	onDot := false
+	if both {
+		from, _ := ed.bookmarkDotZone()
+		onDot = x >= 3+from-2
+	}
 	for _, m := range ed.o.gutterMarks {
-		if m.Line == line && m.Tooltip != "" {
+		if m.Line == line && m.Tooltip != "" && (!both || onDot == (m.Icon == GutterBookmark)) {
 			ed.gutterTipX = 3 + ed.view.lineHeight*0.3
 			ed.gutterTipRow = float32(geometry.rows - ed.scrollY)
 			return m.Tooltip
