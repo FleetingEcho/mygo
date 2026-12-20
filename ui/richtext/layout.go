@@ -363,11 +363,24 @@ func (ed *editor) context(t Text, p int, para *richPara) paraContext {
 			c.below = lk.size * lk.CodeBlockPadding[1]
 		}
 	}
+	// A code block or callout needs room outside its painted padding.
+	// Headings, tables and rules already supply their own spacing.
+	if prev != nil && lk.ParagraphSpacing > 0 {
+		before := prev.style
+		afterBlock := before.CodeBlock || before.Callout != ""
+		startsBlock := c.codeFirst || c.calloutFirst
+		textOrList := func(s ParagraphStyle) bool {
+			return !s.CodeBlock && s.Callout == "" && s.Heading == 0 && s.Row == NoRow && !s.Rule
+		}
+		if startsBlock && (afterBlock || textOrList(before)) || afterBlock && textOrList(st) {
+			c.margin = lk.size * lk.ParagraphSpacing
+		}
+	}
 	if ed.opts.Space != nil {
 		// The app's room: more, outside a block of code's background, or
 		// less, down to none.
 		if sp := ed.opts.Space(p); sp > 0 {
-			c.margin = sp
+			c.margin += sp
 		} else if sp < 0 {
 			c.above = max(0, c.above+sp)
 		}

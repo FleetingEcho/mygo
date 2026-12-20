@@ -192,7 +192,7 @@ func TestFirstLineIndentAttachment(t *testing.T) {
 }
 
 // TestParagraphSpacing checks that Theme.ParagraphSpacing goes between
-// body paragraphs only, and that the caret and the paragraphs' boxes
+// body paragraphs and around code, and that the caret and the paragraphs' boxes
 // stay with the text painted.
 func TestParagraphSpacing(t *testing.T) {
 	text := TextOf(
@@ -208,7 +208,7 @@ func TestParagraphSpacing(t *testing.T) {
 		Paragraph{Style: ParagraphStyle{CodeBlock: true}, Runs: []Run{{Text: "code"}}},
 		para("Five"),
 	)
-	spaced := map[int]bool{1: true, 7: true, 8: true}
+	spaced := map[int]bool{1: true, 7: true, 8: true, 9: true, 10: true}
 	doc := NewDocument(text)
 	tt, boxes := proseTester(t, doc, &Theme{ParagraphSpacing: 1}, 400)
 	plain := NewDocument(text)
@@ -489,5 +489,23 @@ func TestIdentifyParagraphs(t *testing.T) {
 	doc.SetText(TextOf(para("new"), para("text")))
 	if got := ids(doc.Text()); slices.Contains(got, "") {
 		t.Fatalf("IDs %q of a text set", got)
+	}
+}
+
+func TestSpacingBetweenCodeAndCalloutBackgrounds(t *testing.T) {
+	code := Paragraph{Style: ParagraphStyle{CodeBlock: true}, Runs: []Run{{Text: "x"}}}
+	note := Paragraph{Style: ParagraphStyle{Quote: true, Callout: "NOTE"}, Runs: []Run{{Text: "note"}}}
+	item := Paragraph{Style: ParagraphStyle{List: Bullets}, Runs: []Run{{Text: "item"}}}
+	text := TextOf(para("intro"), note, note, para("body"), code, code, note, item, code, item, note)
+	_, plain := proseTester(t, NewDocument(text), nil, 600)
+	_, spaced := proseTester(t, NewDocument(text), &Theme{ParagraphSpacing: 0.8}, 600)
+	offsets := []float32{0, 8, 8, 16, 24, 24, 32, 40, 48, 56, 64}
+	if len(*plain) != len(offsets) || len(*spaced) != len(offsets) {
+		t.Fatalf("got %d and %d visible paragraphs, want %d", len(*plain), len(*spaced), len(offsets))
+	}
+	for i, offset := range offsets {
+		if got := (*spaced)[i].Top - (*plain)[i].Top; !near(got, offset) {
+			t.Errorf("paragraph %d moved by %v, want %v", i, got, offset)
+		}
 	}
 }

@@ -69,9 +69,9 @@ type Theme struct {
 	// after a heading, a list, a block of code, a paragraph aligned
 	// otherwise or an empty one: 0, none.
 	FirstLineIndent float32
-	// ParagraphSpacing is the room between two body paragraphs, in ems: 0,
-	// none. A body paragraph is one that is not a heading, an item of a
-	// list, a row or code.
+	// ParagraphSpacing separates consecutive body paragraphs, in ems.
+	// It also separates code blocks and callouts from body text, lists
+	// and one another. Zero leaves no gap.
 	ParagraphSpacing float32
 
 	// Indent is how far a level of a list or of indentation goes, in ems,
