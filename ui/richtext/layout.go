@@ -714,6 +714,9 @@ func (ed *editor) layout(pv *paraView, p int, para *richPara, width float32) {
 	ts := lk.paraStyle(st)
 	if st.Row != NoRow {
 		pv.t = ed.layRow(p, b.String(), spans, pv.runs, ts, st, w)
+		if tw := ed.tableWidths(ed.text, p, ed.width); tw != nil {
+			pv.left -= tw.offset
+		}
 	} else {
 		params := text.Params{Text: b.String(), Style: ts, Width: w, KeepSpaces: true, Indent: k.ctx.indent}
 		switch st.Align {

@@ -19,8 +19,19 @@ func (ed *editor) pointer(ev ui.PointerEvent) {
 		ed.c.Post(func() { ed.pressTaken = false })
 		ed.press(ev)
 	case ui.PointerMove:
+		if ed.resizing != nil {
+			ed.dragColumn(ev.Window.X)
+			return
+		}
 		ed.drag(ev)
 	case ui.PointerRelease, ui.PointerCancel:
+		if ed.resizing != nil {
+			if ev.Kind == ui.PointerCancel {
+				ed.setTableView(ed.resizing.id, ed.resizing.before)
+			}
+			ed.resizing = nil
+			return
+		}
 		ed.release(ev)
 	}
 }
@@ -45,6 +56,10 @@ func (ed *editor) press(ev ui.PointerEvent) {
 	ed.commitCompose()
 	ed.pressLink = ""
 	p := ed.at(ev)
+	if ts, k := ed.divider(p); ts != nil {
+		ed.beginColumnDrag(ts, k, ev)
+		return
+	}
 	if i, ok := ed.taskBox(p); ok && ev.Clicks <= 1 && !ed.opts.ReadOnly {
 		ed.doc.ToggleChecked(ed.text.paraStart(i))
 		ed.sync()
@@ -224,6 +239,12 @@ func (ed *editor) PointerCursor(x, y float32) style.CursorShape {
 	// unposed before it arrives), not where a parent's pose shows it.
 	b := ed.el.LayoutBounds()
 	p := ui.Point{X: b.X + x, Y: b.Y + y}
+	if ed.resizing != nil {
+		return style.CursorResizeColumn
+	}
+	if ts, _ := ed.divider(p); ts != nil {
+		return style.CursorResizeColumn
+	}
 	if _, ok := ed.taskBox(p); ok {
 		return style.CursorDefault
 	}

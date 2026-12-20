@@ -438,6 +438,10 @@ func buildText(state *editorState, key textKey) {
 					},
 					SpansVersion: state.spansRev.Get,
 				}
+				richOptions.TableLayout = richtext.TableLayout{Mode: richtext.TableWidthFill, Resizable: true}
+				if opts.TableLayout != nil {
+					richOptions.TableLayout = *opts.TableLayout
+				}
 				if opts.Theme != nil {
 					richOptions.Theme = opts.Theme.RichText
 				}

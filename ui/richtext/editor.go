@@ -12,6 +12,8 @@ import (
 
 // EditorOptions configure an Editor.
 type EditorOptions struct {
+	// TableLayout controls column widths. The zero value sizes to content.
+	TableLayout TableLayout
 	// Label names the editor to assistive technology; "Rich text" when
 	// empty.
 	Label string
@@ -202,10 +204,12 @@ type editor struct {
 	numbersOf Text
 	// tables are the tables' columns worked out, and tableAt those of
 	// the tables of tableText, by their rows.
-	tables    []*tableSpan
-	tableText Text
-	tableAt   []tableRows
-	natural   map[uint64]naturalCells
+	tableViews map[uint64]tableView
+	resizing   *columnDrag
+	tables     []*tableSpan
+	tableText  Text
+	tableAt    []tableRows
+	natural    map[uint64]naturalCells
 
 	// padY is the room above and below the text: padding and borders.
 	padY float32
@@ -298,6 +302,7 @@ func build(c *ui.Context, doc *Document, options []EditorOptions, styled bool) u
 		affinity: text.Downstream}
 	if len(options) > 0 {
 		ed.opts = options[0]
+		ed.opts.TableLayout.Widths = slices.Clone(ed.opts.TableLayout.Widths)
 	}
 	ui.Untrack(ed.setLook) // and again as paragraphs are measured
 	doc.lock()
@@ -536,6 +541,9 @@ func (ed *editor) mount(k rowKey, r ui.ListRow) {
 		el.Draw(func(p *ui.Painter, r ui.Rect) { ed.drawBlock(k.id, p, r) })
 		return
 	}
+	if ed.opts.TableLayout.Mode != TableWidthAuto {
+		el.OnScroll(func(ev ui.ScrollEvent) bool { return ed.scrollTable(pv, ev) })
+	}
 	el.Measure(func(maxW, maxH float32) (float32, float32) { return ed.measure(k.id, maxW) })
 	el.Draw(func(p *ui.Painter, r ui.Rect) { ed.draw(k.id, p, r) })
 }
@@ -706,7 +714,10 @@ func (ed *editor) refresh() {
 		} else if pv.block {
 			ed.list.Reveal(i, 0, max(pv.h, 1))
 		} else {
-			_, cy, ch := ed.caretIn(i, pv)
+			cx, cy, ch := ed.caretIn(i, pv)
+			if row, ok := pv.t.(*rowText); ok {
+				ed.revealColumn(i, row, cx)
+			}
 			ed.list.Reveal(i, pv.above+cy, max(ch, 1))
 		}
 	}

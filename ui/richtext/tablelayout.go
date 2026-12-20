@@ -37,13 +37,14 @@ func rowColumns(st ParagraphStyle, cells int) int { return max(len(st.Columns), 
 // worked out in: first is its first row's id, sig the signature of its
 // rows (tableSig), a and z its rows as last found.
 type tableSpan struct {
-	first  uint64
-	sig    uint64
-	width  float32
-	gen    uint32
-	a, z   int
-	widths []float32
-	key    string
+	first                   uint64
+	sig                     uint64
+	width                   float32
+	gen                     uint32
+	a, z                    int
+	offset, overflow, avail float32
+	widths                  []float32
+	key                     string
 }
 
 // tableOf returns the first and last rows of the table holding row p.
@@ -183,11 +184,44 @@ func (ed *editor) workColumns(t Text, p, a, z int, width float32) *tableSpan {
 		want[k] = max(want[k]+2*padX, lk.size*minColumnWidth)
 		sum += want[k]
 	}
-	avail := max(width-1, 1)
+	leftInset, rightInset := lk.insets(seqAt(t.seq(), a).style)
+	avail := max(width-leftInset-rightInset-1, 1)
+	opts := ed.opts.TableLayout
+	minW := lk.size * minColumnWidth
+	view := ed.tableViews[seqAt(t.seq(), a).id]
 	out := make([]float32, n)
-	if sum <= avail {
+	switch {
+	case len(view.widths) == n:
+		copy(out, view.widths)
+		switch opts.Mode {
+		case TableWidthFill:
+			fitColumns(out, avail, minW)
+		case TableWidthAuto:
+			var requested float32
+			for _, w := range out {
+				requested += w
+			}
+			if requested > avail {
+				fitColumns(out, avail, min(1, avail/float32(n)))
+			}
+		}
+	case opts.Mode == TableWidthFixed:
+		for k := range out {
+			out[k] = want[k]
+			if k < len(opts.Widths) && opts.Widths[k] > 0 {
+				out[k] = max(minW, opts.Widths[k])
+			}
+		}
+	case opts.Mode == TableWidthFill && sum <= avail:
 		copy(out, want)
-	} else {
+		fitColumns(out, avail, minW)
+	case sum <= avail:
+		copy(out, want)
+	case opts.Mode == TableWidthFill && avail < minW*float32(n):
+		for k := range out {
+			out[k] = minW
+		}
+	default:
 		fixed := make([]bool, n)
 		left, free := avail, n
 		for changed := true; changed && free > 0; {
@@ -209,11 +243,16 @@ func (ed *editor) workColumns(t Text, p, a, z int, width float32) *tableSpan {
 		}
 	}
 	var key strings.Builder
+	var total float32
 	for _, w := range out {
+		total += w
 		key.WriteString(strconv.FormatFloat(float64(w), 'f', 2, 32))
 		key.WriteByte(' ')
 	}
-	return &tableSpan{width: width, gen: ed.lookGen, widths: out, key: key.String()}
+	overflow := max(0, total-avail)
+	offset := min(view.offset, overflow)
+	key.WriteString(strconv.FormatFloat(float64(offset), 'f', 2, 32))
+	return &tableSpan{width: width, gen: ed.lookGen, widths: out, key: key.String(), offset: offset, overflow: overflow, avail: avail}
 }
 
 // naturalWidths returns the width of each of row q's cells on one line,

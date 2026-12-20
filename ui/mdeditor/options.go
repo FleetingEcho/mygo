@@ -129,9 +129,12 @@ type FileStore func(ctx context.Context, paths []string, folder string) ([]File,
 // Options configure Editor. Zero values choose a Simple editor with its
 // standard toolbar and a 720-DIP maximum reading column.
 type Options struct {
-	Preset  Preset
-	Toolbar *ToolbarOptions
-	Bubble  bool
+	// TableLayout controls the width and resizing of tables. Nil fills
+	// the reading column and lets the user drag column dividers.
+	TableLayout *richtext.TableLayout
+	Preset      Preset
+	Toolbar     *ToolbarOptions
+	Bubble      bool
 	// Slash uses the default block items when nil and disables the menu when
 	// non-nil and empty. Notion enables it by default.
 	Slash   []SlashItem
