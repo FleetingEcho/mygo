@@ -31,6 +31,9 @@ type TableLayout struct {
 	// Reorderable shows drag handles for header columns and body rows.
 	// The header stays at the top. Each drop is a single undoable edit.
 	Reorderable bool
+	// Selectable lets a drag across cells select a rectangle for copy, cut,
+	// paste and deletion. Dragging within a cell still selects text.
+	Selectable bool
 }
 
 // fitColumns scales a set of widths, reserving the minimum for columns

@@ -207,7 +207,7 @@ func buildContentsLinks(doc *Document, state *editorState) {
 						style.Left(l.rect.X), style.Top(l.rect.Y), style.Width(l.rect.W), style.Height(l.rect.H),
 						style.Radius(4), style.Cursor(style.CursorPointer), style.Hover(style.Background(style.Palette.Accent.Alpha(0.1)))).
 						OnClick(func() {
-							goToParagraph(doc, l.paragraph)
+							state.jumpTo(l.paragraph)
 							state.focusText()
 						})
 				}
@@ -401,6 +401,7 @@ func objectPanel(doc *Document, state *editorState, object *richtext.Attachment)
 		to, found := findObject(ui.Untrack(doc.Text), kind, object.Source)
 		ui.Button(label).KeepFocus().Disabled(!found).OnClick(func() {
 			o.closed = nil
+			state.rememberJump()
 			doc.SetSelection(to+1, to+1)
 		})
 		return

@@ -75,7 +75,7 @@ type layKey struct {
 type paraContext struct {
 	// margin is room above it outside what it paints (Space), above the
 	// room inside.
-	margin       float32
+	margin, tail float32
 	above, below float32
 	indent       float32
 	// codeFirst and codeLast say it starts or ends a block of code;
@@ -374,6 +374,15 @@ func (ed *editor) context(t Text, p int, para *richPara) paraContext {
 		}
 		if startsBlock && (afterBlock || textOrList(before)) || afterBlock && textOrList(st) {
 			c.margin = lk.size * lk.ParagraphSpacing
+		}
+	}
+	if ed.writingHeight > 0 {
+		// Leave enough room to center the first and last lines as well.
+		if p == 0 {
+			c.margin += ed.writingHeight / 2
+		}
+		if p == n-1 {
+			c.tail = ed.writingHeight / 2
 		}
 	}
 	if ed.opts.Space != nil {

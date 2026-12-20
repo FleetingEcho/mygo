@@ -20,14 +20,18 @@ import "reflect"
 // "Bold (Mod-B)".
 type Messages struct {
 	// The document.
-	Document        string // the name of the editor, "Markdown document"
-	Placeholder     string // of an empty Notion document, "Start writing…"
-	RawMarkdown     string // the name of the source editor of a Binding
-	Source          string // the toolbar button that shows the Markdown source
-	SourceTip       string
-	EditorButton    string // the button that returns to the editor
-	EditorTip       string
-	PreparingSource string // shown while a large document is written as Markdown
+	FocusMode, TypewriterMode                            string
+	NoMatchingHeadings                                   string
+	GoToHeading, SearchHeadings, GoBack, GoForward       string
+	PreviewImage, PreviousImage, NextImage, ClosePreview string
+	Document                                             string // the name of the editor, "Markdown document"
+	Placeholder                                          string // of an empty Notion document, "Start writing…"
+	RawMarkdown                                          string // the name of the source editor of a Binding
+	Source                                               string // the toolbar button that shows the Markdown source
+	SourceTip                                            string
+	EditorButton                                         string // the button that returns to the editor
+	EditorTip                                            string
+	PreparingSource                                      string // shown while a large document is written as Markdown
 	// Find and replace.
 	Find, FindPlaceholder, ReplacePlaceholder string
 	ReplaceOne, ReplaceAll                    string
@@ -268,6 +272,9 @@ func DefaultMessages() Messages {
 		CopyIntoFolder: "Copy into folder", ImageFolder: "Image folder",
 		FolderHint: "Relative to the document's folder. Created when missing.", FolderCreated: "Created when missing. Links in the document stay relative.",
 		NameByContent: "Name by content, one file per picture", DontAskAgain: "Don't ask again",
+		FocusMode: "Focus mode", TypewriterMode: "Typewriter mode",
+		NoMatchingHeadings: "No matching headings", GoToHeading: "Go to heading", SearchHeadings: "Search headings", GoBack: "Go back", GoForward: "Go forward",
+		PreviewImage: "Preview image", PreviousImage: "Previous image", NextImage: "Next image", ClosePreview: "Close preview",
 		Settings: "Settings", Done: "Done", Save: "Save", AddWithoutAsking: "Add without asking",
 		FolderNote:     "For pictures pasted, and files copied, from now on. Those already added stay where they are.",
 		DocumentImages: "Images in this document (%d)", SearchImages: "Search images", NoImages: "No images yet",

@@ -78,6 +78,15 @@ func toolbarRow(doc *Document, config *ToolbarOptions, state *editorState, readO
 			})
 		}).Label(m.Formatting).Style(style.Grow(1), style.Width(0), style.MinWidth(0))
 		ui.Toolbar(func() {
+			if state.settingsEnabled {
+				ui.Show(func() bool { state.follow(); return state.mode() == modeText }, func() {
+					toolButton("↗", m.GoToHeading, m.GoToHeading).OnClick(func() { state.jumpOpen.Set(true) })
+					ui.Show(func() bool { state.follow(); return len(state.back) > 0 || len(state.forward) > 0 }, func() {
+						toolButton("←", m.GoBack, m.GoBack).Disabled(func() bool { state.follow(); return len(state.back) == 0 }).OnClick(func() { state.navigate(false) })
+						toolButton("→", m.GoForward, m.GoForward).Disabled(func() bool { state.follow(); return len(state.forward) == 0 }).OnClick(func() { state.navigate(true) })
+					})
+				})
+			}
 			if state.sourceEnabled {
 				on := func() bool { state.follow(); return state.inSource() }
 				iconButton(icons.code, m.Source).

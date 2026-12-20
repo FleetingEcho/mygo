@@ -127,9 +127,12 @@ type editorState struct {
 	table           tableDialog
 	codeLanguage    codeLanguageDialog
 
-	outlinePinned   *ui.Signal[bool]
-	outlineCurrent  *ui.Memo[int] // the heading the rail faces
-	outlineHeadings richtext.HeadingIndex
+	jumpOpen, previewOpen *ui.Signal[bool]
+	back, forward         []jumpPosition
+	previewAt             int
+	outlinePinned         *ui.Signal[bool]
+	outlineCurrent        *ui.Memo[int] // the heading the rail faces
+	outlineHeadings       richtext.HeadingIndex
 
 	syntax               *syntaxState
 	imagePicker          ImagePicker
@@ -183,6 +186,8 @@ func newState(doc *Document, opts Options) *editorState {
 		optionContentWidth: opts.ContentWidth, onContentWidth: opts.OnContentWidth,
 		onError: opts.OnError, readOnly: opts.ReadOnly, onImageSettings: opts.OnImageSettings,
 	}
+	s.jumpOpen = ui.NewSignal(false).OwnedWrite()
+	s.previewOpen = ui.NewSignal(false).OwnedWrite()
 	s.outlinePinned = ui.NewSignal(false).OwnedWrite()
 	s.table.init()
 	s.codeLanguage.init()
@@ -263,6 +268,10 @@ func Editor(doc *Document, options ...Options) View {
 	var state *editorState
 	var body ui.Element
 	root.Children(func() {
+		if doc.focusMode == nil {
+			doc.focusMode = ui.NewSignal(false)
+			doc.typewriterMode = ui.NewSignal(false)
+		}
 		state = newState(doc, opts)
 		state.settingsEnabled = true
 		state.sourceEnabled = opts.SourceMode && !opts.ReadOnly
@@ -298,6 +307,8 @@ func Editor(doc *Document, options ...Options) View {
 		if opts.StatusBar {
 			buildStatusBar(doc, state, opts)
 		}
+		buildHeadingSearch(state)
+		buildLightbox(state)
 		buildSettings(doc, state, opts)
 		buildImageDrop(doc, state, root, opts)
 		if !opts.ReadOnly {
@@ -416,6 +427,8 @@ func buildText(state *editorState, key textKey) {
 				findHighlight := findSpans(state)
 				richOptions := richtext.EditorOptions{
 					Label:                   label,
+					FocusMode:               doc.focusMode.Get,
+					TypewriterMode:          doc.typewriterMode.Get,
 					Placeholder:             placeholder,
 					FontSize:                key.size,
 					LineHeight:              key.lineHeight,
@@ -429,6 +442,7 @@ func buildText(state *editorState, key textKey) {
 					PictureLinksNeedCommand: true,
 					ParseText:               pasteParser(doc, opts),
 					ParseCells:              spreadsheetCells,
+					OnImageDoubleClick:      state.openPreview,
 					AutoPair:                !opts.NoAutoPair,
 					Object:                  objectRenderer(doc, state),
 					Spans: func(p int, st richtext.ParagraphStyle, spans []ui.Span) []ui.Span {
@@ -439,7 +453,7 @@ func buildText(state *editorState, key textKey) {
 					},
 					SpansVersion: state.spansRev.Get,
 				}
-				richOptions.TableLayout = richtext.TableLayout{Mode: richtext.TableWidthFill, Resizable: true, Reorderable: true}
+				richOptions.TableLayout = richtext.TableLayout{Mode: richtext.TableWidthFill, Resizable: true, Reorderable: true, Selectable: true}
 				if opts.TableLayout != nil {
 					richOptions.TableLayout = *opts.TableLayout
 				}
@@ -501,7 +515,7 @@ func buildText(state *editorState, key textKey) {
 
 // dialogOpen reports whether a dialog of the editor covers it.
 func (state *editorState) dialogOpen() bool {
-	return state.settings.open.Get() || state.imageDrop.open.Get() || state.table.open.Get() || state.codeLanguage.open.Get()
+	return state.jumpOpen.Get() || state.previewOpen.Get() || state.settings.open.Get() || state.imageDrop.open.Get() || state.table.open.Get() || state.codeLanguage.open.Get()
 }
 
 // focusText gives the keyboard back to the text.

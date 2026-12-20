@@ -7,6 +7,8 @@ Tonight we'll find the <mark>Summer Triangle</mark> by eye and frame the Milky W
 > [!TIP]
 > This notebook is yours to edit. Check off a task, change a table cell or turn on **Split editor** to watch the Markdown change alongside your notes.
 
+[Jump to the camera lab](#camera-lab) or drag across the route table to copy several cells.
+
 ## Before we leave
 
 - [x] Check sunset and agree to meet at the old pier

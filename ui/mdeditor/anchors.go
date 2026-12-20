@@ -45,6 +45,6 @@ func followAnchor(doc *Document, state *editorState, link string) {
 		}
 	}
 	if found >= 0 {
-		goToParagraph(doc, found)
+		state.jumpTo(found)
 	}
 }

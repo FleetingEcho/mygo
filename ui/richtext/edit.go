@@ -548,6 +548,9 @@ func (ed *editor) run(cmd string) bool {
 // editCommand performs an edit command of a menu or a shortcut.
 func (ed *editor) editCommand(name string) bool {
 	ed.commitCompose()
+	if ed.cells != nil && ed.cellCommand(name) {
+		return true
+	}
 	a, z := ed.selection()
 	switch name {
 	case "copy":
@@ -820,11 +823,11 @@ func (ed *editor) Command(name string, run bool) bool {
 	switch name {
 	case "copy":
 		if !run {
-			return a != z
+			return a != z || ed.cells != nil
 		}
 	case "cut", "delete":
 		if !run {
-			return a != z && !ed.opts.ReadOnly
+			return (a != z || ed.cells != nil) && !ed.opts.ReadOnly
 		}
 	case "paste", "pasteAndMatchStyle":
 		if !run {

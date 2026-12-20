@@ -73,3 +73,25 @@ Drag the vertical mark at the left of a body row to move that row.
 The accent line shows where the item will land. Escape or dropping outside
 the table cancels the move. The header stays first. Column alignment moves
 with the cells. Manually set widths belong to positions in the view.
+
+## Cell ranges, writing modes and navigation
+
+- Drag across cells in one table or Shift-click another cell. Copy and cut
+  use tab-separated values. Delete clears the range, Escape cancels it,
+  and pasting a single value fills it. A one-column paste into a selected
+  column of the same height replaces the values row by row. See `TestCellRange`.
+- In Settings, Focus mode dims paragraphs outside the selection. Typewriter
+  mode keeps the insertion line near the middle, including on the first and
+  last lines. Both switches belong to the open document and leave its source
+  alone. See `TestWritingModes`.
+- Use Go to heading (Cmd/Ctrl+Shift+O), type part of a heading and press
+  Enter for the first match. Back and Forward restore the selection and
+  scroll position in the current view. Use Cmd+[ and Cmd+] on macOS or
+  Alt+Left and Alt+Right elsewhere. See `TestHeadingSearchAndHistory`.
+- Double-click a decoded image or use Preview image. Zoom with the wheel,
+  drag the enlarged picture, use Left and Right to browse, and Escape to
+  close. The host supplies decoded images. The example opens PNG and JPEG,
+  scales previews to at most 2048 pixels per side, and loads up to eight
+  distinct relative images under the document folder on open. It never
+  fetches remote URLs or automatically opens absolute paths. See
+  `TestOpenPreviewByDoubleClick`, `TestPreviewImage` and `TestLocalPhoto`.

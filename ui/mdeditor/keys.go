@@ -12,6 +12,17 @@ func editorKeymap(doc *Document, state *editorState, readOnly bool) func(ui.Key,
 	slash := slashKey(doc, state)
 	emoji := emojiKey(doc, state)
 	return func(key ui.Key, mods ui.Modifiers) bool {
+		if key == ui.KeyO && mods == ui.Cmd|ui.Shift {
+			state.jumpOpen.Set(true)
+			return true
+		}
+		back, forward, modifier := ui.KeyLeft, ui.KeyRight, ui.Modifiers(ui.Alt)
+		if ui.Cmd == ui.Super {
+			back, forward, modifier = ui.KeyBracketLeft, ui.KeyBracketRight, ui.Super
+		}
+		if mods == modifier && (key == back || key == forward) && state.navigate(key == forward) {
+			return true
+		}
 		if slash(key, mods) || emoji(key, mods) || findCommand(state, key, mods, readOnly) {
 			return true
 		}

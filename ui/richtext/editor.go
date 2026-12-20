@@ -14,6 +14,10 @@ import (
 type EditorOptions struct {
 	// TableLayout controls column widths. The zero value sizes to content.
 	TableLayout TableLayout
+	// FocusMode dims paragraphs outside the selection. TypewriterMode
+	// keeps the active line near the vertical center while editing.
+	// Both follow signals read by the supplied functions.
+	FocusMode, TypewriterMode func() bool
 	// Label names the editor to assistive technology; "Rich text" when
 	// empty.
 	Label string
@@ -39,6 +43,9 @@ type EditorOptions struct {
 	// is not read-only only on a ⌘-click (Ctrl), leaving a click to select
 	// it, as to size it.
 	PictureLinksNeedCommand bool
+	// OnImageDoubleClick handles a double click on an image. Returning
+	// false leaves the usual text selection behavior in place.
+	OnImageDoubleClick func(at int) bool
 	// OnPaste is asked before a paste of any kind (Cmd+V, the Edit menu,
 	// the context menu) changes the text. It reports whether it took the
 	// paste, as an app that stores a picture from the clipboard does; a
@@ -183,7 +190,8 @@ type editor struct {
 	reveal        bool
 	// revealHeld keeps the caret where the list holds it rather than
 	// revealing it, after an edit that set the selection.
-	revealHeld bool
+	revealHeld    bool
+	writingHeight float32
 	// An input method's composition at the caret, its caret composeCaret
 	// runes in, and composeSelected what it selects in it, in UTF-16
 	// units; composeShown is it as the line shows it, its newlines spaces.
@@ -212,6 +220,7 @@ type editor struct {
 	tableViews map[uint64]tableView
 	resizing   *columnDrag
 	tableDrag  *tableDrag
+	cells      *cellRange
 	tables     []*tableSpan
 	tableText  Text
 	tableAt    []tableRows
@@ -381,6 +390,22 @@ func build(c *ui.Context, doc *Document, options []EditorOptions, styled bool) u
 		doc.track()
 		ui.Untrack(func() struct{} { ed.sync(); return struct{}{} })
 	})
+	if ed.opts.TypewriterMode != nil {
+		size := el.Size()
+		ui.Watch(func() float32 {
+			if !ed.opts.TypewriterMode() {
+				return 0
+			}
+			return max(0, size.Get().Height-ed.padY)
+		}, func(h, _ float32) {
+			if h == ed.writingHeight {
+				return
+			}
+			ed.writingHeight = h
+			ed.reveal = true
+			ed.refresh()
+		})
+	}
 	// The caret blinks while the window is drawn active, and shows only
 	// then: its paragraph paints again as that changes, which the
 	// window's look may not repaint (a theme with no InactiveAccent).
@@ -522,6 +547,20 @@ func (ed *editor) mount(k rowKey, r ui.ListRow) {
 		ed.paras[k.id] = pv
 	}
 	pv.el = el
+	if ed.opts.FocusMode != nil {
+		el.Style(style.Opacity(func() float32 {
+			if !ed.opts.FocusMode() {
+				return 1
+			}
+			a, c := ed.doc.Selection()
+			t := ed.doc.Text()
+			i, ok := ed.index(k.id)
+			if ok && (i < t.paraAt(min(a, c)) || i > t.paraAt(max(a, c))) {
+				return 0.38
+			}
+			return 1
+		}))
+	}
 	ed.rows[k.id] = pv
 	if ed.rowsGen != nil {
 		ed.rowsGen.Update(func(n int) int { return n + 1 })
@@ -571,7 +610,7 @@ func (ed *editor) measure(id uint64, width float32) (float32, float32) {
 		return width, 0
 	}
 	pv := ed.view(i, width)
-	return width, pv.h
+	return width, pv.h + pv.key.ctx.tail
 }
 
 // drawBlock paints the selection over a paragraph that shows an
@@ -598,6 +637,9 @@ func (ed *editor) sync() {
 	d.lock()
 	defer d.unlock()
 	seenVersion := ed.version
+	if ed.cells != nil && (d.version != ed.version || d.selVersion != ed.selVersion) {
+		ed.setCells(nil)
+	}
 	if d.version != ed.version {
 		old := ed.text
 		c, _, ok := d.since(ed.version)
@@ -711,7 +753,7 @@ func (ed *editor) refresh() {
 		ed.reveal = false
 		i := ed.caretPara()
 		pv := ed.view(i, ed.width)
-		held := ed.revealHeld && ed.caretHeld(i)
+		held := ed.writingHeight == 0 && ed.revealHeld && ed.caretHeld(i)
 		ed.revealHeld = false
 		if held {
 			// The list keeps the caret's line where it is (HoldRow), as
@@ -724,7 +766,11 @@ func (ed *editor) refresh() {
 			if row, ok := pv.t.(*rowText); ok {
 				ed.revealColumn(i, row, cx)
 			}
-			ed.list.Reveal(i, pv.above+cy, max(ch, 1))
+			if h := ed.writingHeight; h > ch && !ed.dragging && ed.anchor == ed.caret {
+				ed.list.Reveal(i, pv.above+cy-(h-ch)/2, h)
+			} else {
+				ed.list.Reveal(i, pv.above+cy, max(ch, 1))
+			}
 		}
 	}
 	// Views kept for the keys, of paragraphs out of view, go now and then.
@@ -888,6 +934,7 @@ func (ed *editor) setSel(anchor, caret int, affinity text.Affinity) {
 // selectRange selects from anchor to caret as setSel does, scrolling the
 // caret into view when reveal is set.
 func (ed *editor) selectRange(anchor, caret int, affinity text.Affinity, reveal bool) {
+	ed.setCells(nil)
 	d := ed.doc
 	n := ed.text.Len()
 	anchor, caret = max(0, min(anchor, n)), max(0, min(caret, n))

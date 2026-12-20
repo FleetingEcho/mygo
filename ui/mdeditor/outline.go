@@ -157,6 +157,7 @@ func buildOutlineRail(doc *Document, state *editorState) {
 				})
 				trigger.OnClick(func() {
 					if h := headings.Peek(); pointed >= 0 && pointed < len(h) {
+						state.rememberJump()
 						doc.GlideToParagraph(h[pointed].Paragraph, style.Start)
 						pinned.Set(false)
 					} else {
@@ -306,6 +307,7 @@ func buildOutlinePanel(doc *Document, state *editorState, headings *ui.Memo[[]ri
 				Style(style.Height(outlineRowHeight), style.Grow(1), style.Radius(4), style.Align(style.Center), style.Direction(style.Horizontal),
 					style.Padding(0, 6), style.PaddingLeft(func() float32 { return 6 + float32(max(heading().Level-1, 0))*11 })).
 				OnClick(func() {
+					state.rememberJump()
 					doc.GlideToParagraph(heading().Paragraph, style.Start)
 					state.outlinePinned.Set(false)
 				})

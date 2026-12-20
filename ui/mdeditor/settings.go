@@ -124,6 +124,15 @@ func buildSettings(doc *Document, state *editorState, opts Options) {
 		// A window too low for it all scrolls what is between the title and
 		// the button that closes.
 		ui.ScrollView().Style(style.Width(settingsWidth+settingsBar), style.Padding(0, settingsBar, 0, 0), style.Shrink(1), style.MinHeight(0), style.Gap(14), style.Align(style.Stretch)).Children(func() {
+			if !source {
+				ui.Row().Style(style.Gap(16)).Children(func() {
+					ui.Switch(doc.focusMode, msg.FocusMode)
+					if !opts.ReadOnly {
+						ui.Switch(doc.typewriterMode, msg.TypewriterMode)
+					}
+				})
+				rule()
+			}
 			if (state.imageStore != nil || state.fileStore != nil) && !opts.ReadOnly {
 				buildFolderSettings(doc, state, opts)
 				rule()
@@ -260,6 +269,9 @@ func buildImageRow(doc *Document, state *editorState, image documentImage, locke
 		case a.Image != nil:
 			thumb.Draw(func(p *ui.Painter, r ui.Rect) { p.Image(a.Image, r, ui.Cover) })
 		}
+		if previewable(a) {
+			thumb.Label(msg.PreviewImage).Style(style.Cursor(style.CursorPointer)).OnClick(func() { state.openPreview(image.at) })
+		}
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 			ui.Text(image.title(msg)).Style(style.SingleLine(true))
 			ui.Text(a.URL).Style(style.SingleLine(true), style.FontSize(12), style.TextColor(style.Palette.TextMuted))
@@ -277,6 +289,7 @@ func buildImageRow(doc *Document, state *editorState, image documentImage, locke
 			if !source {
 				iconButton(icons.locate, msg.ShowInDocument).OnClick(func() {
 					s.open.Set(false)
+					state.rememberJump()
 					doc.SetSelection(image.at, image.at+1)
 					doc.GlideToParagraph(image.paragraph, style.Center)
 				})

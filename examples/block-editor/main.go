@@ -10,6 +10,8 @@ import (
 	"errors"
 	"io"
 	"log"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"unicode/utf8"
@@ -18,12 +20,15 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/mdeditor"
+	"github.com/egoist/mygo/ui/richtext"
 )
 
 // The window owns the mutable editor. File operations only see snapshots.
 // Keep the encoding details out of the Markdown parser and the code editor.
 type file struct {
 	text      ui.TextSnapshot
+	initial   *richtext.Text
+	base      string
 	bom, crlf bool
 	err       error
 }
@@ -41,6 +46,12 @@ func readFile(r io.Reader) (file, error) {
 	f.crlf = bytes.Contains(data, []byte("\r\n")) && bytes.Count(data, []byte("\r\n")) == bytes.Count(data, []byte("\n"))
 	if f.crlf {
 		data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
+	}
+	if src, ok := r.(*os.File); ok {
+		f.base = filepath.Dir(src.Name())
+		if bytes.Contains(data, []byte("![")) || bytes.Contains(data, []byte("<img")) {
+			f.initial = loadPhotos(f.base, string(data))
+		}
 	}
 	f.text = ui.NewTextBuffer(string(data)).Snapshot()
 	return f, nil
@@ -85,7 +96,13 @@ func localMessages() messages {
 func editor(f file, publish func(file)) {
 	raw := ui.NewTextBuffer("")
 	raw.Restore(f.text)
-	doc := mdeditor.NewDocument(raw.String())
+	var doc *mdeditor.Document
+	if f.initial != nil {
+		doc = mdeditor.NewRichDocument(*f.initial)
+		f.initial = nil
+	} else {
+		doc = mdeditor.NewDocument(raw.String())
+	}
 	doc.SetSelection(0, 0)
 	binding, err := mdeditor.NewBindingWithSource(doc, raw)
 	if err != nil {
@@ -101,6 +118,7 @@ func editor(f file, publish func(file)) {
 		ui.Text(notice.Get).Style(style.Padding(8), style.Background(style.Palette.Warning.Alpha(0.15)))
 	})
 	options := mdeditor.Options{
+		ImagePicker: pickPhoto(f.base), ImageBase: f.base,
 		Preset: mdeditor.Notion, Binding: binding, SourceMode: true, StatusBar: true,
 		OnError: func(err error) { notice.Set(err.Error()) },
 		OnChange: func() {
@@ -112,6 +130,9 @@ func editor(f file, publish func(file)) {
 			}
 			publish(f)
 		},
+	}
+	if strings.HasPrefix(ui.Current().Locale(), "zh") {
+		options.Messages = &mdeditor.Messages{Settings: "设置", Done: "完成", Cancel: "取消", FocusMode: "专注模式", TypewriterMode: "打字机模式", GoToHeading: "跳转到标题", SearchHeadings: "搜索标题", NoMatchingHeadings: "没有匹配的标题", GoBack: "返回", GoForward: "前进", PreviewImage: "预览图片", PreviousImage: "上一张", NextImage: "下一张", ClosePreview: "关闭预览", ZoomIn: "放大", ZoomOut: "缩小", ResetZoom: "重置缩放"}
 	}
 	split := ui.NewSignal(false)
 	width := ui.NewSignal(float32(42))

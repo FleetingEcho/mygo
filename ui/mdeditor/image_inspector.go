@@ -131,6 +131,7 @@ func buildImageToolbar(doc *Document, state *editorState, current *ui.Memo[image
 				doc.FormatParagraphs(func(p *richtext.ParagraphStyle) { p.Align = action.align })
 			})
 		}
+		toolButton("⤢", m.PreviewImage, m.PreviewImage).Disabled(func() bool { return !previewable(current.Get().at) }).OnClick(func() { state.openPreview(current.Peek().start) })
 		toolButton(m.OriginalSize, m.OriginalSize, "").
 			Disabled(func() bool { at := current.Get().at; return at == nil || at.Image == nil }).
 			OnClick(func() { resizeImage(doc, current.Peek().start, ui.Point{}) })

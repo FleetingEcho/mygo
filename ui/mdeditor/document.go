@@ -22,7 +22,8 @@ type Document struct {
 	once sync.Once
 	// images is what the user last answered about where images go, kept with
 	// the document however its editor is rebuilt. The UI thread's.
-	images imageChoice
+	images                    imageChoice
+	focusMode, typewriterMode *ui.Signal[bool]
 	// lineHeight is what the user chose in the toolbar, zero for none. The
 	// UI thread's.
 	lineHeight float32

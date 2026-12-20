@@ -65,6 +65,7 @@ func (ed *editor) press(ev ui.PointerEvent) {
 	ed.commitCompose()
 	ed.pressLink = ""
 	p := ed.at(ev)
+	ed.setCells(nil)
 	if ts, k := ed.divider(p); ts != nil {
 		ed.beginColumnDrag(ts, k, ev)
 		return
@@ -80,6 +81,16 @@ func (ed *editor) press(ev ui.PointerEvent) {
 		return
 	}
 	i, aff := ed.hit(p)
+	if ev.Mods&ui.Shift != 0 && ed.opts.TableLayout.Selectable && ed.selectCells(ed.anchor, i) {
+		return
+	}
+	if ev.Clicks == 2 && ed.opts.OnImageDoubleClick != nil {
+		for _, at := range []int{i, i - 1} {
+			if ed.onImage(at, ev.Window) && ed.opts.OnImageDoubleClick(at) {
+				return
+			}
+		}
+	}
 	ed.pressAt = ev.Window
 	if ev.Clicks <= 1 && ev.Mods&ui.Shift == 0 {
 		ed.pressLink = ed.linkAt(p, i)
@@ -128,6 +139,9 @@ func (ed *editor) menuPress(p ui.Point) {
 		}
 	}
 	i, aff := ed.hit(p)
+	if ed.cells != nil && ed.cells.contains(ed.text, i) {
+		return
+	}
 	if a, z := ed.selection(); a == z || i < a || i > z {
 		ed.commitCompose()
 		ed.hasDesired = false
@@ -153,6 +167,10 @@ func (ed *editor) drag(ev ui.PointerEvent) {
 // dragTo extends the selection of a drag to the text at p, in the window.
 func (ed *editor) dragTo(p ui.Point) {
 	i, aff := ed.hit(p)
+	if ed.dragUnit == 1 && ed.opts.TableLayout.Selectable && ed.selectCells(ed.dragStart[0], i) {
+		ed.pressLink = ""
+		return
+	}
 	switch ed.dragUnit {
 	case 2:
 		s, e := ed.wordAt(i)
@@ -179,6 +197,12 @@ func (ed *editor) release(ev ui.PointerEvent) {
 		return
 	}
 	ed.stopDrag()
+	if ed.cells != nil {
+		if ev.Kind == ui.PointerCancel {
+			ed.setCells(nil)
+		}
+		return
+	}
 	if ed.caret == ed.anchor && ev.Kind != ui.PointerCancel {
 		ed.clickEdge()
 	}
@@ -512,6 +536,15 @@ func (ed *editor) key(k ui.KeyEvent) bool {
 			return true
 		}
 		return false
+	}
+	if ed.cells != nil && k.Mods == 0 {
+		switch k.Key {
+		case ui.KeyEscape:
+			ed.setCells(nil)
+			return true
+		case ui.KeyBackspace, ui.KeyDelete:
+			return ed.editCommand("delete")
+		}
 	}
 	if ed.opts.OnKey != nil && ed.opts.OnKey(k.Key, k.Mods) {
 		return true
