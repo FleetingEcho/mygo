@@ -800,6 +800,9 @@ func renderRuns(runs []Run, html map[delimKey]bool) (string, []delim) {
 			b.WriteString(codeSpan(core))
 		} else {
 			s := escapeMarkdown(core)
+			if r.Attributes.Link == "" {
+				s = escapeURLSchemes(s)
+			}
 			if first {
 				s = escapeBlockStart(s)
 			}
@@ -983,6 +986,53 @@ func isEntityStart(rest string) bool {
 // tag, a comment, a declaration or an instruction.
 func isTagStart(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '/' || c == '!' || c == '?'
+}
+
+// GFM autolinks consume backslashes literally. Escape the scheme of a
+// plain URL if an escape in the same word would become part of the link.
+func escapeURLSchemes(s string) string {
+	if !strings.Contains(s, "\\") {
+		return s
+	}
+	var b strings.Builder
+	start := 0
+	for i := 0; i < len(s); {
+		end := strings.IndexAny(s[i:], " \t\r\n")
+		if end < 0 {
+			end = len(s) - i
+		}
+		word := s[i : i+end]
+		last := strings.LastIndexByte(word, '\\')
+		for j := range last {
+			switch {
+			case strings.HasPrefix(word[j:], "://"):
+				if !hasURLScheme(word[:j]) {
+					continue
+				}
+			case word[j] == '.' && strings.HasSuffix(word[:j], "www"):
+			default:
+				continue
+			}
+			b.WriteString(s[start : i+j])
+			b.WriteByte('\\')
+			start = i + j
+		}
+		i += end + 1
+	}
+	if start == 0 {
+		return s
+	}
+	b.WriteString(s[start:])
+	return b.String()
+}
+
+func hasURLScheme(prefix string) bool {
+	for _, scheme := range []string{"http", "https", "ftp"} {
+		if len(prefix) >= len(scheme) && strings.EqualFold(prefix[len(prefix)-len(scheme):], scheme) {
+			return true
+		}
+	}
+	return false
 }
 
 // escapeMarkdown escapes what Markdown would read as marks.
