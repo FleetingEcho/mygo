@@ -333,7 +333,7 @@ go build -trimpath -tags mygo_noinspector -ldflags "-s -w -X github.com/egoist/m
 ```
 
 Also: add `docs/ui/markdown-editor.md` (and link it from `docs/ui/README.md`
-and the architecture's "Native UI" list), an `examples/markdown-editor`
+and the architecture's "Native UI" list), an `examples/block-editor`
 with the three presets, and explain any size growth of apps that don't use
 it in the PR.
 
