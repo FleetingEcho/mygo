@@ -130,7 +130,7 @@ type FileStore func(ctx context.Context, paths []string, folder string) ([]File,
 // standard toolbar and a 720-DIP maximum reading column.
 type Options struct {
 	// TableLayout controls the width and resizing of tables. Nil fills
-	// the reading column and lets the user drag column dividers.
+	// the reading column and enables resizing and reordering.
 	TableLayout *richtext.TableLayout
 	Preset      Preset
 	Toolbar     *ToolbarOptions

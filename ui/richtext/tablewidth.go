@@ -28,6 +28,9 @@ type TableLayout struct {
 	// columns. Double-clicking restores the table's initial sizing policy.
 	// Changes belong to the view and do not edit the document.
 	Resizable bool
+	// Reorderable shows drag handles for header columns and body rows.
+	// The header stays at the top. Each drop is a single undoable edit.
+	Reorderable bool
 }
 
 // fitColumns scales a set of widths, reserving the minimum for columns
@@ -94,18 +97,13 @@ func (ed *editor) divider(p ui.Point) (*tableSpan, int) {
 	if !ed.opts.TableLayout.Resizable || ed.opts.ReadOnly {
 		return nil, 0
 	}
-	pv, i, b, ok := ed.rowAt(p)
+	row, ok := ed.tablePointAt(p)
 	if !ok {
 		return nil, 0
 	}
-	row, ok := pv.t.(*rowText)
-	if !ok || p.Y < b.Y+pv.above || p.Y >= b.Y+pv.above+row.h {
-		return nil, 0
-	}
-	x := p.X - b.X - pv.left
 	for k := 1; k < len(row.edges)-1; k++ {
-		if dx := x - row.edges[k]; dx >= -4 && dx <= 4 {
-			return ed.tableWidths(ed.text, i, ed.width), k
+		if dx := row.x - row.edges[k]; dx >= -4 && dx <= 4 {
+			return ed.tableWidths(ed.text, row.index, ed.width), k
 		}
 	}
 	return nil, 0

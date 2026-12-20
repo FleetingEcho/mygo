@@ -211,6 +211,7 @@ type editor struct {
 	// the tables of tableText, by their rows.
 	tableViews map[uint64]tableView
 	resizing   *columnDrag
+	tableDrag  *tableDrag
 	tables     []*tableSpan
 	tableText  Text
 	tableAt    []tableRows

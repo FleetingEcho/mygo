@@ -28,6 +28,7 @@ func (ed *editor) draw(id uint64, p *ui.Painter, r ui.Rect) {
 	ed.paintBlock(p, pv, r)
 	if t, ok := pv.t.(*rowText); ok {
 		ed.paintRow(p, pv, t, x, y)
+		ed.paintTableHandles(p, pv, t, x, y)
 	}
 	// The selection.
 	if k := pv.shown; k.selA < k.selB || k.nl {

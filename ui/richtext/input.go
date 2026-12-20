@@ -19,12 +19,21 @@ func (ed *editor) pointer(ev ui.PointerEvent) {
 		ed.c.Post(func() { ed.pressTaken = false })
 		ed.press(ev)
 	case ui.PointerMove:
+		if ed.tableDrag != nil {
+			ed.moveTableDrag(ed.at(ev))
+			return
+		}
 		if ed.resizing != nil {
 			ed.dragColumn(ev.Window.X)
 			return
 		}
 		ed.drag(ev)
 	case ui.PointerRelease, ui.PointerCancel:
+		if ed.tableDrag != nil {
+			ed.moveTableDrag(ed.at(ev))
+			ed.endTableDrag(ev.Kind == ui.PointerCancel)
+			return
+		}
 		if ed.resizing != nil {
 			if ev.Kind == ui.PointerCancel {
 				ed.setTableView(ed.resizing.id, ed.resizing.before)
@@ -58,6 +67,10 @@ func (ed *editor) press(ev ui.PointerEvent) {
 	p := ed.at(ev)
 	if ts, k := ed.divider(p); ts != nil {
 		ed.beginColumnDrag(ts, k, ev)
+		return
+	}
+	if drag := ed.tableHandle(p); drag != nil {
+		ed.tableDrag = drag
 		return
 	}
 	if i, ok := ed.taskBox(p); ok && ev.Clicks <= 1 && !ed.opts.ReadOnly {
@@ -239,11 +252,17 @@ func (ed *editor) PointerCursor(x, y float32) style.CursorShape {
 	// unposed before it arrives), not where a parent's pose shows it.
 	b := ed.el.LayoutBounds()
 	p := ui.Point{X: b.X + x, Y: b.Y + y}
+	if ed.tableDrag != nil {
+		return style.CursorGrabbing
+	}
 	if ed.resizing != nil {
 		return style.CursorResizeColumn
 	}
 	if ts, _ := ed.divider(p); ts != nil {
 		return style.CursorResizeColumn
+	}
+	if ed.tableHandle(p) != nil {
+		return style.CursorGrab
 	}
 	if _, ok := ed.taskBox(p); ok {
 		return style.CursorDefault
@@ -481,6 +500,10 @@ var emacsKeys = map[ui.Key]ui.Key{ui.KeyB: ui.KeyLeft, ui.KeyF: ui.KeyRight, ui.
 // key handles a key pressed while the editor has the focus, and reports
 // whether it took it.
 func (ed *editor) key(k ui.KeyEvent) bool {
+	if ed.tableDrag != nil && k.Key == ui.KeyEscape {
+		ed.endTableDrag(true)
+		return true
+	}
 	if !ed.el.Focused() {
 		// A key the element of a block let go: Escape brings the focus
 		// back to the text, and the others are not the text's.

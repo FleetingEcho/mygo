@@ -31,7 +31,7 @@ A test name identifies automated coverage. Items marked **manual** or
 | Column widths | Drag a separator, resize the window, then double-click the separator. Preserve the document version. | `TestTableWidthFillAndDrag` |
 | Overflow | Pan a wide table using a trackpad or Shift + wheel. Move to the last cell and back. | `TestTableHorizontalScroll` |
 | Spreadsheet paste | Paste a tab-separated grid inside a table. Preserve empty cells, extend rows and columns, then undo once. | `TestSpreadsheetPaste`, `TestPasteCellsKeepsUnselectedColumns` |
-| Row and column reordering | Drag rows or columns as units. Move alignment with each column and undo in one step. | **Planned** |
+| Row and column reordering | Drag rows or columns as units. Move alignment with each column and undo in one step. | `TestDragTableRowsAndColumns` |
 | Multi-block selection | Select several adjacent blocks and duplicate, move or delete them together. | **Planned** |
 
 ## Table sizing
@@ -46,6 +46,7 @@ mdeditor.Editor(doc, mdeditor.Options{
         Mode: richtext.TableWidthFixed,
         Widths: []float32{90, 150, 380, 100},
         Resizable: true,
+        Reorderable: true,
     },
 })
 ```
@@ -64,3 +65,11 @@ outside the rectangle alone. Quoted line breaks stay inside their cells.
 Single-column text follows ordinary paste rules. Use Paste and Match Style
 to put tab-separated text into a single cell. Test with the desktop
 spreadsheet and clipboard on each platform before release.
+
+## Reordering tables
+
+Drag the short horizontal mark at the top of a header cell to move a column.
+Drag the vertical mark at the left of a body row to move that row.
+The accent line shows where the item will land. Escape or dropping outside
+the table cancels the move. The header stays first. Column alignment moves
+with the cells. Manually set widths belong to positions in the view.
