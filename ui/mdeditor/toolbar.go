@@ -96,9 +96,9 @@ func toolbarRow(doc *Document, config *ToolbarOptions, state *editorState, readO
 					Role(ui.RoleToggleButton).Checked(on).Style(style.When(on, pressedLook)).
 					OnClick(func() { toggleSource(doc, state) })
 			}
-			iconButton(icons.copy, m.CopyMarkdown).OnClick(func() { state.c.WriteClipboard(doc.Markdown()) })
+			iconButton(icons.copy, m.CopyMarkdown).OnClick(func() { state.withMarkdown(state.c.WriteClipboard) })
 			iconButton(icons.download, m.DownloadMarkdown).Disabled(state.downloadMarkdown == nil).
-				OnClick(func() { state.downloadMarkdown(doc.Markdown()) })
+				OnClick(func() { state.withMarkdown(state.downloadMarkdown) })
 			if state.settingsEnabled {
 				iconButton(icons.settings, m.Settings).OnClick(func() { openSettings(doc, state) })
 			}

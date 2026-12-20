@@ -20,11 +20,8 @@ func (state *editorState) inSource() bool { return state.source != nil || state.
 func toggleSource(doc *Document, state *editorState) {
 	defer state.invalidate()
 	if state.inSource() || !state.sourceEnabled {
-		if state.sourceEditor != nil {
-			state.sourceEditor.mirror()
-			if err := state.source.syncRaw(); err != nil {
-				state.report(err)
-			}
+		if !state.syncSource() {
+			return
 		}
 		state.source, state.sourceEditor, state.sourceLoading = nil, nil, false
 		state.sourceGeneration++
@@ -48,7 +45,13 @@ func startSource(doc *Document, state *editorState) {
 		}
 		state.sourceLoading = false
 		defer state.invalidate()
-		binding, err := NewBinding(doc)
+		binding := state.opts.Binding
+		var err error
+		if binding == nil {
+			binding, err = NewBinding(doc)
+		} else {
+			_, err = binding.Snapshot()
+		}
 		if err != nil {
 			state.report(err)
 			return
@@ -76,13 +79,48 @@ func buildSourceMode(state *editorState) {
 		if state.sourceEditor != source {
 			return
 		}
-		source.mirror()
-		if err := state.source.syncRaw(); err != nil {
-			// The document and its source no longer agree: leave the source,
-			// and say so.
-			state.report(err)
-			state.source, state.sourceEditor = nil, nil
-			state.invalidate()
-		}
+		state.syncSource()
 	})
+}
+
+// Keep the source open on failure so the user can recover their edits.
+// A change of spelling alone (e.g. * to -) need not change the rich version.
+func (state *editorState) syncSource() bool {
+	if state.sourceEditor == nil {
+		return true
+	}
+	before := state.source.Buffer().Version()
+	state.sourceEditor.mirror()
+	change, err := state.source.source.Sync()
+	if err != nil {
+		state.report(err)
+		return false
+	}
+	if !change.RichChanged && before != state.source.Buffer().Version() {
+		state.sourceChanged = true
+		if state.opts.OnChange != nil {
+			state.opts.OnChange()
+		}
+	}
+	return true
+}
+
+func (state *editorState) withMarkdown(use func(string)) {
+	if !state.syncSource() {
+		return
+	}
+	binding := state.source
+	if binding == nil {
+		binding = state.opts.Binding
+	}
+	if binding == nil {
+		use(state.doc.Markdown())
+		return
+	}
+	snapshot, err := binding.Snapshot()
+	if err != nil {
+		state.report(err)
+		return
+	}
+	use(snapshot.String())
 }

@@ -191,6 +191,10 @@ type Options struct {
 	// Editor button that returns to it. Edits in the source reach the document
 	// as they are typed. Not in a read-only editor, nor without a toolbar.
 	SourceMode bool
+	// Binding supplies the original Markdown for source mode, copy and
+	// download. It must belong to the document passed to Editor. Save
+	// Binding.Snapshot from OnChange to keep source-only edits as well.
+	Binding *Binding
 	// Messages are the texts the editor shows, for the language the app shows
 	// (ui.Context.Locale). Nil is English, and a field left empty is too. Make the
 	// editor anew for others, as the language changes.
@@ -235,7 +239,7 @@ type Options struct {
 	// OnChange runs, on the UI thread, after each change of the document, by
 	// the user, a command or the application: the time to save it.
 	OnChange func()
-	// OnError reports asynchronous image failures. Nil ignores them;
+	// OnError reports image and Markdown synchronization failures. Nil ignores them;
 	// synchronous command errors remain the caller's responsibility.
 	OnError func(error)
 }

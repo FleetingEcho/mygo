@@ -41,15 +41,26 @@ type bindingScroll struct {
 // incrementally. Initial alignment is a whole-document operation and reports
 // ErrMarkdownSourceMismatch if the rich structure cannot match its Markdown.
 func NewBinding(doc *Document) (*Binding, error) {
+	return NewBindingWithSource(doc, nil)
+}
+
+// NewBindingWithSource binds doc to its original Markdown instead of
+// exporting it first. Pass the buffer whose contents were parsed into doc.
+// The binding retains the buffer. A nil buffer works as in NewBinding.
+func NewBindingWithSource(doc *Document, raw *ui.TextBuffer) (*Binding, error) {
 	if doc == nil {
 		return nil, errors.New("mdeditor: Binding requires a non-nil Document")
 	}
-	source, err := richtext.NewMarkdownSourceWithOptions(doc.Rich(), nil, richtext.MarkdownSourceOptions{PreserveSoftBreaks: true, Extensions: true, MDX: doc.mdx})
+	source, err := richtext.NewMarkdownSourceWithOptions(doc.Rich(), raw, richtext.MarkdownSourceOptions{PreserveSoftBreaks: true, Extensions: true, MDX: doc.mdx})
 	if err != nil {
 		return nil, err
 	}
 	return &Binding{doc: doc, source: source}, nil
 }
+
+// Snapshot synchronizes pending edits for saving, retaining the spelling
+// of unchanged blocks. Call it on the UI thread. The result is immutable.
+func (b *Binding) Snapshot() (ui.TextSnapshot, error) { return b.source.Snapshot() }
 
 // Buffer returns the binding's versioned raw Markdown buffer. Programmatic
 // edits may use localized Replace or Set (a full import on the next Synchronize).
@@ -93,13 +104,6 @@ func (b *Binding) Synchronize(raw RawView, rich View) (richtext.MarkdownSync, er
 		raw.scroll.rawSeen, raw.scroll.richSeen = b.Buffer().Version(), ui.Untrack(b.doc.Rich().Version)
 	}
 	return b.source.Sync()
-}
-
-// syncRaw applies the input of the raw editor to the document, for a view that
-// shows the source alone, where no visual editor is there to pair it with.
-func (b *Binding) syncRaw() error {
-	_, err := b.source.Sync()
-	return err
 }
 
 // followViewport scrolls the view that follows to where the one that leads

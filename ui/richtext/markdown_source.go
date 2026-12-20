@@ -246,6 +246,19 @@ func (s *MarkdownSource) Sync() (MarkdownSync, error) {
 	return changes, err
 }
 
+// Snapshot synchronizes the two views for saving. Unlike Sync, it also
+// commits pending spaces and empty paragraphs at the caret. The returned
+// snapshot may be written off the UI thread.
+func (s *MarkdownSource) Snapshot() (ui.TextSnapshot, error) {
+	if _, err := s.Sync(); err != nil {
+		return ui.TextSnapshot{}, err
+	}
+	if version := s.doc.Version(); version != s.richVersion {
+		s.writeDetached(version)
+	}
+	return s.raw.Snapshot(), nil
+}
+
 func (s *MarkdownSource) sync() (MarkdownSync, error) {
 	raw := s.raw.Snapshot()
 	s.doc.lock()
@@ -476,6 +489,10 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 		// before retained source on the right hand side of the replacement.
 		next, _ := last.Next()
 		separator = fenceGap(last.Source(), endsWithFence(after) || startsWithFence(next.Source()))
+	} else if after != "" {
+		// Keep the author's final line ending, including trailing blank lines.
+		tail := last.Source()
+		separator = tail[len(strings.TrimRight(tail, "\r\n")):]
 	}
 	// A range slice may begin with separator newlines of its own. Do not
 	// duplicate those after the previous raw chunk's trailing separator.

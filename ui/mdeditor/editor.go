@@ -29,9 +29,10 @@ func (v View) Changed() bool {
 		return false
 	}
 	version := ui.Untrack(v.doc.Rich().Version)
-	if version == v.state.savedVersion {
+	if version == v.state.savedVersion && !v.state.sourceChanged {
 		return false
 	}
+	v.state.sourceChanged = false
 	v.state.savedVersion = version
 	return true
 }
@@ -97,9 +98,10 @@ type editorState struct {
 	linkURL  *ui.Signal[string]
 	// linkAnchored says the toolbar holds the link field; else the caret or
 	// the formats over the selection do.
-	linkAnchored bool
-	savedVersion uint64
-	zoom         float32
+	linkAnchored  bool
+	savedVersion  uint64
+	sourceChanged bool
+	zoom          float32
 	// optionLineHeight and onLineHeight are the options of the same names.
 	optionLineHeight float32
 	onLineHeight     func(float32)
@@ -249,6 +251,9 @@ func Editor(doc *Document, options ...Options) View {
 	}
 	if len(options) == 1 {
 		opts = options[0]
+	}
+	if opts.Binding != nil && opts.Binding.doc != doc {
+		panic("mdeditor: Binding belongs to a different Document")
 	}
 	rich := doc.Rich()
 	root := ui.Themed(chromeTheme(opts)).Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Width(style.Fill), style.Height(style.Fill))
