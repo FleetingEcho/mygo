@@ -1,6 +1,7 @@
 package mdeditor
 
 import (
+	"encoding/csv"
 	"strings"
 
 	"github.com/egoist/mygo/ui/richtext"
@@ -68,4 +69,19 @@ func breakLine(doc *Document) bool {
 		e.Select(from+1, from+1)
 	})
 	return true
+}
+
+// spreadsheetCells recognizes the tab-separated text spreadsheets put
+// beside HTML. A single column is ambiguous with ordinary multiline prose.
+func spreadsheetCells(s string) [][]string {
+	if !strings.Contains(s, "\t") {
+		return nil
+	}
+	reader := csv.NewReader(strings.NewReader(s))
+	reader.Comma = '\t'
+	rows, err := reader.ReadAll()
+	if err != nil || len(rows) == 0 || len(rows[0]) < 2 {
+		return nil
+	}
+	return rows
 }

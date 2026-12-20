@@ -30,7 +30,7 @@ A test name identifies automated coverage. Items marked **manual** or
 | Table editing | Insert a table and navigate cells. Delete a column and undo. | `TestTableDialogAndCellNavigation`, `TestTableDeletionFromActions` |
 | Column widths | Drag a separator, resize the window, then double-click the separator. Preserve the document version. | `TestTableWidthFillAndDrag` |
 | Overflow | Pan a wide table using a trackpad or Shift + wheel. Move to the last cell and back. | `TestTableHorizontalScroll` |
-| Spreadsheet paste | Paste tab-separated cells from a spreadsheet, preserve empty cells and undo in one step. | **Planned** |
+| Spreadsheet paste | Paste a tab-separated grid inside a table. Preserve empty cells, extend rows and columns, then undo once. | `TestSpreadsheetPaste`, `TestPasteCellsKeepsUnselectedColumns` |
 | Row and column reordering | Drag rows or columns as units. Move alignment with each column and undo in one step. | **Planned** |
 | Multi-block selection | Select several adjacent blocks and duplicate, move or delete them together. | **Planned** |
 
@@ -52,3 +52,15 @@ mdeditor.Editor(doc, mdeditor.Options{
 
 Drag widths are local to the editor view. Recreating that view resets them.
 Markdown files contain the cells and alignments, without presentation widths.
+
+## Spreadsheet paste
+
+Place the caret in the first destination cell of an existing table. Paste
+two or more tab-separated columns with the same number of cells per row.
+The editor uses the values from the clipboard, even when the spreadsheet
+also provides HTML. It replaces the destination cells and leaves cells
+outside the rectangle alone. Quoted line breaks stay inside their cells.
+
+Single-column text follows ordinary paste rules. Use Paste and Match Style
+to put tab-separated text into a single cell. Test with the desktop
+spreadsheet and clipboard on each platform before release.

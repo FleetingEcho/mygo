@@ -44,6 +44,11 @@ type EditorOptions struct {
 	// paste, as an app that stores a picture from the clipboard does; a
 	// paste taken changes nothing. It is not asked in a read-only editor.
 	OnPaste func() bool
+	// ParseCells can recognize a rectangular grid in clipboard text when
+	// pasting within a table. The grid replaces cells starting at the first
+	// selected cell, extending the table as needed. Return nil for ordinary
+	// paste. Native rich text and paste-and-match-style take precedence.
+	ParseCells func(string) [][]string
 	// ParseText turns plain text pasted alone, with no format that says
 	// more, into formatted text, as an editor of Markdown reads the
 	// Markdown copied from a terminal. False pastes the text as it is. It

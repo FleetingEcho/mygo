@@ -428,6 +428,7 @@ func buildText(state *editorState, key textKey) {
 					OnLink:                  func(link string) { openClicked(doc, state, link) },
 					PictureLinksNeedCommand: true,
 					ParseText:               pasteParser(doc, opts),
+					ParseCells:              spreadsheetCells,
 					AutoPair:                !opts.NoAutoPair,
 					Object:                  objectRenderer(doc, state),
 					Spans: func(p int, st richtext.ParagraphStyle, spans []ui.Span) []ui.Span {

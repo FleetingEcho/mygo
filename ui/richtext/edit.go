@@ -607,6 +607,15 @@ func (ed *editor) paste(matchStyle bool) {
 			t, ok = decodeClip(b)
 			ok = ok && t.Len() > 0
 		}
+		if !ok && ed.opts.ParseCells != nil && ed.inTableSelection() {
+			if b, err := d.Read(transfer.Text); err == nil {
+				if cells := ed.opts.ParseCells(string(b)); rectangular(cells) {
+					ed.doc.Edit(func(e *Edit) { e.pasteCells(cells) })
+					ed.finishPaste()
+					return
+				}
+			}
+		}
 		if !ok {
 			if b, err := d.Read(transfer.HTML); err == nil && len(b) > 0 {
 				t = ParseHTML(string(b))
@@ -676,6 +685,10 @@ func (ed *editor) paste(matchStyle bool) {
 	}
 	d.coalesce = false
 	d.unlock()
+	ed.finishPaste()
+}
+
+func (ed *editor) finishPaste() {
 	ed.affinity = text.Downstream
 	ed.hasDesired = false
 	ed.reveal = true
