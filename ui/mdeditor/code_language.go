@@ -53,10 +53,7 @@ func buildCodeLanguageMenu(doc *Document, state *editorState, readOnly bool) {
 			if box.Start != start {
 				continue
 			}
-			for i > 0 && sameCodeBlock(st, snapshot.ParagraphStyleAt(boxes[i-1].Start)) {
-				i--
-			}
-			return codeCaption{true, max(0, boxes[i].Top-5), start, st.CodeLanguage()}
+			return codeCaption{true, codeBlockTop(snapshot, boxes, i), start, st.CodeLanguage()}
 		}
 		return codeCaption{}
 	})
@@ -67,10 +64,10 @@ func buildCodeLanguageMenu(doc *Document, state *editorState, readOnly bool) {
 		return state.m().PlainText
 	}
 	ui.Show(func() bool { return caption.Get().shown }, func() {
-		// In the block's top corner, within its background, which starts a
-		// little above its first line.
+		// In the block's top corner, within its background, beside the copy
+		// button.
 		toolButton(func() string { return label() + " ▾" }, "", "").
-			Style(style.Position(style.Absolute), style.Right(6), style.Top(func() float32 { return caption.Get().top }),
+			Style(style.Position(style.Absolute), style.Right(codeControlInset+codeCopyWidth+2), style.Top(func() float32 { return caption.Get().top }),
 				style.Height(18), style.MaxWidth(96), style.Padding(0, 4), style.FontSize(11)).
 			Disabled(readOnly).Label(func() string { return fmt.Sprintf(state.m().CodeLanguageOf, label()) }).
 			Tooltip(state.m().ChangeCodeLanguage).

@@ -57,9 +57,9 @@ const (
 	handleSlide  = 120 * time.Millisecond
 )
 
-func buildHandles(doc *Document, state *editorState, opts Options, host ui.Element) {
+func buildHandles(doc *Document, state *editorState, opts Options, host ui.Element) (move func(x, y float32)) {
 	if opts.ReadOnly {
-		return
+		return nil
 	}
 	g := &state.geometry
 	h := &handleState{
@@ -91,11 +91,11 @@ func buildHandles(doc *Document, state *editorState, opts Options, host ui.Eleme
 		r := h.controls.Bounds()
 		return x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H
 	}
-	host.OnPointerMove(func(x, y float32) {
+	move = func(x, y float32) {
 		if at := host.Bounds(); !onControls(at.X+x, at.Y+y) {
 			hover(y)
 		}
-	})
+	}
 
 	selected := ui.NewMemo(func() handleAt {
 		state.follow()
@@ -216,6 +216,7 @@ func buildHandles(doc *Document, state *editorState, opts Options, host ui.Eleme
 		ui.Box().PassThrough(true).Style(style.Position(style.Absolute), style.Left(0), style.Right(0),
 			style.Top(func() float32 { return h.dropAt.Get() }), style.Height(2), style.Background(style.Palette.Accent))
 	})
+	return move
 }
 
 func buildBlockMenu(doc *Document, state *editorState, h *handleState, selected *ui.Memo[handleAt]) {

@@ -485,12 +485,22 @@ func buildText(state *editorState, key textKey) {
 						buildBubbleMenu(doc, state)
 					}
 					buildCodeLanguageMenu(doc, state, opts.ReadOnly)
+					copyMove := buildCodeCopy(doc, state, host)
 					buildContentsLinks(doc, state)
 					buildImageInspector(doc, state)
 					buildObjectPanel(doc, state, opts.ReadOnly)
+					var handlesMove func(x, y float32)
 					if handles {
-						buildHandles(doc, state, opts, host)
+						handlesMove = buildHandles(doc, state, opts, host)
 					}
+					// An element has one handler of the pointer's moves, so
+					// what follows them over the text shares it.
+					host.OnPointerMove(func(x, y float32) {
+						copyMove(y)
+						if handlesMove != nil {
+							handlesMove(x, y)
+						}
+					})
 				})
 			})
 		})

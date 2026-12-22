@@ -119,6 +119,9 @@ type Messages struct {
 	CodeLanguage       string
 	Language           string
 
+	// The copy button of a code block, and what it says once pressed.
+	CopyCode, CodeCopied string
+
 	// The block handle, the slash menu and the outline.
 	BlockMenu        string
 	BlockMenuTip     string
@@ -250,6 +253,8 @@ func DefaultMessages() Messages {
 
 		PlainText: "Plain text", CodeLanguageOf: "Code language: %s", ChangeCodeLanguage: "Change code language",
 		OtherLanguage: "Other language…", CodeLanguage: "Code language", Language: "Language",
+
+		CopyCode: "Copy code", CodeCopied: "Copied",
 
 		BlockMenu: "Block menu and drag", BlockMenuTip: "Click for options. Hold for drag.",
 		BlockColor: "Color", BlockTurnInto: "Turn Into", ResetFormatting: "Reset formatting",
