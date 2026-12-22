@@ -25,6 +25,108 @@ We meet at the boathouse instead and go through last month's frames.
 
 </details>
 
+## Diagrams
+
+Press **Edit** on a diagram to change its source, then **Render** to draw it again. Pinch to zoom, drag to move it, and press the target icon to center it again.
+
+### Sequence
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant A as Lin
+  participant B as Camera
+  A->>+B: press the shutter
+  alt clear sky
+    B-->>A: a sky full of stars
+  else clouds
+    B-->>-A: a black frame
+  end
+  Note over A,B: Torches off
+```
+
+### States
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  [*] --> Setup
+  Setup --> Shooting : focused
+  state Shooting {
+    [*] --> Expose
+    Expose --> Review
+  }
+  Shooting --> Done
+  Done --> [*]
+```
+
+### Classes
+
+```mermaid
+classDiagram
+  class Star {
+    <<abstract>>
+    +String name
+    +shine()* void
+  }
+  Star <|-- Vega
+  Star <|-- Deneb
+  Constellation "1" o-- "many" Star : holds
+```
+
+### Entities
+
+```mermaid
+erDiagram
+  OBSERVER ||--o{ PHOTO : takes
+  PHOTO }o--|| LENS : uses
+  OBSERVER {
+    string name PK "who"
+    string role
+  }
+```
+
+### Pie
+
+```mermaid
+pie showData title Where the night goes
+  "Shooting" : 60
+  "Watching" : 30
+  "Talking" : 30
+  "Walking" : 20
+```
+
+### Gantt
+
+```mermaid
+gantt
+  title Tonight
+  dateFormat HH:mm
+  axisFormat %H:%M
+  section Prepare
+  Frame in daylight :done, a1, 19:40, 20m
+  Adjust to the dark :active, a2, after a1, 30m
+  section Shooting
+  Trace the triangle :crit, b1, after a2, 60m
+  Compare notes :after b1, 30m
+```
+
+### Mind map
+
+```mermaid
+mindmap
+  root((Stargazing))
+    Gear
+      Camera
+      Tripod
+    Targets
+      Summer Triangle
+      Milky Way
+    Records
+      Photos
+      Log
+```
+
 ## Before we leave
 
 - [x] Check sunset and agree to meet at the old pier
@@ -90,6 +192,20 @@ func main() {
 
 > [!NOTE]
 > Even a dim red torch can leave a streak in a long exposure. Call out “lights off” before pressing the shutter.
+
+## While the shutter is open
+
+A short animation to pass the long exposure, then its soundtrack alone.
+
+![Sintel, a Blender open movie](media/sintel.mp4)
+
+![The soundtrack of Sintel](media/sintel.m4a)
+
+The trailer is on the web, so nothing is fetched until you press it.
+
+![The Sintel trailer](https://media.w3.org/2010/05/sintel/trailer.mp4)
+
+*Sintel* © Blender Foundation, [durian.blender.org](https://durian.blender.org), CC BY 3.0.
 
 ## After dark
 

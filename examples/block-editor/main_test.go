@@ -2,6 +2,9 @@ package main
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -39,7 +42,7 @@ func TestVisualEditAndUndo(t *testing.T) {
 	current := saved
 	tt := ui.NewTester(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-			editor(saved, func(f file) { current = f })
+			editor(saved, func(f file) { current = f }, func(bool) {})
 		})
 	}, 1000, 720)
 	tt.Frame()
@@ -65,7 +68,7 @@ func TestBothPanesEditOneFile(t *testing.T) {
 	}
 	tt := ui.NewTester(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-			editor(current, func(f file) { current = f })
+			editor(current, func(f file) { current = f }, func(bool) {})
 		})
 	}, 900, 600)
 	tt.Frame()
@@ -102,7 +105,7 @@ func TestWelcome(t *testing.T) {
 			}
 			tt := ui.NewTester(func() {
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-					editor(f, func(file) { t.Error("opening the notebook marked it edited") })
+					editor(f, func(file) { t.Error("opening the notebook marked it edited") }, func(bool) {})
 				})
 			}, 1000, 720)
 			tt.Frame()
@@ -115,5 +118,26 @@ func TestWelcome(t *testing.T) {
 	restored.opened.Store(true)
 	if restored.untitled("en").text.Len() != 0 {
 		t.Fatal("example after restore")
+	}
+}
+
+// Every video and sound the welcome shows is one it carries.
+func TestWelcomeMedia(t *testing.T) {
+	dir, err := writeWelcomeMedia()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	link := regexp.MustCompile(`\]\((media/[^)]+)\)`)
+	for _, text := range []string{welcome, welcomeZH} {
+		links := link.FindAllStringSubmatch(text, -1)
+		if len(links) < 2 {
+			t.Fatalf("media: %q", links)
+		}
+		for _, m := range links {
+			if _, err := os.Stat(filepath.Join(dir, m[1])); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }

@@ -25,6 +25,108 @@ graph LR
 
 </details>
 
+## 图表
+
+点图右上角的“编辑”改源码，改完点代码块右上角的“渲染”回到图。双指捏合缩放，按住拖动可以移动，点准星图标回到居中。
+
+### 时序图
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant A as Lin
+  participant B as 相机
+  A->>+B: 按下快门
+  alt 天气晴朗
+    B-->>A: 一张星空照片
+  else 有云
+    B-->>-A: 一片漆黑
+  end
+  Note over A,B: 记得关掉手电
+```
+
+### 状态图
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  [*] --> 架设
+  架设 --> 拍摄 : 对焦完成
+  state 拍摄 {
+    [*] --> 曝光
+    曝光 --> 检查
+  }
+  拍摄 --> 收工
+  收工 --> [*]
+```
+
+### 类图
+
+```mermaid
+classDiagram
+  class Star {
+    <<abstract>>
+    +String name
+    +shine()* void
+  }
+  Star <|-- Vega
+  Star <|-- Deneb
+  Constellation "1" o-- "many" Star : 包含
+```
+
+### ER 图
+
+```mermaid
+erDiagram
+  OBSERVER ||--o{ PHOTO : takes
+  PHOTO }o--|| LENS : uses
+  OBSERVER {
+    string name PK "姓名"
+    string role
+  }
+```
+
+### 饼图
+
+```mermaid
+pie showData title 今晚的时间分配
+  "拍摄" : 60
+  "观测" : 30
+  "交流" : 30
+  "步行" : 20
+```
+
+### 甘特图
+
+```mermaid
+gantt
+  title 今晚的安排
+  dateFormat HH:mm
+  axisFormat %H:%M
+  section 准备
+  白天构图 :done, a1, 19:40, 20m
+  适应黑暗 :active, a2, after a1, 30m
+  section 拍摄
+  描出大三角 :crit, b1, after a2, 60m
+  整理笔记 :after b1, 30m
+```
+
+### 思维导图
+
+```mermaid
+mindmap
+  root((观星))
+    器材
+      相机
+      三脚架
+    目标
+      夏季大三角
+      银河
+    记录
+      照片
+      日志
+```
+
 ## 出发前
 
 - [x] 查好日落时间，约好在旧码头碰面
@@ -90,6 +192,20 @@ func main() {
 
 > [!NOTE]
 > 光线很暗时，红色手电也会在长曝光里留下痕迹。按快门前，记得提醒大家关灯。
+
+## 快门开着的时候
+
+长曝光时看一小段动画打发时间，下面是它的配乐。
+
+![Blender 开放动画《Sintel》](media/sintel.mp4)
+
+![《Sintel》配乐](media/sintel.m4a)
+
+预告片在网上，点它之前不会联网。
+
+![《Sintel》预告片](https://media.w3.org/2010/05/sintel/trailer.mp4)
+
+《Sintel》© Blender Foundation，[durian.blender.org](https://durian.blender.org)，CC BY 3.0。
 
 ## 凌晨的记录
 

@@ -6,10 +6,11 @@ package main
 
 import (
 	"bytes"
-	_ "embed"
+	"embed"
 	"errors"
 	"io"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,7 +95,7 @@ func localMessages() messages {
 	return messages{"Split editor", "The file changed on disk. Save to choose which version to keep."}
 }
 
-func editor(f file, publish func(file)) {
+func editor(f file, publish func(file), fullScreen func(bool)) {
 	raw := ui.NewTextBuffer("")
 	raw.Restore(f.text)
 	var doc *mdeditor.Document
@@ -120,7 +121,7 @@ func editor(f file, publish func(file)) {
 	})
 	options := mdeditor.Options{
 		ImagePicker: pickPhoto(f.base), ImageBase: f.base,
-		Media:  openMedia(f.base),
+		Media: openMedia(f.base), RemoteMedia: true, FullScreen: fullScreen,
 		Preset: mdeditor.Notion, Binding: binding, SourceMode: true, StatusBar: true,
 		OnError: func(err error) { notice.Set(err.Error()) },
 		OnChange: func() {
@@ -134,7 +135,7 @@ func editor(f file, publish func(file)) {
 		},
 	}
 	if strings.HasPrefix(ui.Current().Locale(), "zh") {
-		options.Messages = &mdeditor.Messages{Settings: "设置", Done: "完成", Cancel: "取消", FocusMode: "专注模式", TypewriterMode: "打字机模式", GoToHeading: "跳转到标题", SearchHeadings: "搜索标题", NoMatchingHeadings: "没有匹配的标题", GoBack: "返回", GoForward: "前进", PreviewImage: "预览图片", PreviousImage: "上一张", NextImage: "下一张", ClosePreview: "关闭预览", ZoomIn: "放大", ZoomOut: "缩小", ResetZoom: "重置缩放"}
+		options.Messages = &mdeditor.Messages{Settings: "设置", Done: "完成", Cancel: "取消", FocusMode: "专注模式", TypewriterMode: "打字机模式", GoToHeading: "跳转到标题", SearchHeadings: "搜索标题", NoMatchingHeadings: "没有匹配的标题", GoBack: "返回", GoForward: "前进", PreviewImage: "预览图片", PreviousImage: "上一张", NextImage: "下一张", ClosePreview: "关闭预览", ZoomIn: "放大", ZoomOut: "缩小", ResetZoom: "重置缩放", EditDiagram: "编辑", RenderDiagram: "渲染", PlayMedia: "播放", PauseMedia: "暂停", SeekMedia: "进度", PlaybackSpeed: "倍速", MuteMedia: "静音", UnmuteMedia: "取消静音", VolumeMedia: "音量", FullScreenMedia: "全屏", ExitFullScreen: "退出全屏", LoopMedia: "循环播放", PlayRemoteMedia: "播放来自 %s 的内容"}
 	}
 	split := ui.NewSignal(false)
 	width := ui.NewSignal(float32(42))
@@ -144,16 +145,31 @@ func editor(f file, publish func(file)) {
 	}, func() { mdeditor.Editor(doc, options) })
 }
 
+// soundFile reports whether name is of sound alone.
+func soundFile(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".mp3", ".m4a", ".wav", ".ogg", ".flac", ".aac", ".opus":
+		return true
+	}
+	return false
+}
+
 // openMedia opens the videos and sounds beside the document, whose folder is
-// base. Nothing is fetched from the network, nor read outside that folder.
+// base, and those on the web the reader asks for (Options.RemoteMedia). No
+// file outside that folder is read.
 func openMedia(base string) func(string) (*ui.VideoPlayer, error) {
 	return func(src string) (*ui.VideoPlayer, error) {
-		name := filepath.FromSlash(src)
-		if base == "" || !filepath.IsLocal(name) {
-			return nil, nil
+		if u, err := url.Parse(src); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
+			if soundFile(u.Path) {
+				return video.OpenAudioURL(src)
+			}
+			return video.OpenURL(src)
 		}
-		switch strings.ToLower(filepath.Ext(name)) {
-		case ".mp3", ".m4a", ".wav", ".ogg", ".flac", ".aac", ".opus":
+		name := filepath.FromSlash(src)
+		switch {
+		case base == "" || !filepath.IsLocal(name):
+			return nil, nil
+		case soundFile(name):
 			return video.OpenAudio(filepath.Join(base, name))
 		}
 		return video.Open(filepath.Join(base, name))
@@ -182,12 +198,13 @@ func splitEditor(doc *mdeditor.Document, options mdeditor.Options, width *ui.Sig
 func window(doc *mygo.Document[file]) *mygo.Window {
 	reload := ui.NewSignal(0)
 	state := ui.NewSignal(doc.State())
-	win := mygo.NewWindow(mygo.WindowOptions{Width: 1000, Height: 720, StateKey: "block-editor", Content: ui.View(func() {
+	var win *mygo.Window
+	win = mygo.NewWindow(mygo.WindowOptions{Width: 1000, Height: 720, StateKey: "block-editor", Content: ui.View(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 			ui.Show(func() bool { return state.Get().Conflict }, func() {
 				ui.Text(localMessages().conflict).Style(style.Padding(8), style.Background(style.Palette.Warning.Alpha(0.15)))
 			})
-			ui.DynamicOn(reload.Get, func(int) { editor(doc.Content(), doc.Set) })
+			ui.DynamicOn(reload.Get, func(int) { editor(doc.Content(), doc.Set, func(on bool) { win.SetFullScreen(on) }) })
 		})
 	})})
 	doc.OnReload(func() { win.Update(func() { reload.Set(reload.Peek() + 1) }) })
@@ -201,9 +218,25 @@ var welcome string
 //go:embed welcome.zh.md
 var welcomeZH string
 
+// The welcome's video and sound, played from a folder of their own.
+//
+//go:embed media
+var welcomeMedia embed.FS
+
+func writeWelcomeMedia() (string, error) {
+	dir, err := os.MkdirTemp("", "block-editor-")
+	if err != nil {
+		return "", err
+	}
+	return dir, os.CopyFS(dir, welcomeMedia)
+}
+
 // An opened or recovered document also consumes the first window.
 // File > New should always give the user a blank page after launch.
-type launch struct{ opened atomic.Bool }
+type launch struct {
+	opened atomic.Bool
+	media  string // the folder of the welcome's media
+}
 
 func (l *launch) untitled(locale string) file {
 	if l.opened.Swap(true) {
@@ -213,12 +246,18 @@ func (l *launch) untitled(locale string) file {
 	if strings.HasPrefix(locale, "zh") {
 		text = welcomeZH
 	}
-	return file{text: ui.NewTextBuffer(text).Snapshot()}
+	return file{text: ui.NewTextBuffer(text).Snapshot(), base: l.media}
 }
 
 func main() {
 	mygo.App.SetLanguages("en", "zh-Hans", "zh-Hant")
 	var start launch
+	if dir, err := writeWelcomeMedia(); err != nil {
+		log.Print(err)
+	} else {
+		start.media = dir
+		defer os.RemoveAll(dir)
+	}
 	mygo.NewDocuments(mygo.DocumentsOptions[file]{
 		Types: []mygo.DocumentType{{Name: "Markdown", Extensions: []string{"md", "markdown"}}},
 		New:   func() file { return start.untitled(mygo.App.Locale()) },
@@ -230,6 +269,6 @@ func main() {
 		Autosave: mygo.AutosaveOff, AskOnQuit: true,
 	})
 	if err := mygo.App.Run(); err != nil {
-		log.Fatal(err)
+		log.Print(err)
 	}
 }
