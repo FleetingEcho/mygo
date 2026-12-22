@@ -6,8 +6,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The toolbar's buttons step the size of the text, headings' too, and its
-// number returns it to the theme's.
+// The toolbar's drop-down sets the size of the text, headings' too, and
+// choosing the theme's size follows it again.
 func TestToolbarSetsFontSize(t *testing.T) {
 	for _, preset := range []Preset{Simple, Notion} {
 		doc := NewDocument("# Title\n\ntext")
@@ -21,25 +21,19 @@ func TestToolbarSetsFontSize(t *testing.T) {
 			return r[0].W
 		}
 		heading, body := height(0, 5), height(6, 10)
-		for range 4 {
-			if err := tt.Click("Increase font size"); err != nil {
-				t.Fatal(err)
-			}
-			tt.Frame()
+		choose := func(size string) {
+			t.Helper()
+			chooseOption(t, tt, "Font size", size)
 		}
+		choose("Aa 18")
 		if doc.fontSize == 0 || height(0, 5) <= heading || height(6, 10) <= body {
 			t.Fatalf("preset %d: size %v, widths %v %v then %v %v", preset, doc.fontSize, heading, body, height(0, 5), height(6, 10))
 		}
-		if err := tt.Click("Font size"); err != nil {
-			t.Fatal(err)
-		}
+		choose("Aa 14") // the theme's size and one
 		if got := height(6, 10); doc.fontSize != 0 || got != body {
 			t.Fatalf("preset %d: reset to %v, width %v, was %v", preset, doc.fontSize, got, body)
 		}
-		for range 30 {
-			_ = tt.Click("Decrease font size")
-			tt.Frame()
-		}
+		choose("Aa 10")
 		if doc.fontSize != minFontSize {
 			t.Fatalf("least size %v", doc.fontSize)
 		}

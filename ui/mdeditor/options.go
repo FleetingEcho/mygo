@@ -30,12 +30,12 @@ type Theme struct {
 // zoom-out, zoom-level and zoom-in controls.
 type ToolbarOptions struct {
 	Zoom bool
-	// LineHeight adds a number with − and + buttons that set the height of
-	// the lines (see Options.LineHeight); the number returns it to 1.5. The
-	// presets' toolbars have it.
+	// LineHeight adds a drop-down that sets the height of the lines (see
+	// Options.LineHeight). The presets' toolbars have it.
 	LineHeight bool
 	// FontSize adds the like for the size of the text (see Options.FontSize);
-	// the number returns it to the theme's. The presets' toolbars have it.
+	// choosing the theme's size follows it again. The presets' toolbars have
+	// it.
 	FontSize bool
 	// Minimal selects only undo and redo, besides the buttons of the whole
 	// document: the Notion preset's top bar.

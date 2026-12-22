@@ -3,6 +3,10 @@ package mdeditor
 import (
 	"fmt"
 	"math"
+	"slices"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // The heights of lines the toolbar offers, in ems, a step apart.
@@ -49,32 +53,61 @@ func (s *editorState) setLineHeight(doc *Document, h float32) {
 	}
 }
 
-// lineHeightControl is the toolbar's height of lines. The number itself
-// returns to the default.
+// lineHeights are the heights of lines the toolbar's drop-down offers.
+var lineHeights = []float32{1, 1.2, 1.4, defaultLineHeight, 1.6, 1.8, 2, 2.2, 2.5, 3}
+
+// lineHeightControl is the toolbar's height of lines.
 func lineHeightControl(doc *Document, state *editorState) {
-	m := state.m()
-	h := func() float32 { state.follow(); return state.lineHeight(doc) }
-	stepper(stepperControl{
-		text: func() string { return fmt.Sprintf("↕ %.1f", h()) }, label: m.LineHeight, less: m.DecreaseLineHeight, more: m.IncreaseLineHeight,
-		atLeast: func() bool { return h() <= minLineHeight }, atMost: func() bool { return h() >= maxLineHeight },
-		step:  func(by int) { state.setLineHeight(doc, state.lineHeight(doc)+float32(by)*lineHeightStep) },
-		reset: func() { state.setLineHeight(doc, defaultLineHeight) },
+	numberSelect(numberChoice{
+		label:   state.m().LineHeight,
+		value:   func() float32 { state.follow(); return state.lineHeight(doc) },
+		choices: lineHeights,
+		name:    func(h float32) string { return fmt.Sprintf("↕ %.1f", h) },
+		choose: func(h float32) {
+			state.setLineHeight(doc, h)
+			state.focusText()
+		},
 	})
 }
 
-// stepperControl is a number of the toolbar between the buttons that step it,
-// itself a button that returns it to its default.
-type stepperControl struct {
-	text              func() string
-	label, less, more string
-	atLeast, atMost   func() bool
-	step              func(by int)
-	reset             func()
+// numberChoice is a number of the toolbar chosen from a drop-down.
+type numberChoice struct {
+	label string
+	value func() float32
+	// choices are what the drop-down offers, ascending. A value of the
+	// app's own that is not one of them is offered beside them.
+	choices []float32
+	name    func(float32) string
+	choose  func(float32)
 }
 
-func stepper(s stepperControl) {
+func numberSelect(n numberChoice) {
 	toolbarDivider()
-	toolButton("−", s.less, s.less).Disabled(s.atLeast).OnClick(func() { s.step(-1) })
-	toolButton(s.text, s.label, s.label).OnClick(s.reset)
-	toolButton("+", s.more, s.more).Disabled(s.atMost).OnClick(func() { s.step(1) })
+	selected := ui.NewSignal(ui.Untrack(func() string { return n.name(n.value()) })).OwnedWrite()
+	ui.Watch(func() string { return n.name(n.value()) }, func(now, _ string) { selected.Set(now) })
+	offered := func() []float32 {
+		values := n.choices
+		if v := ui.Untrack(n.value); !slices.Contains(values, v) {
+			values = append(slices.Clone(values), v)
+			slices.Sort(values)
+		}
+		return values
+	}
+	names := func() []string {
+		var names []string
+		for _, v := range offered() {
+			names = append(names, n.name(v))
+		}
+		return names
+	}
+	ui.Select(selected, names).Label(n.label).Tooltip(n.label).
+		Style(style.MinWidth(0), style.Gap(4), style.Padding(3, 7), style.NoShrink(true)).
+		OnChange(func() {
+			for _, v := range offered() {
+				if n.name(v) == selected.Peek() {
+					n.choose(v)
+					return
+				}
+			}
+		})
 }

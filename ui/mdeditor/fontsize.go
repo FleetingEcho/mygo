@@ -55,15 +55,23 @@ func (s *editorState) setFontSize(doc *Document, size float32) {
 	}
 }
 
-// fontSizeControl is the toolbar's size of text. The number itself returns to
-// the default.
+// fontSizes are the sizes of text the toolbar's drop-down offers.
+var fontSizes = []float32{minFontSize, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28, maxFontSize}
+
+// fontSizeControl is the toolbar's size of text.
 func fontSizeControl(doc *Document, state *editorState) {
-	m := state.m()
-	size := func() float32 { state.follow(); return state.fontSize(doc) }
-	stepper(stepperControl{
-		text: func() string { return fmt.Sprintf("Aa %.0f", size()) }, label: m.FontSize, less: m.DecreaseFontSize, more: m.IncreaseFontSize,
-		atLeast: func() bool { return size() <= minFontSize }, atMost: func() bool { return size() >= maxFontSize },
-		step:  func(by int) { state.setFontSize(doc, state.fontSize(doc)+float32(by)) },
-		reset: func() { state.setFontSize(doc, 0) },
+	numberSelect(numberChoice{
+		label:   state.m().FontSize,
+		value:   func() float32 { state.follow(); return state.fontSize(doc) },
+		choices: fontSizes,
+		name:    func(size float32) string { return fmt.Sprintf("Aa %.0f", size) },
+		choose: func(size float32) {
+			// The theme's size is followed rather than kept.
+			if size == defaultFontSize(state.c) {
+				size = 0
+			}
+			state.setFontSize(doc, size)
+			state.focusText()
+		},
 	})
 }
