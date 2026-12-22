@@ -164,7 +164,7 @@ st.OnInput = func(ev editor.InputEvent) bool {
 
 ## 语言与高亮
 
-`LanguageFor`、`LanguageForText`（检查 shebang）、`LanguageNamed` 和 `Languages` 来自 `ui/syntax` 包（由 `ui/editor` 重新导出）。内置了 35 种以上的语言，包括 Go、JavaScript、TypeScript、JSON、Python、Rust、C、C++、Java、Kotlin、Scala、Swift、Dart、C#、shell、YAML、TOML、SQL、R、Ruby、Lua、PHP、CSS、HTML、ERB、Svelte、XML、Markdown、diff、Dockerfile、Makefile、Protobuf、GraphQL、Zig、Nix、Jinja 和 HCL。
+`LanguageFor`、`LanguageForText`（检查 shebang）、`LanguageNamed` 和 `Languages` 来自 `ui/syntax` 包（由 `ui/editor` 重新导出）。内置了 35 种以上的语言，包括 Go、JavaScript、TypeScript、JSON、Python、Rust、C、C++、Java、Kotlin、Scala、Swift、Dart、C#、shell、YAML、TOML、SQL、R、Ruby、Lua、PHP、CSS、HTML、ERB、Svelte、XML、Markdown、diff、Dockerfile、Makefile、Protobuf、GraphQL、Zig、Nix、Jinja、HCL 和 Mermaid。
 
 ### 自定义语言
 

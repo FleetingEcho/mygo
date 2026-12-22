@@ -660,8 +660,21 @@ func makeLanguages() {
 		DecreaseIndent: regexp.MustCompile(`^\s*(</|\{[/:])`),
 		Tokenizer:      &markupLexer{html: true, script: javascript.Tokenizer, style: css.Tokenizer, braces: true, ts: typescript.Tokenizer},
 	}
+	// Mermaid's diagrams: the words of the kinds there are, quoted text and
+	// the %% comment. A | is of arrows and relations, as <|-- and ||--o{, so
+	// the label of a link between two is not a string.
+	mermaid := &Language{
+		Name: "Mermaid", Extensions: []string{".mermaid", ".mmd"}, LineComment: "%%",
+		Brackets: cBrackets, AutoClose: cAutoClose("\""), TabSize: 2,
+		Tokenizer: &lexer{lineComments: []string{"%%"},
+			strings: []lexString{{open: "\"", close: "\"", kind: TokenString}},
+			words: words(TokenKeyword, "graph flowchart subgraph end direction sequenceDiagram participant actor autonumber activate deactivate loop alt else opt par and critical option break rect note over left right of box create destroy classDiagram class namespace stateDiagram state erDiagram pie showData title gantt dateFormat axisFormat tickInterval excludes includes todayMarker section mindmap v2 click style classDef linkStyle as",
+				TokenConstant, "TB TD BT RL LR done active crit milestone after PK FK UK",
+				TokenKeyword, "Note"),
+			operators: "-=<>.+*~:@&!|"},
+	}
 	languageList = []*Language{goLang, javascript, typescript, json, python, rust, c, cpp, java, kotlin, scala, swift, dart, csharp,
-		shell, yaml, toml, sql, rLang, ruby, lua, php, css, html, erb, svelte, xml, markdown, diffLang, dockerfile, makefile, protobuf, graphql, zig, nix, jinja, hcl}
+		shell, yaml, toml, sql, rLang, ruby, lua, php, css, html, erb, svelte, xml, markdown, diffLang, dockerfile, makefile, protobuf, graphql, zig, nix, jinja, hcl, mermaid}
 	for _, l := range languageList {
 		switch t := l.Tokenizer.(type) {
 		case *lexer:

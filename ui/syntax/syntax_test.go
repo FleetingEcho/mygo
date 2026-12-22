@@ -107,6 +107,8 @@ func TestTokenizers(t *testing.T) {
 			`prop(a)op(=)str("<<EOT") / prop(b)op(=)num(1)comment(# <<EOT) / prop(c)op(=)num(2)`},
 		{"markdown", []string{"# Title", "Some *em* and **strong** `code` [link](url)", "```go", "func x() {}", "```"},
 			"heading(# Title) / text(Some)em(*em*)text(and)strong(**strong**)code(`code`)link([link])str((url)) / punct(```)type(go) / kw(func)fn(x)punct(())punct({}) / punct(```)"},
+		{"mermaid", []string{"stateDiagram-v2", `  A["x y"] <|-- B %% c`},
+			`kw(stateDiagram)op(-)kw(v2) / var(A)punct([)str("x y")punct(])op(<|--)var(B)comment(%% c)`},
 		{"diff", []string{"@@ -1,2 +1,2 @@ func x", "-a", "+b", " c"},
 			"kw(@@ -1,2 +1,2 @@)fn(func x) / del(-a) / ins(+b) / text(c)"},
 		{"yaml", []string{"key: 'v' # c", "- true"},

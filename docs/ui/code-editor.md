@@ -288,7 +288,7 @@ ui.Row().Children(func() {
 35 languages are built in, including Go, JavaScript, TypeScript, JSON, Python,
 Rust, C, C++, Java, Kotlin, Scala, Swift, Dart, C#, shell, YAML, TOML, SQL, R,
 Ruby, Lua, PHP, CSS, HTML, ERB, Svelte, XML, Markdown, diff, Dockerfile,
-Makefile, Protobuf, GraphQL, Zig, Nix, Jinja, and HCL.
+Makefile, Protobuf, GraphQL, Zig, Nix, Jinja, HCL, and Mermaid.
 
 ### Custom languages
 
