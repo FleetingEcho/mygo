@@ -43,7 +43,7 @@ func fenceOf(line string) string {
 func splitBlocks(source string) (blocks []sourceBlock, tail []string) {
 	var gap []string
 	fence, alone := "", false
-	for _, line := range strings.Split(source, "\n") {
+	for line := range strings.SplitSeq(source, "\n") {
 		if fence != "" {
 			last := &blocks[len(blocks)-1]
 			last.lines = append(last.lines, line)
@@ -117,19 +117,46 @@ func keepDefinitions(source, written string) string {
 // linesKept counts the lines of source that written still has, wherever.
 func linesKept(source, written string) int {
 	left := map[string]int{}
-	for _, line := range strings.Split(source, "\n") {
+	for line := range strings.SplitSeq(source, "\n") {
 		if strings.Trim(line, "> \t") != "" {
 			left[line]++
 		}
 	}
 	kept := 0
-	for _, line := range strings.Split(written, "\n") {
+	for line := range strings.SplitSeq(written, "\n") {
 		if left[line] > 0 {
 			left[line]--
 			kept++
 		}
 	}
 	return kept
+}
+
+// matchBullets gives a list item that source did not have the marker of the
+// bullet before it: in Markdown another marker starts another list.
+func matchBullets(source, written string) string {
+	had := map[string]bool{}
+	for line := range strings.SplitSeq(source, "\n") {
+		had[line] = true
+	}
+	lines := strings.Split(written, "\n")
+	markers := map[string]string{} // by indentation, of the list running
+	for i, line := range lines {
+		indent, marker, rest, ok := listItem(line)
+		if !ok || orderedMarker.MatchString(marker) {
+			// A line that is neither blank nor inside an item ends the lists.
+			if !ok && strings.TrimSpace(line) != "" && strings.TrimLeft(line, " \t") == line {
+				clear(markers)
+			}
+			continue
+		}
+		if before := markers[indent]; before != "" && !had[line] {
+			marker = before[:1] + marker[1:]
+			lines[i] = indent + marker + rest
+		}
+		markers[indent] = marker
+	}
+	return strings.Join(lines, "\n")
 }
 
 // blockKey is what the block of lines reads as among definitions, apart from

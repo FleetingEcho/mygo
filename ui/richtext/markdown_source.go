@@ -494,6 +494,7 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 			after = merged
 		}
 	}
+	after = matchBullets(source, after)
 	// Lazy parsing includes the preceding quiet chunk too. Preserve its exact
 	// raw prefix while replacing only the measured region.
 	rawStart, rawEnd := first.Start(), last.End()

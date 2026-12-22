@@ -146,6 +146,11 @@ func duplicateBlock(doc *Document, source block) {
 	for i := range duplicates {
 		duplicates[i].Style.ID = ""
 	}
+	// Code, a quotation or a callout runs on into a like one right after it:
+	// an empty paragraph keeps the copy a block of its own.
+	if style := duplicates[0].Style; style.CodeBlock || style.Callout != "" || style.Quote && style.List == richtext.NoList {
+		duplicates = append([]richtext.Paragraph{{}}, duplicates...)
+	}
 	paragraphs = append(paragraphs, duplicates...)
 	copy(paragraphs[source.End+len(duplicates):], paragraphs[source.End:])
 	copy(paragraphs[source.End:], duplicates)

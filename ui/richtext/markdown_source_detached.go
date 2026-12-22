@@ -40,9 +40,9 @@ func (s *MarkdownSource) mergeExport(source, before, after string) string {
 	// Line by line is the closer of the two for an edit within blocks; a
 	// block that moved, or lines that only a block reads right, take the other.
 	if merged, ok := s.mergeBlocks(source, after, linkDefinitions(source)); ok && linesKept(source, merged) > linesKept(source, written) {
-		return merged
+		written = merged
 	}
-	return written
+	return matchBullets(source, written)
 }
 
 // mergeLineSpelling is after with the lines of source where they are still
