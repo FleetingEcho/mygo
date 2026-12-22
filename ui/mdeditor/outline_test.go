@@ -9,7 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestOutlineFollowsScrollAndShowsAllHeadingsOnHover(t *testing.T) {
+func TestOutlineFollowsScrollAndNamesTheTickUnderThePointer(t *testing.T) {
 	section := strings.Repeat("A paragraph in a long section.\n\n", 32)
 	doc := NewDocument("# First\n\n" + section + "## Middle\n\n" + section + "# Last\n\nShort final section.")
 	doc.SetSelection(0, 0)
@@ -46,31 +46,43 @@ func TestOutlineFollowsScrollAndShowsAllHeadingsOnHover(t *testing.T) {
 	if got, ok := tt.Find("Table of contents"); !ok || got != rail {
 		t.Fatalf("rail moved with the document: got %+v, want %+v", got, rail)
 	}
-	tt.MoveTo(ui.Point{X: rail.X + rail.W - 4, Y: rail.Y + 12})
-	if !expanded() {
-		t.Fatal("hover did not open the outline")
+	// The pointer over a tick names its heading alone, level with the tick.
+	x, middle := rail.X+rail.W-12, rail.Y+rail.H/2
+	named := func(title string, at float32) {
+		t.Helper()
+		tt.Frame()
+		tip, ok := tt.Find(title)
+		if !ok || expanded() || tip.X+tip.W > rail.X {
+			t.Fatalf("%q: tip %+v %v beside the rail %+v, expanded %v", title, tip, ok, rail, expanded())
+		}
+		if off := tip.Y + tip.H/2 - at; off < -6 || off > 6 {
+			t.Fatalf("%q is %v from its tick", title, off)
+		}
+		for _, other := range []string{"First", "Middle", "Last"} {
+			if _, ok := tt.Find(other); ok && other != title {
+				t.Fatalf("%q shows beside %q", other, title)
+			}
+		}
 	}
-	if panel, ok := tt.Find("Document outline"); !ok || panel.Y+panel.H/2 != rail.Y+rail.H/2 {
-		t.Fatalf("expanded panel %+v is not centered on the rail %+v", panel, rail)
+	tt.Advance(time.Second) // the drum comes to rest
+	tt.MoveTo(ui.Point{X: x, Y: middle - outlineSpacing})
+	named("First", middle-outlineSpacing)
+	tt.MoveTo(ui.Point{X: x, Y: middle + outlineSpacing})
+	named("Last", middle+outlineSpacing)
+	tt.MoveTo(ui.Point{X: x, Y: middle})
+	named("Middle", middle)
+	// The wheel over the rail scrolls the document, and the name follows the
+	// tick that comes under the pointer.
+	tt.Scroll(ui.Point{X: x, Y: middle}, 0, -1300)
+	tt.Advance(time.Second)
+	if current() != 0 {
+		t.Fatalf("the wheel over the rail: current %d", current())
 	}
-	// The titles open beside the rail, which stays in sight under the pointer.
-	panel, _ := tt.Find("Document outline")
-	if ticks, ok := tt.Find("Table of contents"); !ok || ticks != rail || panel.X+panel.W > ticks.X {
-		t.Fatalf("the titles %+v cover the rail %+v, which was %+v", panel, ticks, rail)
-	}
-	tt.MoveTo(ui.Point{X: rail.X - outlinePanelGap/2, Y: rail.Y + rail.H/2})
-	if !expanded() {
-		t.Fatal("the gap between the rail and the titles closed the outline")
-	}
-	// The wheel over the rail scrolls the document, and the titles follow.
-	tt.MoveTo(ui.Point{X: rail.X + rail.W - 4, Y: rail.Y + rail.H/2})
-	tt.Scroll(ui.Point{X: rail.X + rail.W - 4, Y: rail.Y + rail.H/2}, 0, -1300)
-	if current() != 0 || !expanded() {
-		t.Fatalf("the wheel over the rail: expanded %v, current %d", expanded(), current())
-	}
-	tt.Scroll(ui.Point{X: rail.X + rail.W - 4, Y: rail.Y + rail.H/2}, 0, 1300)
-	if current() != 1 || !expanded() {
-		t.Fatalf("the wheel back over the rail: expanded %v, current %d", expanded(), current())
+	named("First", middle)
+	tt.Scroll(ui.Point{X: x, Y: middle}, 0, 1300)
+	tt.Advance(time.Second)
+	if current() != 1 {
+		t.Fatalf("the wheel back over the rail: current %d", current())
 	}
 	// A click on a tick goes to its heading: the one below the current, then
 	// the one above.
@@ -78,36 +90,19 @@ func TestOutlineFollowsScrollAndShowsAllHeadingsOnHover(t *testing.T) {
 		y    float32
 		want int
 	}{{outlineSpacing, 2}, {-outlineSpacing, 1}} {
-		tt.Advance(time.Second) // the drum comes to rest
-		ticks, _ := tt.Find("Table of contents")
-		tt.ClickAt(ui.Point{X: ticks.X + ticks.W - 12, Y: ticks.Y + ticks.H/2 + step.y})
+		tt.Advance(time.Second)
+		tt.ClickAt(ui.Point{X: x, Y: middle + step.y})
 		tt.Advance(time.Second)
 		if current() != step.want || view.state.outlinePinned.Peek() {
 			t.Fatalf("a click %v from the middle of the rail: current %d, pinned %v", step.y, current(), view.state.outlinePinned.Peek())
 		}
 	}
-	last, ok := tt.Find("Last")
-	if !ok {
-		t.Fatal("outline omitted the offscreen heading")
-	}
-	tt.MoveTo(ui.Point{X: last.X + last.W/2, Y: last.Y + last.H/2})
-	if !expanded() {
-		t.Fatal("moving from the rail to a title closed the outline")
-	}
-	if err := tt.Click("Last"); err != nil {
-		t.Fatal(err)
-	}
-	// The editor moves there over a moment.
-	if current() == 2 {
-		t.Fatal("heading click jumped instead of scrolling")
-	}
-	tt.Advance(time.Second)
-	if current() != 2 {
-		t.Fatalf("heading click left the active tick at %d, first boxes %+v", current(), doc.VisibleParagraphs()[:2])
-	}
 	tt.MoveTo(ui.Point{X: editor.X + 70, Y: editor.Y + 200})
-	if expanded() {
-		t.Fatal("leaving the panel did not collapse it")
+	tt.Frame()
+	for _, title := range []string{"First", "Middle", "Last"} {
+		if _, ok := tt.Find(title); ok {
+			t.Fatalf("%q still shows after the pointer left the rail", title)
+		}
 	}
 	tt.Scroll(ui.Point{X: editor.X + 80, Y: editor.Y + 70}, 0, -1800)
 	if current() != 0 {

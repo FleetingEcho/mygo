@@ -110,55 +110,56 @@ func buildOutlineRail(doc *Document, state *editorState) {
 	listHeight := func() float32 {
 		return min(float32(len(headings.Get()))*outlineRowHeight, max(outlineRowHeight, min(height()-16, 336)))
 	}
-	hovered := ui.NewSignal(false).OwnedWrite()
-	expanded := ui.NewMemo(func() bool { return hovered.Get() && state.c.Preferences().Hover() || pinned.Get() })
+	expanded := ui.NewMemo(pinned.Get)
 	ui.Show(func() bool { return len(headings.Get()) > 0 }, func() {
 		bar := (ui.ScrollbarStyle{}).Resolve(ui.Untrack(state.c.Theme)).TrackWidth
 		// A column down the right edge, which the pointer goes through, holds
 		// the rail at its middle.
 		ui.Column().PassThrough(true).Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Right(bar+4),
 			style.Justify(style.Center), style.Align(style.End), style.ZIndex(2)).Children(func() {
-			rail := ui.Row().Style(style.Align(style.Center), style.Gap(outlinePanelGap)).OnHover(hovered.Set)
+			rail := ui.Row().Style(style.Align(style.Center), style.Gap(outlinePanelGap))
+			// Where the pointer is from the middle of the rail, while over it.
+			over := ui.NewSignal(false).OwnedWrite()
+			from := ui.NewSignal(float32(0)).OwnedWrite()
 			rail.OnShortcut(0, ui.KeyEscape, func() {
 				pinned.Set(false)
-				hovered.Set(false)
+				over.Set(false)
 				state.focusText()
 			})
 			rail.Children(func() {
-				// The titles open beside the rail, which stays in sight and
-				// under the pointer: the wheel over it scrolls the document,
-				// and the titles follow.
+				// A tap or a key opens all the titles beside the rail, which
+				// stays in sight: the wheel over it scrolls the document, and
+				// the titles follow.
 				ui.Show(expanded, func() { buildOutlinePanel(doc, state, headings, current, listHeight) })
 				// The drum turns to the current heading.
 				turn := ui.Spring(func() float32 { return float32(current.Get()) })
-				pointed := -1
+				// The tick under the pointer, which changes as the drum turns
+				// under a pointer that rests.
+				pointed := ui.NewMemo(func() int {
+					if !over.Get() || !state.c.Preferences().Hover() {
+						return -1
+					}
+					return wheel().at(len(headings.Get()), turn.Get(), from.Get())
+				})
 				var trigger ui.Element
 				trigger = ui.ButtonBase().KeepFocus().Label(state.m().TableOfContents).Expanded(expanded.Get).
 					Style(style.Width(28), style.Height(func() float32 { return wheel().height }), style.NoShrink(true)).
 					OnScroll(documentScroll(doc))
-				// A pointer that hovers has the titles already: its click goes
-				// to the heading of the tick under it. A tap or a key opens
-				// the titles to stay.
+				// A pointer that hovers is told the heading of the tick under
+				// it, and its click goes there.
 				trigger.OnPointerMove(func(_, y float32) {
-					if !ui.Untrack(state.c.Preferences).Hover() {
-						return
-					}
-					w := ui.Untrack(wheel)
-					if at := w.at(len(headings.Peek()), turn.Peek(), y-w.height/2); at != pointed {
-						pointed = at
-						trigger.Repaint()
-					}
+					from.Set(y - ui.Untrack(wheel).height/2)
+					over.Set(true)
 				})
 				trigger.OnHover(func(in bool) {
 					if !in {
-						pointed = -1
-						trigger.Repaint()
+						over.Set(false)
 					}
 				})
 				trigger.OnClick(func() {
-					if h := headings.Peek(); pointed >= 0 && pointed < len(h) {
+					if h, i := headings.Peek(), pointed.Peek(); i >= 0 && i < len(h) {
 						state.rememberJump()
-						doc.GlideToParagraph(h[pointed].Paragraph, style.Start)
+						doc.GlideToParagraph(h[i].Paragraph, style.Start)
 						pinned.Set(false)
 					} else {
 						pinned.Set(!pinned.Peek())
@@ -166,12 +167,23 @@ func buildOutlineRail(doc *Document, state *editorState) {
 				})
 				trigger.Draw(func(p *ui.Painter, r ui.Rect) {
 					h := headings.Peek()
-					drawOutlineWheel(p, r, ui.Untrack(wheel), h, turn.Peek(), pointed, p.Theme().Text)
+					drawOutlineWheel(p, r, ui.Untrack(wheel), h, turn.Peek(), pointed.Peek(), p.Theme().Text)
 				})
 				ui.Effect(func() {
 					turn.Get()
 					headings.Get()
+					pointed.Get()
 					trigger.Repaint()
+				})
+				ui.Show(func() bool {
+					i := pointed.Get()
+					return !expanded.Get() && i >= 0 && i < len(headings.Get())
+				}, func() {
+					buildOutlineTip(state, headings, pointed, func() float32 {
+						w := wheel()
+						y, _ := w.tick(pointed.Get(), turn.Get())
+						return w.height/2 + y
+					})
 				})
 			})
 		})
@@ -277,6 +289,31 @@ const (
 	outlinePanelWidth = 242
 	outlinePanelGap   = 8 // between the titles and the rail
 )
+
+// buildOutlineTip names the heading of the tick under the pointer, level with
+// the tick, which is y from the top of the rail.
+func buildOutlineTip(state *editorState, headings *ui.Memo[[]richtext.Heading], pointed *ui.Memo[int], y func() float32) {
+	title := func() string {
+		h, i := headings.Get(), pointed.Get()
+		if i < 0 || i >= len(h) {
+			return ""
+		}
+		if h[i].Title == "" {
+			return fmt.Sprintf(state.m().Heading, h[i].Level)
+		}
+		return h[i].Title
+	}
+	// The rail is too narrow to lay the title out in, so a row to its left
+	// holds it.
+	ui.Row().PassThrough(true).Style(style.Position(style.Absolute), style.Right(28+outlinePanelGap),
+		style.Top(func() float32 { return y() - outlineRowHeight/2 - 2 }), style.Width(outlinePanelWidth),
+		style.Justify(style.End)).Children(func() {
+		ui.Box().Role(ui.RoleTooltip).Label(title).Style(style.MaxWidth(outlinePanelWidth), style.Padding(4, 10),
+			style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(8)).Children(func() {
+			ui.Text(title).Style(style.FontSize(13), style.SingleLine(true), style.TextColor(style.Palette.Text))
+		})
+	})
+}
 
 func buildOutlinePanel(doc *Document, state *editorState, headings *ui.Memo[[]richtext.Heading], current *ui.Memo[int], height func() float32) {
 	panel := ui.Column().Role(ui.RoleNavigation).Label(state.m().DocumentOutline).Style(style.Width(outlinePanelWidth), style.Padding(8),

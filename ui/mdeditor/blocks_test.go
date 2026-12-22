@@ -165,7 +165,8 @@ func TestHandlesInsertAndOutline(t *testing.T) {
 		t.Fatal("outline rail is missing")
 	}
 	tt.MoveTo(ui.Point{X: rail.X + rail.W/2, Y: rail.Y + rail.H/2})
-	if _, ok := tt.Find(DefaultMessages().DocumentOutline); !ok {
-		t.Fatal("outline did not expand")
+	tt.Frame()
+	if _, ok := tt.Find("Heading"); !ok {
+		t.Fatal("outline did not name the tick")
 	}
 }
