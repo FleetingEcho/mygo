@@ -129,8 +129,17 @@ file — implement `ui.Placer` (`ContentSize() (w, h float32)` and
 - Inside `Place`, size children with `child.MeasureWithin(maxW, maxH)`,
   place them with `child.Place(x, y, w, h)`, and discard children that
   left the viewport with `child.Remove()`.
-- Call `el.Relayout()` when the placer needs to place its children again
-  without relaying out ancestors.
+- A signal `Place` sets lays out what reads it in the same frame: what it
+  changes outside the element lays out after `Place` returns, and what it
+  changes inside, which `Place` already placed, has the element place its
+  children again in the same frame. Setting the room's size in a signal
+  that the children's styles read is fine, though handing the size to the
+  children with `child.Place` is cheaper: it needs no second round.
+- Call `el.Relayout()` when what the placer places or its `ContentSize`
+  changed: it places its children again without laying out ancestors and,
+  where the element is sized by its content and `ContentSize` returns
+  another size, measures it again and lays out what is around it, in the
+  same frame. Setting the `Placer` again is not needed for that.
 - Call `el.Shown()` inside `Place` if the element is sized to its content
   inside an outer scroll container; the engine will call `Place` again
   whenever the visible slice changes. `el.Reveal(rect)` scrolls enclosing
@@ -156,8 +165,10 @@ input methods (IME):
 ## Accessibility and input
 
 Give custom widgets a [`Role`](accessibility.md#roles), a `Label`, and
-`Checked`/`Disabled` states, or attach `Element.Access` and
-`Element.AccessChildren` for richer descriptions. Handle input with
+`Checked`/`Disabled` states, the states and ranges of
+[their own](accessibility.md), and, for one that keeps its own text or
+draws parts with no element, `Element.AccessText` and
+`Element.AccessChildren` ([custom descriptions](accessibility.md#custom-descriptions)). Handle input with
 `Focusable`, `OnClick`, `OnPointer`, `OnPointerMove`, `OnKey`, `OnKeyUp`,
 `OnScroll`, `OnHover` and `OnFocus` (see [Input](input.md)).
 
