@@ -170,3 +170,10 @@ func TestGanttExcludesWeekends(t *testing.T) {
 		t.Errorf("%v, not longer than %v", worked, plain)
 	}
 }
+
+// Times of day alone follow one another as dates do.
+func TestGanttTimesAfter(t *testing.T) {
+	if _, err := Compile("gantt\n dateFormat HH:mm\n a :a1, 19:40, 20m\n b :a2, after a1, 30m\n c :after a1 a2, 10m", 14); err != nil {
+		t.Fatal(err)
+	}
+}

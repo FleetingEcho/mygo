@@ -108,13 +108,14 @@ func (d *Diagram) gantt(lines []statement) error {
 		t.start = end
 		if len(fields) == 2 {
 			if after, ok := strings.CutPrefix(fields[0], "after "); ok {
+				// A time alone is of year 0, before the zero time.
 				t.start = time.Time{}
 				for id := range strings.FieldsSeq(after) {
 					before := ids[id]
 					if before == nil {
 						return s.errorf("no task %q before this one", id)
 					}
-					if before.end.After(t.start) {
+					if t.start.IsZero() || before.end.After(t.start) {
 						t.start = before.end
 					}
 				}
