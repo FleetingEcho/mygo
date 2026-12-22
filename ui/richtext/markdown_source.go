@@ -472,7 +472,28 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 		}
 		return MarkdownSync{}, nil
 	}
+	exported := after
 	after = s.keepUnchangedLines(first, last, newRich, before, after)
+	var replaced strings.Builder
+	for chunk := first; ; {
+		replaced.WriteString(chunk.Source())
+		next, ok := chunk.Next()
+		if chunk == last || !ok {
+			break
+		}
+		chunk = next
+	}
+	source := strings.Trim(replaced.String(), "\r\n")
+	after = keepDefinitions(source, after)
+	// As mergeExport: the merge by blocks where it keeps more of the source.
+	definitions := linkDefinitions(s.raw.String())
+	if merged, ok := s.mergeBlocks(source, exported, definitions); ok {
+		merged = strings.Trim(merged, "\n")
+		if linesKept(source, merged) > linesKept(source, after) &&
+			s.representable(newRich, merged+"\n\n"+strings.Join(definitions, "\n")) {
+			after = merged
+		}
+	}
 	// Lazy parsing includes the preceding quiet chunk too. Preserve its exact
 	// raw prefix while replacing only the measured region.
 	rawStart, rawEnd := first.Start(), last.End()

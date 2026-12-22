@@ -33,9 +33,21 @@ func (s *MarkdownSource) writeDetached(version uint64) MarkdownSync {
 	return MarkdownSync{RawChanged: changed}
 }
 
-// mergeExport is the export after of a whole document, with the lines of source
-// where they are still those of before, the export of what source holds.
+// mergeExport is the export after of a whole document, with the source's
+// spelling of what is still as in before, the export of what source holds.
 func (s *MarkdownSource) mergeExport(source, before, after string) string {
+	written := keepDefinitions(source, s.mergeLineSpelling(source, before, after))
+	// Line by line is the closer of the two for an edit within blocks; a
+	// block that moved, or lines that only a block reads right, take the other.
+	if merged, ok := s.mergeBlocks(source, after, linkDefinitions(source)); ok && linesKept(source, merged) > linesKept(source, written) {
+		return merged
+	}
+	return written
+}
+
+// mergeLineSpelling is after with the lines of source where they are still
+// those of before, the export of what source holds.
+func (s *MarkdownSource) mergeLineSpelling(source, before, after string) string {
 	if strings.Contains(source, "\r") {
 		return after
 	}
