@@ -280,6 +280,10 @@ func (m *mdReader) block(i int, st ParagraphStyle, depth int) {
 		m.start(st, b.Start)
 	case parser.CodeBlock:
 		st.CodeBlock, st.CodeInfo, st.Heading = true, b.Info(), 0
+		// A block right after another keeps apart from it.
+		if prev := m.b.style; m.b.open && prev.CodeBlock && prev.Verbatim == NoVerbatim {
+			st.CodeAlternate = !prev.CodeAlternate
+		}
 		n := m.d.LineCount(i)
 		for k := range n {
 			line, start := m.d.Line(i, k)

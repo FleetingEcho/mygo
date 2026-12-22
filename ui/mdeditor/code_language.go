@@ -23,7 +23,7 @@ func (d *codeLanguageDialog) init() {
 }
 
 func sameCodeBlock(a, b richtext.ParagraphStyle) bool {
-	return a.CodeBlock && b.CodeBlock && a.CodeInfo == b.CodeInfo && a.Verbatim == b.Verbatim &&
+	return a.CodeBlock && b.CodeBlock && a.CodeInfo == b.CodeInfo && a.Verbatim == b.Verbatim && a.CodeAlternate == b.CodeAlternate &&
 		a.Indent == b.Indent && a.Quote == b.Quote && a.QuoteDepth == b.QuoteDepth
 }
 

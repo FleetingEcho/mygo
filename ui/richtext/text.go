@@ -250,7 +250,7 @@ func (s ParagraphStyle) normalized() ParagraphStyle {
 		s.Callout = ""
 	}
 	if !s.CodeBlock {
-		s.CodeInfo = ""
+		s.CodeInfo, s.CodeAlternate = "", false
 	}
 	if !s.CodeBlock || s.Verbatim > MDXSource {
 		s.Verbatim = NoVerbatim
@@ -260,14 +260,14 @@ func (s ParagraphStyle) normalized() ParagraphStyle {
 		s.Heading, s.List, s.Checked, s.CodeBlock = 0, NoList, false, false
 		s.Row, s.Columns = NoRow, ""
 		s.Align, s.Justify = AlignStart, false
-		s.Callout, s.CodeInfo, s.Verbatim = "", "", NoVerbatim
+		s.Callout, s.CodeInfo, s.CodeAlternate, s.Verbatim = "", "", false, NoVerbatim
 	}
 	if s.Row != NoRow {
 		// A row is a row, nothing else: a heading's or an item's style
 		// goes, as a cell can't be one.
 		s.Heading, s.List, s.Checked, s.CodeBlock = 0, NoList, false, false
 		s.Rule, s.Justify = false, false
-		s.Callout, s.CodeInfo, s.Verbatim = "", "", NoVerbatim
+		s.Callout, s.CodeInfo, s.CodeAlternate, s.Verbatim = "", "", false, NoVerbatim
 	} else {
 		s.Columns = ""
 	}
@@ -343,6 +343,11 @@ type ParagraphStyle struct {
 	// and HTML as the class language-go of its code. Paragraphs of code
 	// next to each other with the same CodeInfo are one block.
 	CodeInfo string `json:"codeInfo,omitempty"`
+	// CodeAlternate tells a block of code from one right above it, whose
+	// lines its own would join otherwise: of blocks next to each other,
+	// every other one has it. Which of two has it means nothing, only that
+	// they differ.
+	CodeAlternate bool `json:"codeAlternate,omitempty"`
 	// Row makes the paragraph a row of a table, its cells apart by tabs
 	// (U+0009), a cell's lines by line separators (U+2028): a HeaderRow
 	// starts a table, and the BodyRows right after it are its rows, as
@@ -1042,4 +1047,37 @@ func (t Text) paragraphSpan(start, end int) (int, int) {
 		pz--
 	}
 	return pa, pz
+}
+
+// alignCode returns t with the lines of code from paragraph i on marked as the
+// Markdown reader marks them after paragraph prev, nil for none: unlike a
+// block of code above them, and unmarked without one. Texts read apart are
+// joined so.
+func (t Text) alignCode(i int, prev *ParagraphStyle) Text {
+	n := t.ParagraphCount()
+	if i >= n {
+		return t
+	}
+	fenced := func(i int) bool {
+		s := seqAt(t.seq(), i).style
+		return s.CodeBlock && s.Verbatim == NoVerbatim
+	}
+	want := prev != nil && prev.CodeBlock && prev.Verbatim == NoVerbatim && !prev.CodeAlternate
+	if !fenced(i) || seqAt(t.seq(), i).style.CodeAlternate == want {
+		return t
+	}
+	end := i
+	for end+1 < n && fenced(end+1) {
+		end++
+	}
+	return t.formatParas(i, end, func(s *ParagraphStyle) { s.CodeAlternate = !s.CodeAlternate })
+}
+
+// joinRead joins two texts read from parts of one Markdown source, as reading
+// the source whole gives them.
+func joinRead(left, right Text) (Text, Text) {
+	if left.paras != nil && right.paras != nil {
+		right = right.alignCode(0, &seqAt(left.seq(), left.ParagraphCount()-1).style)
+	}
+	return joinParagraphs(left, right), right
 }

@@ -283,7 +283,7 @@ func isASCIILetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <
 // sameCodeBlock reports whether a paragraph of style a is a line of the block of
 // code of style b.
 func sameCodeBlock(a, b ParagraphStyle) bool {
-	return a.CodeBlock && b.CodeBlock && a.CodeInfo == b.CodeInfo && a.Verbatim == b.Verbatim
+	return a.CodeBlock && b.CodeBlock && a.CodeInfo == b.CodeInfo && a.Verbatim == b.Verbatim && a.CodeAlternate == b.CodeAlternate
 }
 
 // codeEnd returns where the block of code starting at paragraph i ends.

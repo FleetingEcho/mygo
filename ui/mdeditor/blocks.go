@@ -41,7 +41,7 @@ func visibleBlocks(boxes []richtext.ParagraphBox, text richtext.Text) []block {
 
 func sameBlock(previous, next block, text richtext.Text) bool {
 	a, b := previous.Style, next.Style
-	if a.CodeBlock && b.CodeBlock && a.CodeInfo == b.CodeInfo && a.Verbatim == b.Verbatim {
+	if a.CodeBlock && b.CodeBlock && a.CodeInfo == b.CodeInfo && a.Verbatim == b.Verbatim && a.CodeAlternate == b.CodeAlternate {
 		return true
 	}
 	if a.Row != richtext.NoRow && b.Row != richtext.NoRow && a.Indent == b.Indent && a.Columns == b.Columns && a.QuoteDepth == b.QuoteDepth {
@@ -107,7 +107,7 @@ func paragraphStart(text richtext.Text, index int) int {
 // rewriteParagraphs applies a structural block operation as one undo step.
 // richtext.Replace deliberately strips inserted IDs to prevent collisions;
 // restoring the IDs of existing blocks is part of this operation's contract.
-func rewriteParagraphs(doc *Document, paragraphs []richtext.Paragraph, selected int) {
+func rewriteParagraphs(doc *Document, paragraphs []richtext.Paragraph, selected int, seams ...int) {
 	updated := richtext.TextOf(paragraphs...)
 	oldLen := doc.Text().Len()
 	caret := paragraphStart(updated, max(0, min(selected, len(paragraphs)-1)))
@@ -117,12 +117,43 @@ func rewriteParagraphs(doc *Document, paragraphs []richtext.Paragraph, selected 
 			style := p.Style
 			e.FormatParagraphs(start, start, func(current *richtext.ParagraphStyle) { *current = style })
 		}
+		keepCodeApart(e, seams...)
 		e.Select(caret, caret)
 	})
 }
 
 func moveBlock(doc *Document, source block, target int) {
-	doc.Edit(func(e *richtext.Edit) { e.MoveParagraphs(source.Index, source.End, target) })
+	doc.Edit(func(e *richtext.Edit) {
+		n := source.End - source.Index
+		e.MoveParagraphs(source.Index, source.End, target)
+		// Where the blocks now meet others.
+		if target < source.Index {
+			keepCodeApart(e, target, target+n, source.End)
+		} else if target > source.End {
+			keepCodeApart(e, source.Index, target-n, target)
+		}
+	})
+}
+
+// keepCodeApart marks the blocks of code that whole blocks, rearranged, brought
+// next to each other at the paragraphs seams, ascending, so that they don't run
+// into one (see richtext.ParagraphStyle.CodeAlternate).
+func keepCodeApart(e *richtext.Edit, seams ...int) {
+	for _, seam := range seams {
+		paragraphs := paragraphList(e.Text())
+		fenced := func(i int) bool {
+			st := paragraphs[i].Style
+			return st.CodeBlock && st.Verbatim == richtext.NoVerbatim
+		}
+		if seam <= 0 || seam >= len(paragraphs) || !fenced(seam-1) || !fenced(seam) ||
+			paragraphs[seam-1].Style.CodeAlternate != paragraphs[seam].Style.CodeAlternate {
+			continue
+		}
+		for i := seam; i < len(paragraphs) && fenced(i); i++ {
+			at := paragraphStart(e.Text(), i)
+			e.FormatParagraphs(at, at, func(st *richtext.ParagraphStyle) { st.CodeAlternate = !st.CodeAlternate })
+		}
+	}
 }
 
 func deleteBlock(doc *Document, source block) {
@@ -134,7 +165,7 @@ func deleteBlock(doc *Document, source block) {
 	if len(paragraphs) == 0 {
 		paragraphs = []richtext.Paragraph{{}}
 	}
-	rewriteParagraphs(doc, paragraphs, min(source.Index, len(paragraphs)-1))
+	rewriteParagraphs(doc, paragraphs, min(source.Index, len(paragraphs)-1), source.Index)
 }
 
 func duplicateBlock(doc *Document, source block) {
@@ -146,15 +177,17 @@ func duplicateBlock(doc *Document, source block) {
 	for i := range duplicates {
 		duplicates[i].Style.ID = ""
 	}
-	// Code, a quotation or a callout runs on into a like one right after it:
-	// an empty paragraph keeps the copy a block of its own.
-	if style := duplicates[0].Style; style.CodeBlock || style.Callout != "" || style.Quote && style.List == richtext.NoList {
+	// A quotation or a callout runs on into a like one right after it, as
+	// front matter does: an empty paragraph keeps the copy a block of its own.
+	a, b := paragraphs[source.End-1].Style, duplicates[0].Style
+	if a.CodeBlock && b.CodeBlock && a.Verbatim != richtext.NoVerbatim || a.Callout != "" && a.Callout == b.Callout ||
+		a.Quote && b.Quote && a.List == richtext.NoList && b.List == richtext.NoList {
 		duplicates = append([]richtext.Paragraph{{}}, duplicates...)
 	}
 	paragraphs = append(paragraphs, duplicates...)
 	copy(paragraphs[source.End+len(duplicates):], paragraphs[source.End:])
 	copy(paragraphs[source.End:], duplicates)
-	rewriteParagraphs(doc, paragraphs, source.End)
+	rewriteParagraphs(doc, paragraphs, source.End, source.End, source.End+len(duplicates))
 }
 
 func insertBlockBelow(doc *Document, source block, item SlashItem, snapshot richtext.Text) bool {

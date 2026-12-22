@@ -671,7 +671,7 @@ func (s *MarkdownSource) shapeOf(markdown string) (shape []string) {
 	for _, p := range readMarkdown(markdown, s.options.markdown()).Paragraphs() {
 		st := p.Style
 		var b strings.Builder
-		fmt.Fprint(&b, st.Heading, st.List, st.Checked, st.Indent, st.Quote, st.QuoteDepth, st.CodeBlock, st.CodeInfo, st.Callout, st.Rule, st.Row, st.Columns, st.Align, "|")
+		fmt.Fprint(&b, st.Heading, st.List, st.Checked, st.Indent, st.Quote, st.QuoteDepth, st.CodeBlock, st.CodeInfo, st.CodeAlternate, st.Callout, st.Rule, st.Row, st.Columns, st.Align, "|")
 		for _, r := range p.Runs {
 			b.WriteString(r.Text)
 		}
@@ -885,7 +885,7 @@ func mapInitialMarkdownDecoded(s *MarkdownSource) Text {
 	for chunk := range s.lazy.Chunks() {
 		fragment := s.decodeChunk(chunk)
 		previous := joined.Len()
-		joined = joinParagraphs(joined, fragment.text)
+		joined, fragment.text = joinRead(joined, fragment.text)
 		chunk.SetMetadata(fragment)
 		chunk.SetMeasure(joined.Len() - previous)
 	}
@@ -912,7 +912,7 @@ func (s *MarkdownSource) decodeLazyChunks(chunks []parser.LazyChunkSnapshot, cur
 		// The parser replaces the chunks even when the rich text compares
 		// equal. Account for the preceding paragraph in either case.
 		leadingSeparator := paragraphBefore && !joinedParagraphs && fragment.text.paras != nil
-		joined = joinParagraphs(joined, fragment.text)
+		joined, fragment.text = joinRead(joined, fragment.text)
 		delta := joined.Len() - previous
 		measure := delta
 		if preserve && fragment.text.paras != nil {
@@ -972,7 +972,7 @@ func joinMeasuredRange(first, last parser.SourceChunk) (Text, error) {
 		if !ok {
 			return Text{}, fmt.Errorf("%w: missing measured rich fragment", ErrMarkdownSourceMismatch)
 		}
-		joined = joinParagraphs(joined, fragment.text)
+		joined, _ = joinRead(joined, fragment.text)
 		if chunk == last {
 			return joined, nil
 		}

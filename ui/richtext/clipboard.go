@@ -260,6 +260,13 @@ func appendParagraphStyleJSON(buf []byte, s ParagraphStyle) []byte {
 		buf = appendJSONString(buf, s.CodeInfo, false)
 		sep = true
 	}
+	if s.CodeAlternate {
+		if sep {
+			buf = append(buf, ',')
+		}
+		buf = append(buf, `"codeAlternate":true`...)
+		sep = true
+	}
 	if s.Row != 0 {
 		if sep {
 			buf = append(buf, ',')

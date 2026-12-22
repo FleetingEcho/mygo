@@ -467,6 +467,16 @@ func (d *Document) replaceImported(start, end int, text Text, separatorBefore bo
 	prefix, _ := d.text.splitParagraphs(first)
 	_, suffix := d.text.splitParagraphs(last)
 	combined := joinParagraphs(joinParagraphs(prefix, text), suffix)
+	// The imported blocks of code, and those after them, stand apart from
+	// the ones now above them.
+	for _, i := range [2]int{first, first + text.ParagraphCount()} {
+		if i > 0 && i < combined.ParagraphCount() && (i > first || text.paras != nil) {
+			prev := combined.ParagraphStyleAt(combined.paraStart(i) - 1)
+			combined = combined.alignCode(i, &prev)
+		} else if i == 0 {
+			combined = combined.alignCode(0, nil)
+		}
+	}
 	// The splice restores the separator before the suffix, which lies
 	// outside the imported range. Use the net length change for the journal.
 	removed := end - start
