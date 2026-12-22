@@ -71,6 +71,11 @@ type EditorOptions struct {
 	// also makes them as they are typed ($x^2$, [^1], [TOC]) unless
 	// NoMarkdown. Change SpansVersion when what it draws changes.
 	Object func(at *Attachment, c ObjectContext) (ObjectBox, bool)
+	// Stand is asked what shows in place of the text of paragraph p, at
+	// width: ok false shows the text. It is asked often, so it answers from
+	// what it keeps. Change SpansVersion when its answer changes for a
+	// reason other than the text.
+	Stand func(p int, width float32) (s Stand, ok bool)
 	// OnChange runs after each edit the user makes in the editor, not
 	// those the app makes through the document: the time to save it.
 	OnChange func()
@@ -144,6 +149,8 @@ type EditorOptions struct {
 type rowKey struct {
 	id    uint64
 	block bool
+	// stand is the Key of the Stand whose element the row shows.
+	stand string
 }
 
 // editor is the state of an Editor: the text it shows, which follows its
@@ -250,8 +257,9 @@ type editor struct {
 
 	// kept are the paragraphs whose attachments are built whether they
 	// show or not (Attachment.KeepBuilt), by index, of keptOf.
-	kept   []int
-	keptOf Text
+	kept    []int
+	keptOf  Text
+	keptVer int
 
 	// viewport is what ScrollViewport last found.
 	viewport struct {
@@ -421,6 +429,7 @@ func build(c *ui.Context, doc *Document, options []EditorOptions, styled bool) u
 		ed.spansVer = ui.Untrack(ed.opts.SpansVersion)
 		ui.Watch(ed.opts.SpansVersion, func(v, _ int) {
 			ed.spansVer = v
+			ed.restand()
 			ed.refresh()
 		})
 	}
@@ -451,7 +460,7 @@ func (ed *editor) heldLine() (int, float32, bool) {
 	}
 	i := ed.caretPara()
 	pv := ed.rows[seqAt(ed.text.seq(), i).id]
-	if pv == nil || pv.block || pv.t == nil {
+	if pv == nil || pv.solid() || pv.t == nil {
 		return i, 0, true
 	}
 	_, y, _ := ed.caretIn(i, pv)
@@ -492,15 +501,15 @@ func (ed *editor) setLook() bool {
 // changes, and only when it has blocks.
 func (ed *editor) keptRows() []int {
 	t := ed.text
-	if t.blocks == 0 {
+	if t.blocks == 0 && ed.opts.Stand == nil {
 		return nil
 	}
-	if ed.keptOf.Same(t) {
+	if ed.keptOf.Same(t) && ed.keptVer == ed.spansVer {
 		return ed.kept
 	}
-	ed.keptOf, ed.kept = t, ed.kept[:0]
+	ed.keptOf, ed.keptVer, ed.kept = t, ed.spansVer, ed.kept[:0]
 	seqEach(t.seq(), 0, func(i int, p *richPara) bool {
-		if at := blockAttachment(p); at != nil && at.KeepBuilt {
+		if _, keep := ed.elementOf(i, p); keep {
 			ed.kept = append(ed.kept, i)
 		}
 		return true
@@ -517,8 +526,8 @@ func (ed *editor) rowKeys() []rowKey {
 	n := t.ParagraphCount()
 	keys := make([]rowKey, 0, n)
 	ed.ids = ed.ids[:0]
-	seqEach(t.seq(), 0, func(_ int, p *richPara) bool {
-		keys = append(keys, rowKey{id: p.id, block: blockAttachment(p) != nil})
+	seqEach(t.seq(), 0, func(i int, p *richPara) bool {
+		keys = append(keys, ed.rowKeyOf(len(keys), p))
 		ed.ids = append(ed.ids, p.id)
 		return true
 	})
@@ -574,9 +583,9 @@ func (ed *editor) mount(k rowKey, r ui.ListRow) {
 	})
 	if k.block {
 		if i, ok := ed.index(k.id); ok {
-			if at := blockAttachment(seqAt(ed.text.seq(), i)); at != nil {
+			if element, _ := ed.elementOf(i, seqAt(ed.text.seq(), i)); element != nil {
 				pv.block = true
-				pv.blockEl = at.Element(ed.width)
+				pv.blockEl = element(ed.width)
 			}
 		}
 		// A press in the element brings the caret to the block, and the
@@ -650,8 +659,8 @@ func (ed *editor) sync() {
 			// rows: only those laid out anew.
 			pa, pz := ed.text.paraAt(c.start), ed.text.paraAt(c.newEnd)
 			seqEach(ed.text.seq(), pa, func(i int, p *richPara) bool {
-				x := ed.ids[i]
-				if x != p.id || (blockAttachment(p) != nil) != ed.isBlock(x) {
+				keys := ed.items.Peek()
+				if ed.ids[i] != p.id || i >= len(keys) || keys[i] != ed.rowKeyOf(i, p) {
 					same = false
 				}
 				return same && i < pz
@@ -668,7 +677,12 @@ func (ed *editor) sync() {
 			}
 			ed.items.Set(ed.rowKeys())
 			if held != 0 {
-				if i, ok := ed.index(held); !ok || blockAttachment(seqAt(ed.text.seq(), i)) == nil {
+				i, ok := ed.index(held)
+				if ok {
+					element, _ := ed.elementOf(i, seqAt(ed.text.seq(), i))
+					ok = element != nil
+				}
+				if !ok {
 					ed.el.Focus()
 				}
 			}
@@ -706,7 +720,7 @@ func (ed *editor) caretHeld(i int) bool {
 		return false
 	}
 	pv := ed.rows[seqAt(ed.text.seq(), i).id]
-	if pv == nil || !pv.el.Valid() || pv.t == nil || pv.block {
+	if pv == nil || !pv.el.Valid() || pv.t == nil || pv.solid() {
 		return false
 	}
 	b, eb := pv.el.LayoutBounds(), ed.el.LayoutBounds()
@@ -715,23 +729,21 @@ func (ed *editor) caretHeld(i int) bool {
 	return top >= eb.Y && top+h <= eb.Y+eb.H
 }
 
-// isBlock reports whether the row of paragraph id shows an element.
-func (ed *editor) isBlock(id uint64) bool {
-	if pv := ed.rows[id]; pv != nil {
-		return pv.block
-	}
-	for _, k := range ed.items.Peek() {
-		if k.id == id {
-			return k.block
-		}
-	}
-	return false
-}
-
 // refresh lays out anew the rows whose paragraphs changed, paints those
 // whose selection, caret or focus did, and scrolls the caret into view
 // when asked.
 func (ed *editor) refresh() {
+	// The selection and the focus decide what stands for a paragraph, so a
+	// row made may have become an element, or stopped being one.
+	if ed.opts.Stand != nil {
+		keys := ed.items.Peek()
+		for id := range ed.rows {
+			if i, ok := ed.index(id); ok && i < len(keys) && keys[i] != ed.rowKeyOf(i, seqAt(ed.text.seq(), i)) {
+				ed.items.Set(ed.rowKeys())
+				break
+			}
+		}
+	}
 	for id, pv := range ed.rows {
 		if pv.t == nil && !pv.block || !pv.el.Valid() {
 			continue
@@ -759,7 +771,7 @@ func (ed *editor) refresh() {
 			// The list keeps the caret's line where it is (HoldRow), as
 			// an undo putting it back where it was: revealing it would
 			// let go of it.
-		} else if pv.block {
+		} else if pv.solid() {
 			ed.list.Reveal(i, 0, max(pv.h, 1))
 		} else {
 			cx, cy, ch := ed.caretIn(i, pv)
@@ -780,6 +792,25 @@ func (ed *editor) refresh() {
 				delete(ed.paras, id)
 			}
 		}
+	}
+}
+
+// restand makes the rows anew when what stands for a paragraph became an
+// element, or stopped being one.
+func (ed *editor) restand() {
+	if ed.opts.Stand == nil {
+		return
+	}
+	keys := ed.items.Peek()
+	same := len(keys) == ed.text.ParagraphCount()
+	seqEach(ed.text.seq(), 0, func(i int, p *richPara) bool {
+		if same {
+			same = keys[i] == ed.rowKeyOf(i, p)
+		}
+		return same
+	})
+	if !same {
+		ed.items.Set(ed.rowKeys())
 	}
 }
 
@@ -855,7 +886,7 @@ func (ed *editor) caretRect() ui.Rect {
 		return ui.Rect{X: b.X, Y: b.Y, W: 1, H: ed.look.size}
 	}
 	b := pv.el.LayoutBounds()
-	if pv.block {
+	if pv.solid() {
 		return ui.Rect{X: b.X, Y: b.Y, W: 1, H: b.H}
 	}
 	x, y, h := ed.caretIn(i, pv)
@@ -884,6 +915,9 @@ func (ed *editor) hitShown(p ui.Point) (int, int, text.Affinity, bool) {
 			continue
 		}
 		b := pv.el.LayoutBounds()
+		if pv.stood && pv.stand.hidden() {
+			continue
+		}
 		switch {
 		case p.Y >= b.Y && p.Y < b.Y+b.H:
 			best, bestB = pv, b
@@ -911,6 +945,9 @@ func (ed *editor) hitShown(p ui.Point) (int, int, text.Affinity, bool) {
 	i, ok := ed.index(best.id)
 	if !ok {
 		return 0, 0, text.Downstream, false
+	}
+	if best.stood && !best.block {
+		return i, 0, text.Downstream, true
 	}
 	if best.block {
 		if p.X < bestB.X+bestB.W/2 {
@@ -951,8 +988,10 @@ func (ed *editor) selectRange(anchor, caret int, affinity text.Affinity, reveal 
 	ed.refresh()
 }
 
-// moveTo puts the caret at i, extending the selection or not.
+// moveTo puts the caret at i, extending the selection or not, past what
+// is hidden.
 func (ed *editor) moveTo(i int, affinity text.Affinity, extend bool) {
+	i = ed.visibleFrom(ed.caret, max(0, min(i, ed.text.Len())))
 	anchor := i
 	if extend {
 		anchor = ed.anchor

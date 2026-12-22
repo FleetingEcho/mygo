@@ -108,7 +108,7 @@ func TestBlockCommandsKeepTheSource(t *testing.T) {
 				got := editSource(t, func(doc *Document, at func(string) int) {
 					var boxes []richtext.ParagraphBox
 					for start := range doc.Text().Paragraphs() {
-						boxes = append(boxes, richtext.ParagraphBox{Index: len(boxes), Start: start})
+						boxes = append(boxes, richtext.ParagraphBox{Index: len(boxes), Start: start, Height: 20})
 					}
 					p := at(target)
 					blocks := visibleBlocks(boxes, doc.Text())

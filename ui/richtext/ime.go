@@ -300,7 +300,7 @@ func (ed *editor) caretBox(i, extra int, aff text.Affinity) (ui.Rect, bool) {
 	}
 	b := pv.el.LayoutBounds()
 	ps := ed.text.paraStart(p)
-	if pv.block {
+	if pv.solid() {
 		x := b.X
 		if i > ps {
 			x += b.W

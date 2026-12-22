@@ -52,7 +52,7 @@ type handleAt struct {
 }
 
 const (
-	gutterWidth  = 56
+	gutterWidth  = 70
 	handleHeight = 24
 	handleSlide  = 120 * time.Millisecond
 )
@@ -68,7 +68,7 @@ func buildHandles(doc *Document, state *editorState, opts Options, host ui.Eleme
 		insertMenu: ui.NewSignal(false).OwnedWrite(),
 		dropAt:     ui.NewSignal(float32(-1)).OwnedWrite(),
 	}
-	blocks := func() []block { return visibleBlocks(g.boxes.Peek(), ui.Untrack(doc.Text)) }
+	blocks := func() []block { return state.shownBlocks(g.boxes.Peek()) }
 	// An open menu, a table's too, leaves the controls where they are.
 	frozen := func() bool { return h.blockMenu.Peek() || h.insertMenu.Peek() || ui.Untrack(state.c.PopoverMenuOpen) }
 	hover := func(y float32) {
@@ -103,7 +103,8 @@ func buildHandles(doc *Document, state *editorState, opts Options, host ui.Eleme
 		view := g.view.Get()
 		menu := h.blockMenu.Get() || h.insertMenu.Get()
 		hovered := h.hovered.Get()
-		shown := visibleBlocks(boxes, doc.Text())
+		doc.Text()
+		shown := state.shownBlocks(boxes)
 		target, ok := blockAt(shown, hovered)
 		if menu {
 			target, ok = h.menuBlock, true
@@ -222,9 +223,9 @@ func buildHandles(doc *Document, state *editorState, opts Options, host ui.Eleme
 func buildBlockMenu(doc *Document, state *editorState, h *handleState, selected *ui.Memo[handleAt]) {
 	msg := state.m()
 	grip := blockHandleButton("⋮⋮", msg.BlockMenu, msg.BlockMenuTip)
-	grip.DragFrom(func() any { return blockDrag{Block: selected.Peek().block} })
+	grip.DragFrom(func() any { return blockDrag{Block: state.selectionSpan(selected.Peek().block)} })
 	grip.OnClick(func() {
-		h.menuBlock = selected.Peek().block
+		h.menuBlock = state.selectionSpan(selected.Peek().block)
 		h.blockMenu.Set(true)
 	})
 	// The menu opens by a click that was no drag, from a button out of sight.

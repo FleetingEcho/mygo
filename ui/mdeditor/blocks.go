@@ -25,6 +25,13 @@ func visibleBlocks(boxes []richtext.ParagraphBox, text richtext.Text) []block {
 	out := make([]block, 0, len(boxes))
 	for _, box := range boxes {
 		_, end := text.ParagraphRange(box.Start)
+		// A paragraph hidden, of a folded section or a diagram's source,
+		// is of the block before it, which moves and goes with it.
+		if box.Height <= 0 && len(out) > 0 {
+			previous := &out[len(out)-1]
+			previous.End, previous.EndAt = box.Index+1, end
+			continue
+		}
 		style := text.ParagraphStyleAt(box.Start)
 		item := block{Index: box.Index, End: box.Index + 1, Start: box.Start, EndAt: end, Top: box.Top, Height: box.Height, Style: style}
 		if len(out) > 0 && sameBlock(out[len(out)-1], item, text) {

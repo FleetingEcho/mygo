@@ -21,6 +21,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/mdeditor"
 	"github.com/egoist/mygo/ui/richtext"
+	"github.com/egoist/mygo/ui/video"
 )
 
 // The window owns the mutable editor. File operations only see snapshots.
@@ -119,6 +120,7 @@ func editor(f file, publish func(file)) {
 	})
 	options := mdeditor.Options{
 		ImagePicker: pickPhoto(f.base), ImageBase: f.base,
+		Media:  openMedia(f.base),
 		Preset: mdeditor.Notion, Binding: binding, SourceMode: true, StatusBar: true,
 		OnError: func(err error) { notice.Set(err.Error()) },
 		OnChange: func() {
@@ -140,6 +142,22 @@ func editor(f file, publish func(file)) {
 	ui.Show(split, func() {
 		splitEditor(doc, options, width)
 	}, func() { mdeditor.Editor(doc, options) })
+}
+
+// openMedia opens the videos and sounds beside the document, whose folder is
+// base. Nothing is fetched from the network, nor read outside that folder.
+func openMedia(base string) func(string) (*ui.VideoPlayer, error) {
+	return func(src string) (*ui.VideoPlayer, error) {
+		name := filepath.FromSlash(src)
+		if base == "" || !filepath.IsLocal(name) {
+			return nil, nil
+		}
+		switch strings.ToLower(filepath.Ext(name)) {
+		case ".mp3", ".m4a", ".wav", ".ogg", ".flac", ".aac", ".opus":
+			return video.OpenAudio(filepath.Join(base, name))
+		}
+		return video.Open(filepath.Join(base, name))
+	}
 }
 
 // Both views edit the same binding. A raw edit can change just the spelling,

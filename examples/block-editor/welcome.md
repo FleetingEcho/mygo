@@ -9,6 +9,22 @@ Tonight we'll find the <mark>Summer Triangle</mark> by eye and frame the Milky W
 
 [Jump to the camera lab](#camera-lab) or drag across the route table to copy several cells.
 
+## The plan at a glance
+
+```mermaid
+graph LR
+  A[Meet at the pier] --> B{Clear sky?}
+  B -->|yes| C([Photograph])
+  B -->|no| D[Tell stories]
+```
+
+<details>
+<summary>What if it rains?</summary>
+
+We meet at the boathouse instead and go through last month's frames.
+
+</details>
+
 ## Before we leave
 
 - [x] Check sunset and agree to meet at the old pier

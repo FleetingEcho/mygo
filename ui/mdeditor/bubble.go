@@ -81,6 +81,11 @@ func buildBubbleMenu(doc *Document, state *editorState) {
 		if a, c := doc.Selection(); a == c {
 			return false
 		}
+		// Blocks selected whole are not formatted as text, and the
+		// toolbar would cover the block above.
+		if state.blocksSelected() {
+			return false
+		}
 		if state.find.selected(doc) || state.find.open.Get() && !text.Focused() {
 			return false
 		}

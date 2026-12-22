@@ -216,6 +216,15 @@ type Options struct {
 	// no such link itself: what a document names can run programs, so the app
 	// decides, by showing the file in its folder for instance. Nil leaves them.
 	OpenLocalLink func(link string)
+	// Media opens the player of a video or a sound the document names, as
+	// ![a clip](clip.mp4) or <video src="clip.mp4">: the editor shows it
+	// with its controls, and closes it. Resolve src against the document's
+	// folder and open it with ui/video (video.Open, video.OpenAudio for a sound), which
+	// only an app that imports it links. Nil shows no players.
+	Media func(src string) (*ui.VideoPlayer, error)
+	// NoDiagrams shows the source of a Mermaid flowchart or sequence diagram
+	// as code, instead of drawing it while the caret is elsewhere.
+	NoDiagrams bool
 	// OnImageSettings receives, on the UI thread, the document's settings of
 	// images when the user changed them: the app keeps them, and gives them
 	// back with Document.SetImageSettings.

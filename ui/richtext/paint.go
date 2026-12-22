@@ -26,6 +26,10 @@ func (ed *editor) draw(id uint64, p *ui.Painter, r ui.Rect) {
 	st := pv.key.style
 	x, y := r.X+pv.left, r.Y+pv.above
 	r.H = min(r.H, pv.h)
+	if pv.stood {
+		ed.drawStand(p, pv, r)
+		return
+	}
 	ed.paintBlock(p, pv, r)
 	if t, ok := pv.t.(*rowText); ok {
 		ed.paintRow(p, pv, t, x, y)
@@ -107,6 +111,19 @@ func (ed *editor) draw(id uint64, p *ui.Painter, r ui.Rect) {
 		cx, cy, ch := ed.caretIn(i, pv)
 		w := max(1/p.Scale(), 1)
 		p.Fill(ui.Rect{X: x + cx, Y: y + cy, W: w, H: ch}, lk.Caret, 0)
+	}
+}
+
+// drawStand paints what stands for a paragraph's text, and the selection
+// over it.
+func (ed *editor) drawStand(p *ui.Painter, pv *paraView, r ui.Rect) {
+	if pv.stand.Draw == nil || pv.stand.hidden() {
+		return
+	}
+	box := ui.Rect{X: r.X, Y: r.Y + pv.above, W: r.W, H: pv.stand.Height}
+	p.Clip(box, 0, func() { pv.stand.Draw(p, box) })
+	if pv.shown.selA < pv.shown.selB {
+		p.Fill(box, ed.look.Selection, 6)
 	}
 }
 

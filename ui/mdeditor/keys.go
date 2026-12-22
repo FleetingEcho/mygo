@@ -33,6 +33,22 @@ func editorKeymap(doc *Document, state *editorState, readOnly bool) func(ui.Key,
 			state.linkOpen.Set(false)
 			return true
 		}
+		if key == ui.KeyEnter && mods == ui.Cmd {
+			_, caret := doc.Selection()
+			s := state.indexStands()
+			p := s.paragraphAt(caret)
+			if s.foldable(p) {
+				state.toggleFold(p)
+				return true
+			}
+			if g := s.groups[p]; g != nil && g.kind == standDetails {
+				state.toggleFold(g.first)
+				return true
+			}
+		}
+		if state.blockKeys(key, mods) {
+			return true
+		}
 		if key == ui.KeyA && (mods == ui.Cmd || mods == ui.Ctrl) && selectCodeBlock(doc) {
 			return true
 		}

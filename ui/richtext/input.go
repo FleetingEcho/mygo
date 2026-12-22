@@ -74,6 +74,10 @@ func (ed *editor) press(ev ui.PointerEvent) {
 		ed.tableDrag = drag
 		return
 	}
+	if pv, _, b, ok := ed.rowAt(p); ok && pv.stood && pv.stand.Press != nil && pv.stand.Press(p.X-b.X, p.Y-b.Y-pv.above) {
+		ed.el.Focus()
+		return
+	}
 	if i, ok := ed.taskBox(p); ok && ev.Clicks <= 1 && !ed.opts.ReadOnly {
 		ed.doc.ToggleChecked(ed.text.paraStart(i))
 		ed.sync()
@@ -242,7 +246,7 @@ func (ed *editor) rowAt(p ui.Point) (*paraView, int, ui.Rect, bool) {
 // is near: hit only where its text or attachment is.
 func (ed *editor) linkAt(p ui.Point, i int) string {
 	pv, pi, b, ok := ed.rowAt(p)
-	if !ok || pv.block {
+	if !ok || pv.solid() {
 		return ""
 	}
 	x, y := p.X-b.X-pv.left, p.Y-b.Y-pv.above
@@ -300,7 +304,7 @@ func (ed *editor) PointerCursor(x, y float32) style.CursorShape {
 // taskBox returns the task whose check box is at p, in the window.
 func (ed *editor) taskBox(p ui.Point) (int, bool) {
 	pv, i, b, ok := ed.rowAt(p)
-	if !ok || pv.block || pv.key.style.List != Tasks {
+	if !ok || pv.solid() || pv.key.style.List != Tasks {
 		return 0, false
 	}
 	x := p.X - b.X
@@ -380,7 +384,7 @@ func (ed *editor) visual(dir int) (int, text.Affinity) {
 	i := ed.caretPara()
 	ps := ed.text.paraStart(i)
 	pv := ed.view(i, ed.layWidth())
-	if pv.block {
+	if pv.solid() {
 		if dir < 0 {
 			if ed.caret > ps {
 				return ps, text.Downstream
@@ -417,7 +421,7 @@ func (ed *editor) lineEdges() (int, int) {
 	i := ed.caretPara()
 	ps := ed.text.paraStart(i)
 	pv := ed.view(i, ed.layWidth())
-	if pv.block {
+	if pv.solid() {
 		return ps, ps + seqAt(ed.text.seq(), i).n
 	}
 	s, e, _, _ := pv.t.line(text.CaretPosition{Index: ed.display(i, ed.caret-ps), Affinity: ed.affinity})
@@ -454,7 +458,7 @@ func (ed *editor) vertical(lines int, extend bool) {
 	ps := ed.text.paraStart(i)
 	pv := ed.view(i, w)
 	var x float32
-	if !pv.block {
+	if !pv.solid() {
 		x, _, _ = ed.caretIn(i, pv)
 	}
 	if !ed.hasDesired {
@@ -464,7 +468,7 @@ func (ed *editor) vertical(lines int, extend bool) {
 	count := ed.text.ParagraphCount()
 	for step := 0; step < abs(lines); step++ {
 		moved := false
-		if !pv.block {
+		if !pv.solid() {
 			_, _, ly, lh := pv.t.line(pos)
 			try := ly + lh + 1
 			if lines < 0 {
@@ -480,23 +484,30 @@ func (ed *editor) vertical(lines int, extend bool) {
 		if moved {
 			continue
 		}
+		above, below := i-1, i+1
+		for above >= 0 && ed.hidden(above) {
+			above--
+		}
+		for below < count && ed.hidden(below) {
+			below++
+		}
 		switch {
-		case lines < 0 && i > 0:
-			i--
+		case lines < 0 && above >= 0:
+			i = above
 			pv = ed.view(i, w)
 			pos = text.CaretPosition{}
-			if !pv.block {
+			if !pv.solid() {
 				_, th := pv.t.size()
 				pos = pv.t.positionAt(ed.desiredX, max(th-1, 0))
 			}
 		case lines < 0:
 			pos = text.CaretPosition{}
 			step = abs(lines)
-		case lines > 0 && i+1 < count:
-			i++
+		case lines > 0 && below < count:
+			i = below
 			pv = ed.view(i, w)
 			pos = text.CaretPosition{}
-			if !pv.block {
+			if !pv.solid() {
 				pos = pv.t.positionAt(ed.desiredX, 0)
 			}
 		default:

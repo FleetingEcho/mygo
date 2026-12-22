@@ -41,6 +41,9 @@ type paraView struct {
 	el      ui.Element
 	blockEl ui.Element
 	block   bool
+	// stand is what shows in place of the text, when stood.
+	stand Stand
+	stood bool
 	// key is what the layout was made of; t the layout, runs the looks of
 	// its runs, in display runes.
 	key  layKey
@@ -58,6 +61,10 @@ type paraView struct {
 	shown paintKey
 }
 
+// solid reports whether the paragraph shows no text for the caret to be
+// in: an element or a drawing stands for it.
+func (pv *paraView) solid() bool { return pv.block || pv.stood }
+
 // layKey is what a paragraph's layout is made of.
 type layKey struct {
 	runs      *attrRun
@@ -69,6 +76,9 @@ type layKey struct {
 	gen       uint32
 	spans     int
 	ctx       paraContext
+	// stood says something stands for the text, standHeight as high.
+	stood       bool
+	standHeight float32
 }
 
 // paraContext is what a paragraph's neighbors make of it.
@@ -629,7 +639,12 @@ func (ed *editor) keyOf(p int, para *richPara, width float32) layKey {
 	runs, nruns := fingerprint(para)
 	k := layKey{runs: runs, nruns: nruns, n: para.n, style: para.style, width: width, gen: ed.lookGen,
 		ctx: ed.context(ed.text, p, para)}
-	if ed.opts.Spans != nil || ed.opts.Object != nil {
+	if ed.opts.Stand != nil {
+		if s, ok := ed.standFor(p, width); ok {
+			k.stood, k.standHeight = true, s.Height
+		}
+	}
+	if ed.opts.Spans != nil || ed.opts.Object != nil || ed.opts.Stand != nil {
 		k.spans = ed.spansVer
 	}
 	if ed.compose != "" && ed.caretPara() == p {
@@ -642,6 +657,12 @@ func (ed *editor) keyOf(p int, para *richPara, width float32) layKey {
 // would be made of.
 func (ed *editor) layout(pv *paraView, p int, para *richPara, width float32) {
 	k := ed.keyOf(p, para, width)
+	// The stand is taken anew each time: its drawing may say otherwise at
+	// the same height.
+	pv.stand, pv.stood = Stand{}, false
+	if k.stood {
+		pv.stand, pv.stood = ed.standFor(p, width)
+	}
 	if pv.t != nil && pv.key == k {
 		return
 	}
@@ -649,6 +670,9 @@ func (ed *editor) layout(pv *paraView, p int, para *richPara, width float32) {
 	st := para.style
 	pv.key = k
 	pv.block = blockAttachment(para) != nil && k.compose == ""
+	if pv.stood {
+		pv.block = pv.stand.Element != nil
+	}
 	pv.left, pv.right = lk.insets(st)
 	pv.above, pv.below = k.ctx.margin+k.ctx.above, k.ctx.below
 	w := max(width-pv.left-pv.right-1, 1)
@@ -768,6 +792,12 @@ func (ed *editor) layout(pv *paraView, p int, para *richPara, width float32) {
 		_, _, h = ed.ts.Metrics(ts)
 	}
 	pv.h = pv.above + h + pv.below
+	if pv.stood {
+		pv.above, pv.below, pv.h = k.ctx.margin, 0, 0
+		if !pv.stand.hidden() {
+			pv.h = pv.above + pv.stand.Height
+		}
+	}
 	if pv.block {
 		pv.h = 0
 	}

@@ -18,7 +18,8 @@ A test name identifies automated coverage. Items marked **manual** or
 | Input methods | Compose Chinese text in a narrow cell, cancel, then commit and undo. Check candidate placement after zooming. | **Manual** |
 | External edits | Change a dirty file in another application, then save, cancel and close. Check both versions before overwriting. | **Manual** |
 | Reading position | Reopen a file after changing the window size. Restore the visible paragraph and caret. | **Planned** |
-| Heading folding | Collapse a section through the next heading of equal or higher rank. Keep its source untouched. | **Planned** |
+| Heading folding | Collapse a section through the next heading of equal or higher rank. Keep its source untouched. | `TestHeadingFolds`, `TestFoldedSectionIsOneBlock` |
+| Details blocks | Open a `<details>` block, edit what it holds and fold it again. Keep its source untouched. | `TestDetailsOpen` |
 
 ## Blocks and tables
 
@@ -32,7 +33,9 @@ A test name identifies automated coverage. Items marked **manual** or
 | Overflow | Pan a wide table using a trackpad or Shift + wheel. Move to the last cell and back. | `TestTableHorizontalScroll` |
 | Spreadsheet paste | Paste a tab-separated grid inside a table. Preserve empty cells, extend rows and columns, then undo once. | `TestSpreadsheetPaste`, `TestPasteCellsKeepsUnselectedColumns` |
 | Row and column reordering | Drag rows or columns as units. Move alignment with each column and undo in one step. | `TestDragTableRowsAndColumns` |
-| Multi-block selection | Select several adjacent blocks and duplicate, move or delete them together. | **Planned** |
+| Multi-block selection | Select several adjacent blocks and duplicate, move or delete them together. | `TestSelectBlocks` |
+| Diagrams | Click a Mermaid flowchart or sequence diagram to edit its source, then leave it. | `TestDiagramStandsForItsSource` |
+| Video and audio | Open a document with a local video. It stays paused until played. | `TestMediaPlayers`; decoding by the system **manual** |
 
 ## Table sizing
 
@@ -95,3 +98,47 @@ with the cells. Manually set widths belong to positions in the view.
   distinct relative images under the document folder on open. It never
   fetches remote URLs or automatically opens absolute paths. See
   `TestOpenPreviewByDoubleClick`, `TestPreviewImage` and `TestLocalPhoto`.
+
+## Folding, diagrams and media
+
+Folding and diagrams change what is shown, never the file.
+
+A heading's triangle, or Mod+Enter on the heading, folds its section. A
+`<details>` block folds the same way.
+
+A code block in `mermaid` shows as a diagram while the caret is elsewhere.
+Flowcharts, sequence, state, class, entity relationship, pie, Gantt and mind
+map diagrams draw. Other kinds stay code, as do sources `ui/mermaid` cannot
+read. Set `Options.NoDiagrams` to always show code. Colors set in the source
+(`style`, `classDef`) are not applied.
+
+Pinch on a diagram, or scroll over it holding Mod or Ctrl, to zoom about the
+pointer. Drag a zoomed diagram to pan it. The percentage at its corner puts
+it back. A click goes to the source.
+
+A video or sound shows with its controls when `Options.Media` opens it. The
+editor opens nothing by itself, so an application decides which sources are
+safe. The block editor opens only files under the document's folder:
+
+```go
+// Open a sound with video.OpenAudio, as the block editor does by extension.
+options.Media = func(src string) (*ui.VideoPlayer, error) {
+    name := filepath.FromSlash(src)
+    if !filepath.IsLocal(name) {
+        return nil, nil
+    }
+    return video.Open(filepath.Join(folder, name))
+}
+```
+
+## Selecting blocks
+
+| Keys | With blocks selected |
+| --- | --- |
+| Escape | Select the caret's block; again to return to the text |
+| Up, Down | Select the block above or below; Shift selects more |
+| Mod+Shift+Up, Down | Move them |
+| Mod+D | Duplicate them |
+| Backspace | Delete them |
+
+The block handle's menu and drag act on every block a selection is in.

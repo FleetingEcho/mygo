@@ -94,6 +94,11 @@ type editorState struct {
 
 	text ui.Element
 
+	// stands is what shows in place of paragraphs' text (stands.go).
+	stands standsState
+	// blockSel is the blocks selected whole (blockselect.go).
+	blockSel *blockSelection
+
 	linkOpen *ui.Signal[bool]
 	linkURL  *ui.Signal[string]
 	// linkAnchored says the toolbar holds the link field; else the caret or
@@ -332,6 +337,7 @@ func Editor(doc *Document, options ...Options) View {
 		}, func([2]int, [2]int) { state.selectionChanged() })
 		ui.AfterFrame(state.measure)
 		ui.OnCleanup(func() {
+			state.closePlayers()
 			if state.imageCancel != nil {
 				state.imageCancel()
 			}
@@ -367,6 +373,9 @@ func (state *editorState) documentChanged() {
 }
 
 func (state *editorState) selectionChanged() {
+	if state.mode() == modeText {
+		state.unfoldAt()
+	}
 	state.updateCompletions()
 	state.invalidate()
 }
@@ -412,7 +421,7 @@ func buildText(state *editorState, key textKey) {
 			}
 			padding := style.Padding(32, 28)
 			if opts.Preset == Notion {
-				padding = style.Padding(32, 56, 24, 64)
+				padding = style.Padding(32, 56, 24, 72)
 			}
 			ui.Column().Style(style.Dynamic(width), style.Grow(1), style.MinWidth(0), style.Align(style.Stretch), padding).Children(func() {
 				placeholder := opts.Placeholder
@@ -452,6 +461,7 @@ func buildText(state *editorState, key textKey) {
 						return spans
 					},
 					SpansVersion: state.spansRev.Get,
+					Stand:        state.stand,
 				}
 				richOptions.TableLayout = richtext.TableLayout{Mode: richtext.TableWidthFill, Resizable: true, Reorderable: true, Selectable: true}
 				if opts.TableLayout != nil {
@@ -493,10 +503,13 @@ func buildText(state *editorState, key textKey) {
 					if handles {
 						handlesMove = buildHandles(doc, state, opts, host)
 					}
+					// Over the handles' gutter, to take its press.
+					foldMove := buildFoldButtons(doc, state, host)
 					// An element has one handler of the pointer's moves, so
 					// what follows them over the text shares it.
 					host.OnPointerMove(func(x, y float32) {
 						copyMove(y)
+						foldMove(y)
 						if handlesMove != nil {
 							handlesMove(x, y)
 						}

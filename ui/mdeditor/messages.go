@@ -121,6 +121,10 @@ type Messages struct {
 
 	// The copy button of a code block, and what it says once pressed.
 	CopyCode, CodeCopied string
+	// FoldSection and UnfoldSection are of a heading's triangle; PlayMedia,
+	// PauseMedia and SeekMedia of the controls of a video or a sound.
+	FoldSection, UnfoldSection       string
+	PlayMedia, PauseMedia, SeekMedia string
 
 	// The block handle, the slash menu and the outline.
 	BlockMenu        string
@@ -255,6 +259,8 @@ func DefaultMessages() Messages {
 		OtherLanguage: "Other language…", CodeLanguage: "Code language", Language: "Language",
 
 		CopyCode: "Copy code", CodeCopied: "Copied",
+		FoldSection: "Fold section", UnfoldSection: "Unfold section",
+		PlayMedia: "Play", PauseMedia: "Pause", SeekMedia: "Position",
 
 		BlockMenu: "Block menu and drag", BlockMenuTip: "Click for options. Hold for drag.",
 		BlockColor: "Color", BlockTurnInto: "Turn Into", ResetFormatting: "Reset formatting",

@@ -72,7 +72,7 @@ func (d *Document) RangeRects(start, end int) (rects []ui.Rect, ok bool) {
 		}
 		b := pv.el.Bounds()
 		x, y := b.X-eb.X+pv.left, b.Y-eb.Y+pv.above
-		if pv.block {
+		if pv.solid() {
 			rects = append(rects, ui.Rect{X: b.X - eb.X, Y: b.Y - eb.Y, W: b.W, H: b.H})
 			continue
 		}
@@ -118,7 +118,7 @@ func (ed *editor) attachmentRect(at int) ui.Rect {
 	eb, b := ed.el.Bounds(), pv.el.Bounds()
 	var out ui.Rect
 	local := ed.display(i, at-ed.text.paraStart(i))
-	if pv.block {
+	if pv.solid() {
 		if ed.text.AttributesAt(at).Attachment != nil {
 			out = ui.Rect{X: b.X - eb.X, Y: b.Y - eb.Y, W: b.W, H: b.H}
 		}
@@ -220,7 +220,7 @@ func (d *Document) RevealTextPosition(at int, alignment func() (float64, bool)) 
 	i := ed.text.paraAt(at)
 	pv := ed.view(i, ed.width)
 	y, lh := float32(0), max(pv.h, 1)
-	if !pv.block {
+	if !pv.solid() {
 		_, cy, ch := pv.t.caretAt(text.CaretPosition{Index: ed.display(i, at-ed.text.paraStart(i))})
 		y, lh = pv.above+cy, max(ch, 1)
 	}
