@@ -42,6 +42,8 @@ type source struct {
 	url  string
 	path string // the file Open opened, which url is the file: URL of
 	data []byte
+	// sound is for what has no picture to wait for (OpenAudio).
+	sound bool
 }
 
 // Open opens a video file, playing once a Video shows it.
@@ -51,6 +53,18 @@ func Open(path string) (*ui.VideoPlayer, error) {
 		return nil, err
 	}
 	return open(source{url: fileURL(abs), path: abs})
+}
+
+// OpenAudio opens a sound file, which has no picture: its player is ready
+// once the system read it. Show it with ui.Video, which plays it, sized to
+// take no room. Open fails a file without a picture, as a video whose
+// pictures the system cannot decode is.
+func OpenAudio(path string) (*ui.VideoPlayer, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	return open(source{url: fileURL(abs), path: abs, sound: true})
 }
 
 // OpenURL opens a video at a URL: a file:, http: or https: URL, or an HLS

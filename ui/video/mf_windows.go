@@ -239,6 +239,8 @@ func notifyEvent(this, event, param1, param2 uintptr) uintptr {
 
 // mfEngine plays a video with an IMFMediaEngine.
 type mfEngine struct {
+	// sound is a file of sound alone (OpenAudio), ready without a picture.
+	sound                 bool
 	id                    uint64
 	engine, ex            uintptr // IMFMediaEngine, IMFMediaEngineEx
 	notify                uintptr // the IMFMediaEngineNotify, CoTaskMemAlloc'd
@@ -257,11 +259,11 @@ type mfEngine struct {
 	pictured, reseek bool
 	resought         int
 
-	mu        sync.Mutex
-	wake      func()
-	state     media.State
-	err       error
-	loop      bool
+	mu         sync.Mutex
+	wake       func()
+	state      media.State
+	err        error
+	loop       bool
 	seekTo     time.Duration
 	seekSince  time.Time // a seek not landed yet, until eventSeeked
 	seekActive bool      // seekTo is still the target if IsSeeking stays true after an earlier seek's eventSeeked
@@ -294,7 +296,7 @@ func newEngine(s source) (media.Engine, error) {
 	// have it already, in its own mode, which serves.
 	procCoInitializeEx.Call(0, 2) // COINIT_APARTMENTTHREADED
 
-	e := &mfEngine{id: lastEngine.Add(1), shown: -1}
+	e := &mfEngine{id: lastEngine.Add(1), shown: -1, sound: s.sound}
 	ok := false
 	defer func() {
 		if !ok {
@@ -422,7 +424,7 @@ func (e *mfEngine) event(event uint32, param1 uintptr, param2 uint32) {
 			e.state = media.Buffering
 		}
 	case eventPlaying, eventCanPlay:
-		if e.state == media.Buffering {
+		if e.state == media.Buffering || e.sound && e.state == media.Loading {
 			e.state = media.Ready
 		}
 	case eventSeeked:

@@ -309,6 +309,8 @@ type gstEngine struct {
 	// for, as "video/x-av1", which playbin leaves out, playing the
 	// sound: the video fails as it prerolls with no video.
 	noDecoder string
+	// sound is a file of sound alone (OpenAudio), ready without a picture.
+	sound bool
 	// pending are a seek, and a rate, asked for before the pipeline
 	// could take them, once it prerolled (prerolled), or while it
 	// prerolls again, after a seek (seeking) or a change of its state
@@ -340,6 +342,7 @@ func newEngine(s source) (media.Engine, error) {
 		return nil, err
 	}
 	e := &gstEngine{
+		sound:    s.sound,
 		memfd:    -1,
 		shown:    -1,
 		latest:   -1,
@@ -616,6 +619,9 @@ func (e *gstEngine) handle(msg uintptr, kind uint32) {
 		// not take yet goes now, the last of those asked for meanwhile.
 		first := !e.prerolled
 		e.prerolled, e.seeking, e.changing = true, false, false
+		if e.sound && e.state == media.Loading {
+			e.state = media.Ready
+		}
 		if first && e.noDecoder != "" && e.videoStreams() == 0 {
 			// The sound plays, and no picture comes.
 			e.state, e.err = media.Failed, errors.New("video: GStreamer has no decoder for "+e.noDecoder)
@@ -804,7 +810,14 @@ func (e *gstEngine) Frame(time.Time) (media.Picture, bool, bool) {
 	return media.Picture{Surface: s, W: w, H: h, RGBA: func(dst []byte) []byte { return s.RGBA(dst, w, h) }}, changed, true
 }
 
-func (e *gstEngine) Interval() time.Duration { return 0 } // the appsink wakes the window
+// Interval is none for a video: the appsink wakes the window. Sound has no
+// pictures to, and its position moves.
+func (e *gstEngine) Interval() time.Duration {
+	if e.sound {
+		return time.Second / 10
+	}
+	return 0
+}
 
 func (e *gstEngine) State() (media.State, error) {
 	e.mu.Lock()

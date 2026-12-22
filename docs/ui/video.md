@@ -237,6 +237,10 @@ use fragmented MP4 (`-movflags +frag_keyframe+empty_moov+default_base_moof`)
 when seeking matters. In browsers, videos with sound may start muted
 until the user interacts with the page.
 
+A file of sound alone has no picture to wait for: open it with
+`video.OpenAudio`. `video.Open` fails a file without a picture, as a video
+whose pictures the system cannot decode is.
+
 ## Picture in picture
 
 On iOS, a system video can move into picture in picture, the small window

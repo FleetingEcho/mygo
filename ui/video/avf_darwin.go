@@ -286,7 +286,9 @@ type avEngine struct {
 	// noPicture is why the item plays the video's sound and gives no
 	// picture (videoTrack): the video fails.
 	noPicture error
-	rate      float32
+	// sound is a file of sound alone (OpenAudio), ready without a picture.
+	sound bool
+	rate  float32
 
 	follows, followsSeen uint64
 	// pictured is whether the output had a picture for Frame, which sets
@@ -300,7 +302,7 @@ func newEngine(s source) (media.Engine, error) {
 		return nil, err
 	}
 	defer pooled()()
-	e := &avEngine{quit: make(chan struct{}), done: make(chan struct{}), rate: 1}
+	e := &avEngine{quit: make(chan struct{}), done: make(chan struct{}), rate: 1, sound: s.sound}
 	var asset objc.ID
 	if s.data != nil {
 		if err := loadDelegate(); err != nil {
@@ -434,6 +436,9 @@ func (e *avEngine) poll() {
 		e.state, e.err = media.Failed, e.noPicture
 		send(e.player, "pause")
 		return
+	}
+	if e.sound && e.state == media.Loading {
+		e.state = media.Ready
 	}
 	if e.state == media.Loading && e.ends.Load() != e.endsSeen && !e.outputHasPicture() && !e.pictured.Load() {
 		// It played to its end, and the output never had a picture of
@@ -586,6 +591,10 @@ func pixelBufferRGBA(s *scene.Surface, dst []byte, w, h int) []byte {
 // over the network for a URL, until the item is ready to play: only the
 // watching goroutine calls it, once the item is.
 func (e *avEngine) videoTrack() (interval time.Duration, noPicture error) {
+	if e.sound {
+		// Only the position moves.
+		return time.Second / 10, nil
+	}
 	interval = time.Second / 60
 	asset := send(e.item, "asset")
 	tracks := send(asset, "tracksWithMediaType:", avMediaTypeVideo)
