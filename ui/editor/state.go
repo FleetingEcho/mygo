@@ -323,8 +323,9 @@ type GutterMark struct {
 	// Icon is the shape drawn in Color; the zero value is a dot. The gutter
 	// widens to make room for an icon.
 	Icon GutterIcon
-	// Tooltip shows in a card beside the mark while the pointer rests on it,
-	// one line of the card to each line of the text.
+	// Tooltip shows by the mark while the pointer rests on it, as an
+	// element's tooltip does (ui.Element.Tooltip), and describes it to
+	// assistive technology.
 	Tooltip string
 }
 

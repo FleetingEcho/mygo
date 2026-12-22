@@ -2,8 +2,6 @@ package editor
 
 import (
 	"math"
-	"strings"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -22,9 +20,6 @@ const (
 	// GutterInfo is a disc with an i, as of information.
 	GutterInfo
 )
-
-// gutterTipDelay is how long the pointer rests on a mark before its tooltip shows.
-const gutterTipDelay = 350 * time.Millisecond
 
 // iconMarks reports whether any mark is an icon rather than a dot.
 func (ed *editor) iconMarks() bool {
@@ -89,129 +84,62 @@ func fillSegment(p *ui.Painter, a, b ui.Point, width float32, col style.Color) {
 	p.FillPath(&path, col)
 }
 
-// gutterMarkTip is the tooltip of the mark under x, y, and where its card goes.
-func (ed *editor) gutterMarkTip(x, y float32) string {
-	if len(ed.o.gutterMarks) == 0 || x < 0 || x > ed.gutterW {
-		return ""
+// gutterMarkTip returns the tooltip of the mark under x, y, in the
+// editor's coordinates, and the box of the mark's column on its row,
+// which the tooltip's anchor covers.
+func (ed *editor) gutterMarkTip(x, y float32) (string, ui.Rect) {
+	if len(ed.o.gutterMarks) == 0 || x < 0 || x > ed.gutterW || y < 0 || y >= ed.viewH {
+		return "", ui.Rect{}
 	}
 	_, cy := ed.toContent(x, y)
 	line := ed.view.heights.lineAt(cy)
-	geometry := ed.view.heights.geometry(line)
-	if cy < geometry.rows || cy >= geometry.below {
-		return ""
+	g := ed.view.heights.geometry(line)
+	if cy < g.rows || cy >= g.below {
+		return "", ui.Rect{}
+	}
+	lh := ed.view.lineHeight
+	w := min(ed.gutterW, 6+lh*0.66)
+	if x > w {
+		return "", ui.Rect{}
 	}
 	for _, m := range ed.o.gutterMarks {
 		if m.Line == line && m.Tooltip != "" {
-			ed.gutterTipX = 3 + ed.view.lineHeight*0.3
-			ed.gutterTipRow = float32(geometry.rows - ed.scrollY)
-			return m.Tooltip
+			return m.Tooltip, ui.Rect{Y: float32(g.rows - ed.scrollY), W: w, H: lh}
 		}
 	}
-	return ""
+	return "", ui.Rect{}
 }
 
-// hoverGutterMark follows the pointer over the gutter's marks: the tooltip of
-// the one it rests on shows after gutterTipDelay. It reports a change.
-func (ed *editor) hoverGutterMark(x, y float32) bool {
-	tip := ed.gutterMarkTip(x, y)
-	if tip == ed.gutterTip {
+// hoverGutterMark follows the pointer over the gutter's marks, for the
+// anchor of their tooltips: it reports whether the mark under it
+// changed, which places the anchor again.
+func (ed *editor) hoverGutterMark() bool {
+	tip, at := "", ui.Rect{}
+	if ed.pointerIn {
+		tip, at = ed.gutterMarkTip(ed.pointer.X, ed.pointer.Y)
+	}
+	if tip == ed.markTip && at == ed.markTipAt {
 		return false
 	}
-	ed.gutterTip, ed.gutterTipSince = tip, ed.now()
-	if tip != "" && ed.c != nil {
-		ed.c.After(gutterTipDelay, ed.update)
-	}
+	ed.markTip, ed.markTipAt = tip, at
 	return true
 }
 
-// gutterTipDue reports whether the tooltip shows now.
-func (ed *editor) gutterTipDue() bool {
-	return ed.gutterTip != "" && ed.pointerIn && ed.now().Sub(ed.gutterTipSince) >= gutterTipDelay
-}
-
-// paintGutterTip draws the tooltip of the mark under the resting pointer in a
-// small card above its line, or below it at the top. Long lines wrap so the
-// card never runs past the editor.
-func (ed *editor) paintGutterTip(p *ui.Painter, r ui.Rect) {
-	if !ed.gutterTipDue() {
+// placeMarkTip places the anchor of the marks' tooltips over the mark
+// under the pointer, whose Tooltip it shows as any element's
+// (ui.Element.Tooltip): after the theme's delay, in its look, and to
+// assistive technology. Away from marks it waits outside the editor.
+func (ed *editor) placeMarkTip() {
+	p := &ed.parts
+	if !p.markAnchor.Valid() {
 		return
 	}
-	v := &ed.view
-	const padX, padY, gap = float32(9), float32(5), float32(4)
-	maxText := max(min(float32(480), r.W-2*gap-2*padX), 80)
-	measure := func(text string) float32 { return v.shaped.get(text, v.style).Width }
-	var lines []string
-	for line := range strings.SplitSeq(ed.gutterTip, "\n") {
-		lines = append(lines, wrapTipLine(line, maxText, measure)...)
+	ed.hoverGutterMark()
+	if ed.markTip == "" {
+		p.markAnchor.Place(-10, -10, 1, 1)
+		return
 	}
-	var textW float32
-	for _, line := range lines {
-		textW = max(textW, measure(line))
-	}
-	w, h := textW+padX*2, v.lineHeight*float32(len(lines))+padY*2
-	x := min(max(r.X+ed.gutterTipX-w/2, r.X+gap), r.X+r.W-w-gap)
-	y := r.Y + ed.gutterTipRow - h - gap
-	if y < r.Y+gap {
-		y = r.Y + ed.gutterTipRow + v.lineHeight + gap
-	}
-	card := ui.Rect{X: x, Y: y, W: w, H: h}
-	p.Fill(card, ed.theme.Background, 5)
-	p.Border(card, ed.theme.StickyBorder, 1, 5)
-	for i, line := range lines {
-		l := v.shaped.get(line, v.style)
-		row := rowLayout{pieces: []rowPiece{{to: len(line), l: l, ascii: false, width: l.Width}}, to: len(line)}
-		var cc runColors
-		v.paintRow(p, &lineLayout{disp: line}, &row, x+padX, y+padY+v.lineHeight*float32(i), -1e9, 2e9, &cc,
-			func(int, style.Color) style.Color { return ed.theme.Text })
-	}
-}
-
-// wrapTipLine breaks a line at spaces so each piece is no wider than max, and
-// inside a word that is wider on its own.
-func wrapTipLine(line string, max float32, measure func(string) float32) []string {
-	if line == "" || measure(line) <= max {
-		return []string{line}
-	}
-	var out []string
-	current := ""
-	flush := func() {
-		if current != "" {
-			out = append(out, current)
-			current = ""
-		}
-	}
-	for word := range strings.FieldsSeq(line) {
-		candidate := word
-		if current != "" {
-			candidate = current + " " + word
-		}
-		if measure(candidate) <= max {
-			current = candidate
-			continue
-		}
-		flush()
-		for measure(word) > max {
-			cut := 0
-			for i := range word {
-				if i > 0 && measure(word[:i]) > max {
-					break
-				}
-				cut = i
-			}
-			if cut == 0 {
-				cut = len(word)
-				for i := range word {
-					if i > 0 {
-						cut = i
-						break
-					}
-				}
-			}
-			out = append(out, word[:cut])
-			word = word[cut:]
-		}
-		current = word
-	}
-	flush()
-	return out
+	p.markTipText.Set(ed.markTip)
+	r := ed.markTipAt
+	p.markAnchor.Place(r.X, r.Y, r.W, r.H)
 }

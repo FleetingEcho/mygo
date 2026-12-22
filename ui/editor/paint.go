@@ -264,7 +264,6 @@ func (ed *editor) paintOverlay(p *ui.Painter, r ui.Rect) {
 	}
 	ed.paintSticky(p, r)
 	ed.paintScrollbars(p, r, &ed.frame)
-	ed.paintGutterTip(p, r)
 }
 
 // paintCarets paints the carets in view, r the editor's box.

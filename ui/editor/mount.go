@@ -983,11 +983,6 @@ func (ed *editor) overlayKey() uint64 {
 	h.int(len(ed.find.matches))
 	h.int(len(ed.diags))
 	h.int(len(ed.sels))
-	if ed.gutterTipDue() {
-		h.str(ed.gutterTip)
-		h.f32(ed.gutterTipX)
-		h.f32(ed.gutterTipRow)
-	}
 	if ed.view.buf != nil {
 		h.int(int(ed.view.version))
 	}
@@ -1075,7 +1070,7 @@ func (ed *editor) onHover(in bool) {
 	}
 	// The pointer left: the scroll bars' thumbs go, and what rested.
 	ed.pointerIn = false
-	ed.gutterTip = ""
+	ed.markTip = ""
 	ed.hoverLine = -1
 	ed.link = [2]int{}
 	h := &ed.hover

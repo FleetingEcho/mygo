@@ -454,7 +454,7 @@ func (ed *editor) pointerMove(ev InputEvent) bool {
 		ed.link = l
 		changed = true
 	}
-	if ed.hoverGutterMark(ev.X, ev.Y) {
+	if ed.hoverGutterMark() {
 		changed = true
 	}
 	h := &ed.hover
