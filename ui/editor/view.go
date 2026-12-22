@@ -2535,12 +2535,16 @@ func (v *view) colorsOf(l *lineLayout, out *runColors) {
 			out.overlay(l.toDisp(start-l.start, false), l.toDisp(end-l.start, false), v.theme.TokenColor(token.Kind))
 		}
 	}
+	var inlays []inlay
 	for i, sg := range l.segs {
 		switch sg.kind {
 		case segInlay:
+			if inlays == nil {
+				inlays = v.inlaysIn(l.start, l.start+len(l.text))
+			}
 			color := v.theme.LineNumber
-			if line := v.inlaysIn(l.start, l.start+len(l.text)); sg.inlay < len(line) && line[sg.inlay].color.A != 0 {
-				color = line[sg.inlay].color
+			if sg.inlay < len(inlays) && inlays[sg.inlay].color.A != 0 {
+				color = inlays[sg.inlay].color
 			}
 			out.overlay(sg.disp, sg.disp+segLen(l, i), color)
 		case segReplace:
