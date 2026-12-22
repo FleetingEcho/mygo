@@ -478,6 +478,10 @@ func (p *VideoPlayer) tick() {
 	p.publish()
 }
 
+// soundTick is how often a system's player that has no pictures is read as it
+// plays.
+const soundTick = 250 * time.Millisecond
+
 // tickEngine shows the picture the system's engine has due.
 func (p *VideoPlayer) tickEngine() {
 	v := p.eng
@@ -516,6 +520,10 @@ func (p *VideoPlayer) tickEngine() {
 			p.schedule(time.Duration(float64(d) / p.rate))
 		} else if seeking {
 			p.schedule(16 * time.Millisecond)
+		} else {
+			// A sound has no pictures to move it: its position, and a
+			// loop's return, still show as it plays.
+			p.schedule(soundTick)
 		}
 	case seeking:
 		p.schedule(16 * time.Millisecond)

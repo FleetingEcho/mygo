@@ -133,11 +133,14 @@ type editorState struct {
 	codeLanguage    codeLanguageDialog
 
 	jumpOpen, previewOpen *ui.Signal[bool]
-	back, forward         []jumpPosition
-	previewAt             int
-	outlinePinned         *ui.Signal[bool]
-	outlineCurrent        *ui.Memo[int] // the heading the rail faces
-	outlineHeadings       richtext.HeadingIndex
+	// fullOpen shows fullPlayer's video over the window.
+	fullOpen        *ui.Signal[bool]
+	fullPlayer      *ui.VideoPlayer
+	back, forward   []jumpPosition
+	previewAt       int
+	outlinePinned   *ui.Signal[bool]
+	outlineCurrent  *ui.Memo[int] // the heading the rail faces
+	outlineHeadings richtext.HeadingIndex
 
 	syntax               *syntaxState
 	imagePicker          ImagePicker
@@ -193,6 +196,7 @@ func newState(doc *Document, opts Options) *editorState {
 	}
 	s.jumpOpen = ui.NewSignal(false).OwnedWrite()
 	s.previewOpen = ui.NewSignal(false).OwnedWrite()
+	s.fullOpen = ui.NewSignal(false).OwnedWrite()
 	s.outlinePinned = ui.NewSignal(false).OwnedWrite()
 	s.table.init()
 	s.codeLanguage.init()
@@ -314,6 +318,7 @@ func Editor(doc *Document, options ...Options) View {
 		}
 		buildHeadingSearch(state)
 		buildLightbox(state)
+		buildFullScreen(state)
 		buildSettings(doc, state, opts)
 		buildImageDrop(doc, state, root, opts)
 		if !opts.ReadOnly {
@@ -414,15 +419,18 @@ func buildText(state *editorState, key textKey) {
 			OnScroll(documentScroll(doc))
 		state.geometry.room = room
 		room.Children(func() {
+			defer buildScrollbar(doc, state, room)
+			// Over the column once it is built, to take its press.
+			if opts.StatusBar || opts.OnContentWidth != nil {
+				defer buildContentWidthHandle(doc, state, opts)
+			}
 			width := func() style.Attr {
 				state.follow()
 				state.geometry.roomWidth.Get()
 				return state.columnStyle(doc, opts, state.room)
 			}
-			padding := style.Padding(32, 28)
-			if opts.Preset == Notion {
-				padding = style.Padding(32, 56, 24, 72)
-			}
+			pad := textPadding(opts)
+			padding := style.Padding(pad.Top, pad.Right, pad.Bottom, pad.Left)
 			ui.Column().Style(style.Dynamic(width), style.Grow(1), style.MinWidth(0), style.Align(style.Stretch), padding).Children(func() {
 				placeholder := opts.Placeholder
 				if placeholder == "" && opts.Preset == Notion {
@@ -462,6 +470,7 @@ func buildText(state *editorState, key textKey) {
 					},
 					SpansVersion: state.spansRev.Get,
 					Stand:        state.stand,
+					NoScrollbar:  true,
 				}
 				richOptions.TableLayout = richtext.TableLayout{Mode: richtext.TableWidthFill, Resizable: true, Reorderable: true, Selectable: true}
 				if opts.TableLayout != nil {
@@ -538,7 +547,7 @@ func buildText(state *editorState, key textKey) {
 
 // dialogOpen reports whether a dialog of the editor covers it.
 func (state *editorState) dialogOpen() bool {
-	return state.jumpOpen.Get() || state.previewOpen.Get() || state.settings.open.Get() || state.imageDrop.open.Get() || state.table.open.Get() || state.codeLanguage.open.Get()
+	return state.jumpOpen.Get() || state.previewOpen.Get() || state.fullOpen.Get() || state.settings.open.Get() || state.imageDrop.open.Get() || state.table.open.Get() || state.codeLanguage.open.Get()
 }
 
 // focusText gives the keyboard back to the text.

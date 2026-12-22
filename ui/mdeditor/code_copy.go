@@ -73,7 +73,7 @@ func buildCodeCopy(doc *Document, state *editorState, host ui.Element) func(y fl
 		y, boxes, text := pointer.Get(), g.boxes.Get(), doc.Text()
 		for i, box := range boxes {
 			if y >= 0 && y >= box.Top-5 && y <= box.Top+box.Height+5 {
-				if at := codeCopyAt(text, boxes, i); at.shown {
+				if at := codeCopyAt(text, boxes, i); at.shown && !state.showsDiagram(box.Index) {
 					return at
 				}
 			}
@@ -91,7 +91,7 @@ func buildCodeCopy(doc *Document, state *editorState, host ui.Element) func(y fl
 				continue
 			}
 			// The pointer's button is enough for a block with both.
-			if at := codeCopyAt(text, boxes, i); at.start != hovered.Get().start || !hovered.Get().shown {
+			if at := codeCopyAt(text, boxes, i); !state.showsDiagram(box.Index) && (at.start != hovered.Get().start || !hovered.Get().shown) {
 				return at
 			}
 		}
@@ -119,7 +119,7 @@ func buildCodeCopy(doc *Document, state *editorState, host ui.Element) func(y fl
 			}
 			b := ui.ButtonBase().KeepFocus().Label(label).Tooltip(label).
 				Style(style.Position(style.Absolute), style.Right(codeControlInset), style.Top(func() float32 { return at.Get().top }),
-					style.Width(codeCopyWidth), style.Height(18), style.Radius(4), style.Align(style.Center), style.Justify(style.Center),
+					style.Width(codeCopyWidth), style.Height(18), style.Radius(4), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer),
 					// Over a long first line, the icon still reads.
 					style.Background(style.Palette.Surface),
 					style.Hover(style.Background(style.Palette.SurfaceHover))).
@@ -144,5 +144,34 @@ func buildCodeCopy(doc *Document, state *editorState, host ui.Element) func(y fl
 	}
 	button(hovered)
 	button(focused)
+
+	// Each diagram whose source shows has the button that renders it.
+	type renders struct {
+		n  int
+		at [8]codeCopy
+	}
+	open := ui.NewMemo(func() renders {
+		g.follow()
+		state.follow()
+		var out renders
+		boxes, _ := g.boxes.Get(), doc.Text()
+		s := state.indexStands()
+		for i, box := range boxes {
+			group := s.groups[box.Index]
+			if group != nil && group.kind == standDiagram && group.first == box.Index && hasFold(s.opened, box.Index) && out.n < len(out.at) {
+				out.at[out.n] = codeCopy{shown: true, top: codeBlockTop(doc.Text(), boxes, i), start: box.Index}
+				out.n++
+			}
+		}
+		return out
+	})
+	for i := range len(renders{}.at) {
+		ui.Show(func() bool { return i < open.Get().n }, func() {
+			diagramButton(state.m().RenderDiagram, func() { state.renderDiagram(open.Peek().at[i].start) }).
+				// Left of the language's control, shown with the caret in the block.
+				Style(style.Position(style.Absolute), style.Right(codeControlInset+codeCopyWidth+76),
+					style.Top(func() float32 { return open.Get().at[i].top }))
+		})
+	}
 	return pointer.Set
 }

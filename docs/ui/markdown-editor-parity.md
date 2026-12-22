@@ -34,7 +34,7 @@ A test name identifies automated coverage. Items marked **manual** or
 | Spreadsheet paste | Paste a tab-separated grid inside a table. Preserve empty cells, extend rows and columns, then undo once. | `TestSpreadsheetPaste`, `TestPasteCellsKeepsUnselectedColumns` |
 | Row and column reordering | Drag rows or columns as units. Move alignment with each column and undo in one step. | `TestDragTableRowsAndColumns` |
 | Multi-block selection | Select several adjacent blocks and duplicate, move or delete them together. | `TestSelectBlocks` |
-| Diagrams | Click a Mermaid flowchart or sequence diagram to edit its source, then leave it. | `TestDiagramStandsForItsSource` |
+| Diagrams | Edit a Mermaid diagram with its button, then Render it. | `TestDiagramStandsForItsSource` |
 | Video and audio | Open a document with a local video. It stays paused until played. | `TestMediaPlayers`; decoding by the system **manual** |
 
 ## Table sizing
@@ -106,19 +106,30 @@ Folding and diagrams change what is shown, never the file.
 A heading's triangle, or Mod+Enter on the heading, folds its section. A
 `<details>` block folds the same way.
 
-A code block in `mermaid` shows as a diagram while the caret is elsewhere.
+A code block in `mermaid` shows as a diagram. Its Edit button shows the
+source, and the source's Render button the diagram; the caret moves past a
+diagram and changes neither. A block still being written stays code until
+rendered.
 Flowcharts, sequence, state, class, entity relationship, pie, Gantt and mind
 map diagrams draw. Other kinds stay code, as do sources `ui/mermaid` cannot
 read. Set `Options.NoDiagrams` to always show code. Colors set in the source
 (`style`, `classDef`) are not applied.
 
 Pinch on a diagram, or scroll over it holding Mod or Ctrl, to zoom about the
-pointer. Drag a zoomed diagram to pan it. The percentage at its corner puts
-it back. A click goes to the source.
+pointer. Drag a diagram, or scroll over it sideways, to move it. Both buttons show while the pointer is
+on the diagram; the one beside Edit puts it back in the middle at its first
+size.
 
 A video or sound shows with its controls when `Options.Media` opens it. The
 editor opens nothing by itself, so an application decides which sources are
-safe. The block editor opens only files under the document's folder:
+safe. A video's controls lie over its picture: play, position, speed, sound
+and full screen, which `Options.FullScreen` lets the application follow with
+its window. With the keyboard on a player, Space or K plays and pauses; Left
+and Right step 5 seconds, J and L 10, and Right held plays at 3×; Up and Down
+change the volume and M mutes; < and > change the speed; 0 to 9, Home and End
+jump; F or a double click fills the window. Loop has a
+button. With `Options.RemoteMedia`, one at an `http` or `https` address is a card
+naming its host, fetched only once pressed. The block editor opens only files under the document's folder:
 
 ```go
 // Open a sound with video.OpenAudio, as the block editor does by extension.

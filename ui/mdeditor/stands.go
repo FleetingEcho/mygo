@@ -69,10 +69,16 @@ type standsState struct {
 
 	folded  []fold
 	toggled []fold
+	// opened are the diagrams whose source is being edited, and drawn those
+	// shown as diagrams, both by source as folds are by title.
+	opened, drawn []fold
 
 	diagrams map[diagramKey]fitted
 	views    map[string]*diagramView
 	players  map[string]*ui.VideoPlayer
+	settings map[*ui.VideoPlayer]mediaSettings
+	// allowed are the remote addresses the reader asked to play.
+	allowed map[string]bool
 }
 
 var (
@@ -193,6 +199,7 @@ func (state *editorState) indexStands() *standsState {
 	}
 	state.matchFolds()
 	state.hideFolded()
+	state.dropPlayers()
 	return s
 }
 
@@ -263,6 +270,20 @@ func (state *editorState) matchFolds() {
 			yield(i, level, s.titles[i])
 		}
 	})
+	diagrams := func(yield func(int, int, string)) {
+		var at []int
+		for i, g := range s.groups {
+			if g.kind == standDiagram && g.first == i {
+				at = append(at, i)
+			}
+		}
+		slices.Sort(at)
+		for _, i := range at {
+			yield(i, 0, s.groups[i].source)
+		}
+	}
+	s.opened = match(s.opened, diagrams)
+	s.drawn = match(s.drawn, diagrams)
 	s.toggled = match(s.toggled, func(yield func(int, int, string)) {
 		for _, g := range s.details {
 			yield(g.first, 0, g.title)
@@ -422,14 +443,19 @@ func (state *editorState) stand(p int, width float32) (richtext.Stand, bool) {
 	}
 	switch g.kind {
 	case standDiagram:
-		if state.opts.NoDiagrams || state.editing(g.first, g.last) {
+		if state.opts.NoDiagrams || !state.readOnly && state.sourceOpen(g) {
 			return richtext.Stand{}, false
 		}
-		if d, _ := state.diagram(g.source, width); d == nil {
+		// One that cannot be drawn stays source until it is asked to render,
+		// and then says why where the drawing would be.
+		if d, _ := state.diagram(g.source, width); d == nil && !hasFold(s.drawn, g.first) {
 			return richtext.Stand{}, false
+		}
+		if !hasFold(s.drawn, g.first) {
+			s.drawn = append(s.drawn, fold{g.first, 0, g.source})
 		}
 		if p != g.first {
-			return richtext.Stand{}, true
+			return richtext.Stand{Atomic: true}, true
 		}
 		return state.diagramStand(g.source, g.first), true
 	case standDetails:
@@ -441,6 +467,15 @@ func (state *editorState) stand(p int, width float32) (richtext.Stand, bool) {
 		}
 		return state.summaryStand(g, s.isOpen(g)), true
 	default:
+		if remoteMedia(g.source) && !s.allowed[g.source] {
+			if !state.opts.RemoteMedia || state.opts.Media == nil {
+				return richtext.Stand{}, false
+			}
+			if p != g.first {
+				return richtext.Stand{}, true
+			}
+			return state.remoteStand(g.source, g.video), true
+		}
 		player := state.player(g.source)
 		if player == nil {
 			return richtext.Stand{}, false
@@ -450,6 +485,79 @@ func (state *editorState) stand(p int, width float32) (richtext.Stand, bool) {
 		}
 		return state.mediaStand(player, g.source, g.video), true
 	}
+}
+
+func hasFold(list []fold, index int) bool {
+	return slices.ContainsFunc(list, func(f fold) bool { return f.index == index })
+}
+
+// sourceOpen reports whether the source of the diagram g shows. A diagram and
+// its source are modes of their own, which the buttons on them go between:
+// the caret changes neither. A block the reader is writing, which has not yet
+// shown as a diagram, stays source until it is asked to render.
+func (state *editorState) sourceOpen(g *standGroup) bool {
+	s := &state.stands
+	if hasFold(s.opened, g.first) {
+		return true
+	}
+	if hasFold(s.drawn, g.first) || !state.editing(g.first, g.last) {
+		return false
+	}
+	s.opened = append(s.opened, fold{g.first, 0, g.source})
+	return true
+}
+
+// showsDiagram reports whether paragraph p is of a diagram that shows in
+// place of its source.
+func (state *editorState) showsDiagram(p int) bool {
+	s := state.indexStands()
+	g := s.groups[p]
+	return g != nil && g.kind == standDiagram && hasFold(s.drawn, g.first) &&
+		(state.readOnly || !hasFold(s.opened, g.first))
+}
+
+// editDiagram shows the source of the diagram at paragraph first, the caret
+// at its start.
+func (state *editorState) editDiagram(first int) {
+	s := state.indexStands()
+	g := s.groups[first]
+	if state.readOnly || g == nil || g.kind != standDiagram {
+		return
+	}
+	if !hasFold(s.opened, first) {
+		s.opened = append(s.opened, fold{first, 0, g.source})
+	}
+	state.respan()
+	state.invalidate()
+	state.doc.SetSelection(s.starts[first], s.starts[first])
+	state.text.Focus()
+}
+
+// renderDiagram shows the diagram of the source at paragraph first, the caret
+// taken out of it. A source that cannot be drawn says why there.
+func (state *editorState) renderDiagram(first int) {
+	s := state.indexStands()
+	g := s.groups[first]
+	if g == nil || g.kind != standDiagram {
+		return
+	}
+	s.opened = slices.DeleteFunc(s.opened, func(f fold) bool { return f.index == first })
+	if !hasFold(s.drawn, first) {
+		s.drawn = append(s.drawn, fold{first, 0, g.source})
+	}
+	anchor, caret := state.doc.Selection()
+	if max(anchor, caret) >= s.starts[first] && min(anchor, caret) <= s.ends[g.last] {
+		at := s.starts[first]
+		switch {
+		case g.last+1 < len(s.starts):
+			at = s.starts[g.last+1]
+		case first > 0:
+			at = s.ends[first-1]
+		}
+		state.doc.SetSelection(at, at)
+	}
+	state.respan()
+	state.invalidate()
 }
 
 const diagramPad = 12

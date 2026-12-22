@@ -5,6 +5,8 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -179,7 +181,7 @@ func buildOutlineRail(doc *Document, state *editorState) {
 					i := pointed.Get()
 					return !expanded.Get() && i >= 0 && i < len(headings.Get())
 				}, func() {
-					buildOutlineTip(state, headings, pointed, func() float32 {
+					buildOutlineTip(doc, state, headings, pointed, func() float32 {
 						w := wheel()
 						y, _ := w.tick(pointed.Get(), turn.Get())
 						return w.height/2 + y
@@ -290,9 +292,51 @@ const (
 	outlinePanelGap   = 8 // between the titles and the rail
 )
 
-// buildOutlineTip names the heading of the tick under the pointer, level with
-// the tick, which is y from the top of the rail.
-func buildOutlineTip(state *editorState, headings *ui.Memo[[]richtext.Heading], pointed *ui.Memo[int], y func() float32) {
+// outlineTipRoom is the height a tick's card is centered in: more than the
+// tallest card, a title over three lines.
+const outlineTipRoom = 140
+
+// outlinePreviewRunes is about as much of a section as three lines of its
+// card can show.
+const outlinePreviewRunes = 200
+
+// sectionPreview is the start of the text under the heading at paragraph, as
+// one line: up to the next heading, without code, rules and pictures.
+func sectionPreview(text richtext.Text, paragraph int) string {
+	var b strings.Builder
+	i, runes := -1, 0
+	for _, p := range text.Paragraphs() {
+		if i++; i <= paragraph {
+			continue
+		}
+		if p.Style.Heading != 0 || runes >= outlinePreviewRunes {
+			break
+		}
+		if p.Style.CodeBlock || p.Style.Rule {
+			continue
+		}
+		var line strings.Builder
+		for _, r := range p.Runs {
+			line.WriteString(r.Text)
+		}
+		// U+FFFC stands where a picture or another attachment is.
+		for word := range strings.FieldsSeq(strings.ReplaceAll(line.String(), "\ufffc", " ")) {
+			if b.Len() > 0 {
+				b.WriteByte(' ')
+			}
+			b.WriteString(word)
+			if runes += utf8.RuneCountInString(word) + 1; runes >= outlinePreviewRunes {
+				break
+			}
+		}
+	}
+	return b.String()
+}
+
+// buildOutlineTip names the heading of the tick under the pointer and shows
+// how its section starts, level with the tick, which is y from the top of the
+// rail.
+func buildOutlineTip(doc *Document, state *editorState, headings *ui.Memo[[]richtext.Heading], pointed *ui.Memo[int], y func() float32) {
 	title := func() string {
 		h, i := headings.Get(), pointed.Get()
 		if i < 0 || i >= len(h) {
@@ -303,14 +347,25 @@ func buildOutlineTip(state *editorState, headings *ui.Memo[[]richtext.Heading], 
 		}
 		return h[i].Title
 	}
-	// The rail is too narrow to lay the title out in, so a row to its left
+	preview := ui.NewMemo(func() string {
+		h, i := headings.Get(), pointed.Get()
+		if i < 0 || i >= len(h) {
+			return ""
+		}
+		doc.Rich().Version()
+		return sectionPreview(ui.Untrack(doc.Text), h[i].Paragraph)
+	})
+	// The rail is too narrow to lay the card out in, so a row to its left
 	// holds it.
 	ui.Row().PassThrough(true).Style(style.Position(style.Absolute), style.Right(28+outlinePanelGap),
-		style.Top(func() float32 { return y() - outlineRowHeight/2 - 2 }), style.Width(outlinePanelWidth),
-		style.Justify(style.End)).Children(func() {
-		ui.Box().Role(ui.RoleTooltip).Label(title).Style(style.MaxWidth(outlinePanelWidth), style.Padding(4, 10),
-			style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(8)).Children(func() {
-			ui.Text(title).Style(style.FontSize(13), style.SingleLine(true), style.TextColor(style.Palette.Text))
+		style.Top(func() float32 { return y() - outlineTipRoom/2 }), style.Height(outlineTipRoom), style.Width(outlinePanelWidth),
+		style.Justify(style.End), style.Align(style.Center)).Children(func() {
+		ui.Column().Role(ui.RoleTooltip).Label(title).Style(style.MaxWidth(outlinePanelWidth), style.Padding(8, 12), style.Gap(4),
+			style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(12)).Children(func() {
+			ui.Text(title).Style(style.FontSize(13), style.FontWeight(600), style.SingleLine(true), style.TextColor(style.Palette.Text))
+			ui.Show(func() bool { return preview.Get() != "" }, func() {
+				ui.Text(preview.Get).Style(style.FontSize(12), style.MaxLines(3), style.TextColor(style.Palette.TextMuted))
+			})
 		})
 	})
 }

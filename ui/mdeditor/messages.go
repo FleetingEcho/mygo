@@ -84,9 +84,9 @@ type Messages struct {
 	LineHeight string
 	// The toolbar's size of text.
 	FontSize string
-	// ContentWidth names the status bar's slider of the text's width;
-	// ContentWidthDefault is shown beside it for the default width, and
-	// ResetContentWidth names the button that returns to it.
+	// ContentWidth names the handle at the text's left edge that drags its
+	// width. ContentWidthDefault and ResetContentWidth are no longer shown:
+	// a double click of the handle returns to the default width.
 	ContentWidth, ContentWidthDefault, ResetContentWidth string
 
 	// The link popover.
@@ -125,6 +125,10 @@ type Messages struct {
 	// PauseMedia and SeekMedia of the controls of a video or a sound.
 	FoldSection, UnfoldSection       string
 	PlayMedia, PauseMedia, SeekMedia string
+	// The rest of a player's controls.
+	PlaybackSpeed, MuteMedia, UnmuteMedia, VolumeMedia, FullScreenMedia, ExitFullScreen, LoopMedia, PlayRemoteMedia string
+	// EditDiagram shows a diagram's source and RenderDiagram the diagram.
+	EditDiagram, RenderDiagram string
 
 	// The block handle, the slash menu and the outline.
 	BlockMenu        string
@@ -261,6 +265,8 @@ func DefaultMessages() Messages {
 		CopyCode: "Copy code", CodeCopied: "Copied",
 		FoldSection: "Fold section", UnfoldSection: "Unfold section",
 		PlayMedia: "Play", PauseMedia: "Pause", SeekMedia: "Position",
+		PlaybackSpeed: "Playback speed", MuteMedia: "Mute", UnmuteMedia: "Unmute", VolumeMedia: "Volume", FullScreenMedia: "Full screen", ExitFullScreen: "Exit full screen", LoopMedia: "Loop", PlayRemoteMedia: "Play from %s",
+		EditDiagram: "Edit", RenderDiagram: "Render",
 
 		BlockMenu: "Block menu and drag", BlockMenuTip: "Click for options. Hold for drag.",
 		BlockColor: "Color", BlockTurnInto: "Turn Into", ResetFormatting: "Reset formatting",

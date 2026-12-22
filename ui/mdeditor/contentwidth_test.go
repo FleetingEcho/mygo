@@ -6,9 +6,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The status bar's slider sets the width of the text in percent of the
-// editor's room, and the percent returns it to the default width.
-func TestContentWidthSlider(t *testing.T) {
+// Dragging the left edge of the text sets its width in percent of the
+// editor's room, and a double click returns it to the default width.
+func TestContentWidthDrag(t *testing.T) {
 	doc := NewDocument("A paragraph.\n")
 	var view View
 	tt := ui.NewTester(func() {
@@ -17,34 +17,49 @@ func TestContentWidthSlider(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	state := view.state
-	if state.contentWidth(doc) != 0 {
-		t.Fatalf("a new editor's width is %v%%, want the default", state.contentWidth(doc))
-	}
-	if _, ok := tt.Find("Auto"); !ok {
-		t.Fatalf("no Auto beside the slider: %q", tt.Texts())
-	}
-	if got := state.columnWidth(doc, Options{}, state.room); got != 720 {
+	column := func() float32 { return state.columnWidth(doc, Options{}, state.room) }
+	if got := column(); got != 720 {
 		t.Fatalf("default column %v, want 720", got)
 	}
-	r, ok := tt.Find("Text width")
-	if !ok {
-		t.Fatalf("no slider: %q", tt.Texts())
+	edge := func() ui.Point {
+		r, ok := tt.Find("Text width")
+		if !ok {
+			t.Fatalf("no handle: %q", tt.Texts())
+		}
+		return ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
 	}
-	tt.ClickAt(ui.Point{X: r.X + r.W - 2, Y: r.Y + r.H/2})
-	tt.Frame()
-	tt.Frame()
-	if got := state.contentWidth(doc); got != 100 {
-		t.Fatalf("the slider's end chose %v%%, want 100", got)
+	at := edge()
+	if text, ok := tt.Find(DefaultMessages().Document); !ok || text.X-at.X < 10 || text.X-at.X > 30 {
+		t.Fatalf("the handle is %v from the text", text.X-at.X)
 	}
-	if got := state.columnWidth(doc, Options{}, state.room); got != state.room || state.room < 1300 {
-		t.Fatalf("at 100%% the column is %v of %v", got, state.room)
-	}
-	if err := tt.Click("Default text width"); err != nil {
-		t.Fatal(err)
-	}
+	tt.ClickAt(at)
 	tt.Frame()
 	if state.contentWidth(doc) != 0 {
-		t.Fatal("the percent did not return to the default width")
+		t.Fatal("a click alone chose a width")
+	}
+	tt.Drag(at, ui.Point{X: at.X - 140, Y: at.Y})
+	tt.Frame()
+	tt.Frame()
+	// The column is in the middle, so it grows by twice the drag.
+	if got := column(); got < 990 || got > 1010 {
+		t.Fatalf("dragged out, the column is %v, want about 1000", got)
+	}
+	if now := edge(); now.X > at.X-130 || now.X < at.X-150 {
+		t.Fatalf("the handle is at %v, was at %v", now.X, at.X)
+	}
+	at = edge()
+	tt.Drag(at, ui.Point{X: 0, Y: at.Y})
+	tt.Frame()
+	tt.Frame()
+	if got := column(); got != state.room || state.room < 1300 {
+		t.Fatalf("at 100%% the column is %v of %v", got, state.room)
+	}
+	at = edge()
+	tt.PressButton(at, 0, 2)
+	tt.ReleaseButton(at, 0)
+	tt.Frame()
+	if state.contentWidth(doc) != 0 {
+		t.Fatalf("a double click left %v%%", state.contentWidth(doc))
 	}
 }
 

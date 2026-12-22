@@ -61,7 +61,7 @@ func buildImageInspector(doc *Document, state *editorState) {
 		g.follow()
 		state.follow()
 		image, ok := currentImage(doc, text.FocusWithin())
-		if state.readOnly || !ok || state.dialogOpen() {
+		if state.readOnly || !ok || state.showsPlayer(image.start) || state.dialogOpen() {
 			return imageSelection{}
 		}
 		if h := g.view.Get().Height; state.imageResize == nil && h > 0 &&

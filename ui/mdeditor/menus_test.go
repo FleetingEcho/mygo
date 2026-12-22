@@ -48,7 +48,7 @@ func TestBlockNestedColorAndTurnIntoMenus(t *testing.T) {
 	if err := tt.Click("Block menu and drag"); err != nil {
 		t.Fatal(err)
 	}
-	if err := choose(tt, "Color", "Yellow background"); err != nil {
+	if err := choose(tt, "Background color", "Yellow background"); err != nil {
 		t.Fatal(err)
 	}
 	if got := doc.Text().AttributesAt(1).Background; got.A == 0 {
@@ -84,7 +84,7 @@ func TestBubbleColorPalette(t *testing.T) {
 	if err := tt.Click("Text and highlight color"); err != nil {
 		t.Fatal(err)
 	}
-	if err := choose(tt, "Green background"); err != nil {
+	if err := choose(tt, "Background color", "Green background"); err != nil {
 		t.Fatal(err)
 	}
 	if got := doc.Text().AttributesAt(1).Background; got.A == 0 || got.G == 0 {
@@ -204,4 +204,31 @@ func richtextDocumentWithAttrs(text string) richtext.Text {
 	return richtext.TextOf(richtext.Paragraph{Runs: []richtext.Run{
 		{Text: text, Attributes: richtext.Attributes{Weight: 700}},
 	}})
+}
+
+// The list of headings closes by the button at its top.
+func TestHeadingListCloseButton(t *testing.T) {
+	doc := NewDocument("# One\n\ntext")
+	tt := ui.NewTester(func() { Editor(doc, Options{Preset: Notion}) }, 900, 600)
+	tt.Frame()
+	tt.Frame()
+	m := DefaultMessages()
+	if err := tt.Click(m.GoToHeading); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tt.Find(m.SearchHeadings); !ok {
+		t.Fatal("no list")
+	}
+	// It is a small button above the list, not a wide one below.
+	search, _ := tt.Find(m.SearchHeadings)
+	if r, ok := tt.Find(m.Cancel); !ok || r.W > 40 || r.Y >= search.Y {
+		t.Fatalf("the close button is at %+v, the search field at %+v", r, search)
+	}
+	if err := tt.Click(m.Cancel); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find(m.SearchHeadings); ok {
+		t.Fatal("still open")
+	}
 }

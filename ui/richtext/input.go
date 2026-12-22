@@ -570,6 +570,9 @@ func (ed *editor) keyDown(key ui.Key, mods ui.Modifiers) bool {
 	if cmd, ok := shortcut(key, mods); ok {
 		return ed.run(cmd)
 	}
+	if ed.leaveAtomic() && (key == ui.KeyEnter || key == ui.KeyBackspace || key == ui.KeyDelete) {
+		return true
+	}
 	mac := platform.MacKeys
 	shift := mods&ui.Shift != 0
 	m := mods &^ ui.Shift
@@ -767,6 +770,13 @@ func (ed *editor) keyDown(key ui.Key, mods ui.Modifiers) bool {
 			// At the start of a list's item, a heading, a quotation or a
 			// block of code, Backspace takes the style away before joining.
 			ed.command(func(d *Document) { d.FormatParagraphs(unstyle) })
+		case ed.caret == ps && p > 0 && ed.hidden(p-1):
+			// What is above does not show: nothing joins it. An empty
+			// paragraph goes, else the caret moves past.
+			if seqAt(ed.text.seq(), p).n == 0 {
+				ed.deleteRange(ps-1, ps, false)
+			}
+			ed.moveTo(ps-1, text.Upstream, false)
 		case mac && m == ui.Super:
 			s, _ := ed.lineEdges()
 			ed.deleteRange(s, ed.caret, false)
@@ -789,6 +799,13 @@ func (ed *editor) keyDown(key ui.Key, mods ui.Modifiers) bool {
 		switch {
 		case a != z:
 			ed.deleteRange(a, z, false)
+		case ed.caret < n && p+1 < ed.text.ParagraphCount() && ed.caret == ps+seqAt(ed.text.seq(), p).n && ed.hidden(p+1):
+			if seqAt(ed.text.seq(), p).n == 0 && p > 0 {
+				ed.deleteRange(ps-1, ps, false)
+				ed.moveTo(ps, text.Downstream, false)
+			} else {
+				ed.moveTo(ed.caret+1, text.Downstream, false)
+			}
 		case word:
 			ed.deleteRange(ed.caret, ed.nextWord(ed.caret), false)
 		case m != 0:

@@ -872,6 +872,14 @@ func (l *ListElement[T, K]) OnWidth(fn func(w float32)) *ListElement[T, K] {
 	return l
 }
 
+// ScrollExtent returns how far the list is scrolled, how much of its rows
+// shows and how long they all are, in DIPs, the last as far as their heights
+// are known: what a scroll bar drawn apart from the list needs.
+func (l *ListElement[T, K]) ScrollExtent() (offset, view, content float32) {
+	off, total, h := l.v.bar()
+	return float32(off), float32(h), float32(total)
+}
+
 // ContentHeight returns how tall the list's rows are together, with the
 // gaps between them, as its last layout found them: the rows measured at
 // their heights, the others estimated. An app that sizes the list to its

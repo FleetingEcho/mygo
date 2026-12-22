@@ -575,12 +575,18 @@ func (ed *editor) mount(k rowKey, r ui.ListRow) {
 		ed.rowsGen.Update(func(n int) int { return n + 1 })
 	}
 	ui.OnCleanup(func() {
+		// A paragraph whose Stand changed has its new row made while the old
+		// one still is: the old one going leaves the new one.
+		if pv.el != el {
+			return
+		}
 		if ed.rows[k.id] == pv {
 			delete(ed.rows, k.id)
 			delete(ed.paras, k.id)
 		}
 		pv.el = ui.Element{}
 	})
+	pv.block, pv.blockEl = false, ui.Element{}
 	if k.block {
 		if i, ok := ed.index(k.id); ok {
 			if element, _ := ed.elementOf(i, seqAt(ed.text.seq(), i)); element != nil {

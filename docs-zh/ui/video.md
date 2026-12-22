@@ -167,7 +167,7 @@ func (f *frames) Rewind() error { f.next = 0; return nil }
 
 Windows on Arm 的 MPEG-4 读取器会忽略编辑列表，因此带 B 帧的 H.264 可能比音频落后几帧；需要精确同步时，编码时不使用 B 帧（`-x264-params bframes=0`）。在 macOS 上，带 `sdtp` box 的 AV1 MP4 文件在 `Seek` 之后可能一直空白到下一个关键帧；需要跳转时使用分片 MP4（`-movflags +frag_keyframe+empty_moov+default_base_moof`）。在浏览器中，带声音的视频在用户与页面交互之前可能以静音开始。
 
-纯音频文件没有画面可等，请用 `video.OpenAudio` 打开。`video.Open`
+纯音频文件没有画面可等，请用 `video.OpenAudio` 打开（网络地址用 `video.OpenAudioURL`）。`video.Open`
 会把没有画面的文件判为失败，系统解不出画面的视频就属于这种情况。
 
 ## 画中画

@@ -61,20 +61,21 @@ func highlightColorMenu(doc *Document, msg *Messages, readOnly bool) {
 		})
 }
 
-// colorsMenu fills a Color submenu in the order of the Notion reference:
-// text colors, a separator, then background colors.
+// colorsMenu adds the two color submenus, one of the text's colors and one of
+// the backgrounds'.
 func colorsMenu(m *ui.Menu, msg *Messages, format func(text bool, color style.Color)) {
-	m.Item(msg.TextColor).Disabled(true)
-	for _, entry := range textPalette {
-		m.Item(fmt.Sprintf(msg.TextColorName, msg.colorName(entry.index))).IconColor(entry.color).
-			OnClick(func() { format(true, entry.color) })
-	}
-	m.Separator()
-	m.Item(msg.BackgroundColor).Disabled(true)
-	for _, entry := range backgroundPalette {
-		m.Item(fmt.Sprintf(msg.BackgroundColorName, msg.colorName(entry.index))).IconColor(entry.color).
-			OnClick(func() { format(false, entry.color) })
-	}
+	m.Submenu(msg.BlockColor, func(m *ui.Menu) {
+		for _, entry := range textPalette {
+			m.Item(fmt.Sprintf(msg.TextColorName, msg.colorName(entry.index))).IconColor(entry.color).
+				OnClick(func() { format(true, entry.color) })
+		}
+	})
+	m.Submenu(msg.BackgroundColor, func(m *ui.Menu) {
+		for _, entry := range backgroundPalette {
+			m.Item(fmt.Sprintf(msg.BackgroundColorName, msg.colorName(entry.index))).IconColor(entry.color).
+				OnClick(func() { format(false, entry.color) })
+		}
+	})
 }
 
 func setSelectionColor(doc *Document, text bool, color style.Color) {

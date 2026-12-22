@@ -75,7 +75,10 @@ func buildHeadingSearch(state *editorState) {
 			state.jumpTo(h.Paragraph)
 			state.focusText()
 		}
-		ui.Text(m.GoToHeading).Style(style.FontWeight(style.Bold), style.FontSize(18))
+		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+			ui.Text(m.GoToHeading).Style(style.Grow(1), style.FontWeight(style.Bold), style.FontSize(18))
+			iconButton(toolbarIcons().close, m.Cancel).OnClick(func() { state.jumpOpen.Set(false) })
+		})
 		ui.TextInput(query).Placeholder(m.SearchHeadings).OnSubmit(func() {
 			if items := results.Peek(); len(items) != 0 {
 				choose(items[0])
@@ -89,12 +92,12 @@ func buildHeadingSearch(state *editorState) {
 					return
 				}
 				for _, h := range items {
-					ui.ButtonBase().Label(contentsTitle(h, m)).Style(style.Padding(7, 10), style.PaddingLeft(float32(h.Level)*12), style.Hover(style.Background(style.Palette.Accent.Alpha(0.12)))).OnClick(func() { choose(h) }).Children(func() {
+					ui.ButtonBase().Label(contentsTitle(h, m)).Style(style.Padding(7, 10), style.PaddingLeft(10+float32(max(h.Level-1, 0))*14),
+						style.Direction(style.Horizontal), style.Justify(style.Start), style.Align(style.Center), style.Radius(6), style.Hover(style.Background(style.Palette.Accent.Alpha(0.12)))).OnClick(func() { choose(h) }).Children(func() {
 						ui.Text(contentsTitle(h, m)).Style(style.SingleLine(true))
 					})
 				}
 			})
 		})
-		ui.Button(m.Cancel).OnClick(func() { state.jumpOpen.Set(false) })
 	})
 }

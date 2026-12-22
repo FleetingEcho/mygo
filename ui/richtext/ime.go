@@ -158,6 +158,9 @@ func (ed *editor) ReplaceText(r *ui.TextInputRange, s string) {
 		return
 	}
 	ed.sync()
+	if r == nil && ed.compose == "" && ed.leaveAtomic() {
+		return
+	}
 	s = normalizeNewlines(s)
 	switch {
 	case r == nil && (ed.compose != "" || ed.imeEdit):
@@ -203,6 +206,9 @@ func (ed *editor) SetMarkedText(r *ui.TextInputRange, s string, selected ui.Text
 		return
 	}
 	ed.sync()
+	if r == nil && ed.compose == "" && ed.leaveAtomic() {
+		return
+	}
 	s = normalizeNewlines(s)
 	if s == "" && r == nil && ed.compose == "" && !ed.imeEdit {
 		return

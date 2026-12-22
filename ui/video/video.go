@@ -74,6 +74,11 @@ func OpenURL(url string) (*ui.VideoPlayer, error) {
 	return open(source{url: url})
 }
 
+// OpenAudioURL opens a sound at a URL, as OpenAudio does a file.
+func OpenAudioURL(url string) (*ui.VideoPlayer, error) {
+	return open(source{url: url, sound: true})
+}
+
 // OpenData opens a video in memory, as one embedded in the app, without
 // writing it to a file: the system reads it from data, which must stay as
 // it is while the player is open. It plays once a Video shows it.

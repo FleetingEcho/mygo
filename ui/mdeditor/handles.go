@@ -236,9 +236,7 @@ func buildBlockMenu(doc *Document, state *editorState, h *handleState, selected 
 
 func blockMenu(m *ui.Menu, doc *Document, state *editorState, target block) {
 	msg := state.m()
-	m.Submenu(msg.BlockColor, func(m *ui.Menu) {
-		colorsMenu(m, msg, func(text bool, color style.Color) { setBlockColor(doc, target, text, color) })
-	})
+	colorsMenu(m, msg, func(text bool, color style.Color) { setBlockColor(doc, target, text, color) })
 	m.Submenu(msg.BlockTurnInto, func(m *ui.Menu) {
 		for _, item := range msg.Blocks[:min(len(msg.Blocks), 9)] {
 			m.Item(item.Title).OnClick(func() { applyItemToBlock(doc, target, item) })

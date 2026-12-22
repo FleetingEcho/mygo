@@ -10,7 +10,7 @@ import (
 
 // toolbarIcons are the stroked icons of the toolbar and the image toolbar,
 // parsed once.
-var toolbarIcons = sync.OnceValue(func() (icons struct{ undo, redo, replace, download, copy, code, settings, locate, edit, trash, up, down, close, expand, image, table, check *ui.SVG }) {
+var toolbarIcons = sync.OnceValue(func() (icons struct{ undo, redo, replace, download, copy, code, settings, locate, edit, trash, up, down, close, expand, image, table, check, volume, muted, fullscreen, play, pause, loop *ui.SVG }) {
 	stroked := func(shapes string) *ui.SVG {
 		return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` + shapes + `</svg>`))
 	}
@@ -31,6 +31,12 @@ var toolbarIcons = sync.OnceValue(func() (icons struct{ undo, redo, replace, dow
 	icons.expand = stroked(`<path d="m9 18 6-6-6-6"/>`)
 	icons.image = stroked(`<rect x="2" y="2" width="20" height="20" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m3 19 6-6 4 4 5-5 3 3"/>`)
 	icons.table = stroked(`<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 10h20M10 4v16"/>`)
+	icons.volume = stroked(`<path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>`)
+	icons.muted = stroked(`<path d="M11 5 6 9H2v6h4l5 4z"/><path d="m22 9-6 6M16 9l6 6"/>`)
+	icons.fullscreen = stroked(`<path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/>`)
+	icons.play = stroked(`<path d="M7 4v16l13-8z" fill="currentColor"/>`)
+	icons.pause = stroked(`<rect x="6" y="4" width="4" height="16" fill="currentColor"/><rect x="14" y="4" width="4" height="16" fill="currentColor"/>`)
+	icons.loop = stroked(`<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>`)
 	return icons
 })
 

@@ -68,7 +68,7 @@ func buildCodeLanguageMenu(doc *Document, state *editorState, readOnly bool) {
 		// button.
 		toolButton(func() string { return label() + " ▾" }, "", "").
 			Style(style.Position(style.Absolute), style.Right(codeControlInset+codeCopyWidth+2), style.Top(func() float32 { return caption.Get().top }),
-				style.Height(18), style.MaxWidth(96), style.Padding(0, 4), style.FontSize(11)).
+				style.Height(18), style.MaxWidth(96), style.Padding(0, 4), style.FontSize(11), style.Cursor(style.CursorPointer)).
 			Disabled(readOnly).Label(func() string { return fmt.Sprintf(state.m().CodeLanguageOf, label()) }).
 			Tooltip(state.m().ChangeCodeLanguage).
 			PopoverMenuButton(func(m *ui.Menu) {

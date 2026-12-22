@@ -238,7 +238,7 @@ when seeking matters. In browsers, videos with sound may start muted
 until the user interacts with the page.
 
 A file of sound alone has no picture to wait for: open it with
-`video.OpenAudio`. `video.Open` fails a file without a picture, as a video
+`video.OpenAudio`, or `video.OpenAudioURL` for one at a URL. `video.Open` fails a file without a picture, as a video
 whose pictures the system cannot decode is.
 
 ## Picture in picture

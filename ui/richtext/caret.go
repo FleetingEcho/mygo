@@ -234,6 +234,19 @@ func (d *Document) ScrollBy(dy float32) bool {
 	return ed.list.ScrollBy(dy)
 }
 
+// ScrollExtent is how far the editor showing the document is scrolled, how
+// much of its text shows and how long it all is, in DIPs, the last as far as
+// known: what an app that draws a scroll bar of its own needs
+// (EditorOptions.NoScrollbar). All are zero while no editor shows it.
+func (d *Document) ScrollExtent() (offset, view, content float32) {
+	ed := d.shown
+	if ed == nil {
+		return 0, 0, 0
+	}
+	ed.sync()
+	return ed.list.ScrollExtent()
+}
+
 // ContentHeight returns how tall the text is in the editor showing the
 // document, in DIPs, with the room around it: the paragraphs laid out
 // measured, the others estimated. An app that sizes an editor to its

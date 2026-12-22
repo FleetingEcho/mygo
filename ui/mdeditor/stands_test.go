@@ -97,6 +97,15 @@ func (e *standsEditor) click(i int, x float32) {
 	e.t.Fatalf("paragraph %d is out of view", i)
 }
 
+// press clicks the button labeled label.
+func (e *standsEditor) press(label string) {
+	e.t.Helper()
+	if err := e.tt.Click(label); err != nil {
+		e.t.Fatal(err)
+	}
+	e.frame()
+}
+
 func (e *standsEditor) shot(name string) {
 	if dir := os.Getenv("MDEDITOR_SHOTS"); dir != "" {
 		f, err := os.Create(dir + "/" + name + ".png")
@@ -108,8 +117,8 @@ func (e *standsEditor) shot(name string) {
 	}
 }
 
-// A diagram shows in place of its source until the caret goes into it, and
-// the Markdown is as it was.
+// A diagram and its source are two modes, which only their buttons go
+// between, and neither changes the Markdown.
 func TestDiagramStandsForItsSource(t *testing.T) {
 	e := newStandsEditor(t, standsSource, Options{Preset: Notion})
 	before := e.doc.Markdown()
@@ -122,14 +131,21 @@ func TestDiagramStandsForItsSource(t *testing.T) {
 		t.Fatalf("a line of the source is %v high", h)
 	}
 	e.click(diagram, 200)
+	if h := e.height("A[开始]"); h != 0 {
+		t.Fatal("a click on the diagram showed its source")
+	}
+	e.press(DefaultMessages().EditDiagram)
 	if h := e.height("A[开始]"); h == 0 {
-		t.Fatal("a click did not show the source")
+		t.Fatal("Edit did not show the source")
 	}
 	e.shot("diagram_source")
-	e.caretAt("Intro")
 	e.click(e.paragraph("Intro"), 20)
+	if h := e.height("A[开始]"); h == 0 {
+		t.Fatal("the source went as the caret left")
+	}
+	e.press(DefaultMessages().RenderDiagram)
 	if h := e.height("A[开始]"); h != 0 {
-		t.Fatal("the source stays when the caret left")
+		t.Fatal("Render did not show the diagram")
 	}
 	if got := e.doc.Markdown(); got != before {
 		t.Fatalf("the Markdown changed:\n%s", got)
@@ -293,10 +309,16 @@ func TestDiagramZoom(t *testing.T) {
 	reset := DefaultMessages().ResetZoom
 	at := ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2}
 	e.click(e.paragraph("Intro"), 10)
+	view := func() diagramView {
+		for _, v := range e.view.state.stands.views {
+			return *v
+		}
+		return diagramView{}
+	}
 	e.tt.Pinch(at, 2)
 	e.frame()
 	e.frame()
-	if _, ok := e.tt.Find(reset); !ok {
+	if view().zoom <= 1 {
 		t.Fatal("a pinch did not zoom")
 	}
 	e.shot("zoomed")
@@ -313,13 +335,12 @@ func TestDiagramZoom(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.frame()
-	if _, ok := e.tt.Find(reset); ok {
-		t.Fatal("still zoomed")
+	if v := view(); v != (diagramView{zoom: 1}) {
+		t.Fatalf("not back in the middle: %+v", v)
 	}
 	e.tt.ClickAt(at)
 	e.frame()
-	e.frame()
-	if _, ok := e.tt.Find("Mermaid"); ok {
-		t.Fatal("a click did not show the source")
+	if _, ok := e.tt.Find("Mermaid"); !ok {
+		t.Fatal("a click showed the source")
 	}
 }

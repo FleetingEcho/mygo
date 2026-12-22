@@ -1,8 +1,8 @@
 package mdeditor
 
 import (
-	"fmt"
 	"math"
+	"strings"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -11,7 +11,8 @@ import (
 )
 
 // A diagram zooms about the pointer, by a pinch or the wheel with ⌘ or Ctrl,
-// and pans as it is dragged once zoomed. A click goes to its source.
+// and moves as it is dragged or scrolled sideways. Its buttons, shown
+// while the pointer is on it, put it back in the middle and show the source.
 
 const (
 	maxDiagramZoom = 8
@@ -19,6 +20,8 @@ const (
 	dragSlop = 4
 	// minDiagramHeight leaves a flat diagram room to zoom in.
 	minDiagramHeight = 160
+	// diagramHeld is how much of a diagram moved away stays in its box.
+	diagramHeld = 48
 )
 
 // diagramView is how a diagram is looked at: how much larger than it fits,
@@ -26,7 +29,10 @@ const (
 type diagramView struct{ zoom, x, y float32 }
 
 func (state *editorState) diagramStand(source string, first int) richtext.Stand {
-	return richtext.Stand{Key: source, Element: func(float32) ui.Element {
+	return richtext.Stand{Key: source, Atomic: true, Element: func(float32) ui.Element {
+		if _, err := mermaid.Compile(source, state.fontSize(state.doc)); err != nil {
+			return state.diagramError(err, first)
+		}
 		return state.diagramElement(source, first)
 	}}
 }
@@ -41,7 +47,6 @@ func (state *editorState) diagramElement(source string, first int) ui.Element {
 		view = &diagramView{zoom: 1}
 		s.views[source] = view
 	}
-	zoom := ui.NewSignal(view.zoom)
 	var canvas ui.Element
 	// boxW and boxH are the canvas's size, as last drawn.
 	var boxW, boxH float32
@@ -71,20 +76,16 @@ func (state *editorState) diagramElement(source string, first int) ui.Element {
 		}
 		return cached.d
 	}
-	// clamp keeps the diagram's edges from leaving room in the box.
+	// clamp keeps a part of the diagram in the box, however it moves.
 	clamp := func() {
 		d := shown(boxW)
-		if d == nil || view.zoom <= 1 {
+		if d == nil {
 			view.x, view.y = 0, 0
 			return
 		}
 		w, h := d.Size()
-		mx, my := max((w-boxW)/2+diagramPad, 0), max((h-boxH)/2+diagramPad, 0)
+		mx, my := max((w+boxW)/2-diagramHeld, 0), max((h+boxH)/2-diagramHeld, 0)
 		view.x, view.y = min(mx, max(-mx, view.x)), min(my, max(-my, view.y))
-	}
-	changed := func() {
-		zoom.Set(view.zoom)
-		canvas.Repaint()
 	}
 	// zoomAt scales by f, keeping what is at (x, y) there.
 	zoomAt := func(x, y, f float32) {
@@ -100,16 +101,19 @@ func (state *editorState) diagramElement(source string, first int) ui.Element {
 		w, h = shown(boxW).Size()
 		view.x, view.y = x-boxW/2+w/2-u*w, y-boxH/2+h/2-v*h
 		clamp()
-		changed()
+		canvas.Repaint()
 	}
 	reset := func() {
 		*view = diagramView{zoom: 1}
-		changed()
+		canvas.Repaint()
 	}
 
 	box := ui.Box().Style(style.Width(style.Fill))
 	box.Children(func() {
-		canvas = ui.Box().Style(style.Width(style.Fill), style.Overflow(style.Clip)).Label("Mermaid")
+		canvas = ui.Box().Style(style.Width(style.Fill), style.Overflow(style.Clip), style.Cursor(style.CursorGrab)).Label("Mermaid")
+		// The buttons show while the pointer is on the diagram.
+		over := ui.NewSignal(false)
+		box.OnHover(over.Set)
 		canvas.Measure(func(maxW, maxH float32) (float32, float32) {
 			// The box keeps the height the diagram fits in, zoomed or not.
 			d, _ := state.diagram(source, maxW)
@@ -129,7 +133,11 @@ func (state *editorState) diagramElement(source string, first int) ui.Element {
 			t := p.Theme()
 			w, h := d.Size()
 			p.Clip(r, 8, func() {
-				d.Draw(p, r.X+(r.W-w)/2+view.x, r.Y+(r.H-h)/2+view.y, mermaid.ThemeOf(t))
+				// Its color is the document's, not a control's: it does not
+				// dim in a window in the background, as the accent does.
+				colors := mermaid.ThemeOf(t)
+				colors.Border = state.c.Theme().Accent
+				d.Draw(p, r.X+(r.W-w)/2+view.x, r.Y+(r.H-h)/2+view.y, colors)
 			})
 			p.Border(r, t.Border, 1, 8)
 		})
@@ -147,42 +155,73 @@ func (state *editorState) diagramElement(source string, first int) ui.Element {
 				}
 				dx, dy := ev.Window.X-press.X, ev.Window.Y-press.Y
 				dragged = dragged || dx*dx+dy*dy > dragSlop*dragSlop
-				if dragged && view.zoom > 1 {
+				if dragged {
 					view.x += ev.Window.X - last.X
 					view.y += ev.Window.Y - last.Y
 					clamp()
 					canvas.Repaint()
 				}
 				last = ev.Window
-			case ui.PointerRelease:
-				if pressed && !dragged && first < len(s.starts) {
-					state.doc.SetSelection(s.starts[first], s.starts[first])
-					state.text.Focus()
-				}
-				pressed = false
-			case ui.PointerCancel:
+			case ui.PointerRelease, ui.PointerCancel:
 				pressed = false
 			}
 		})
 		canvas.OnPinch(func(ev ui.Pinch) { zoomAt(ev.X, ev.Y, ev.Scale) })
-		// The wheel alone scrolls the document past the diagram.
+		// The wheel alone scrolls the document past the diagram, unless it
+		// goes sideways.
 		canvas.OnScroll(func(ev ui.ScrollEvent) bool {
 			if ev.Mods&(ui.Cmd|ui.Ctrl) == 0 {
-				return false
+				if max(ev.DX, -ev.DX) <= max(ev.DY, -ev.DY) {
+					return false
+				}
+				view.x -= ev.DX
+				clamp()
+				canvas.Repaint()
+				return true
 			}
 			zoomAt(ev.X, ev.Y, 1-min(float32(.25), max(float32(-.25), ev.DY/200)))
 			return true
 		})
-		ui.Show(func() bool { return zoom.Get() > 1 }, func() {
-			m := state.m()
-			ui.ButtonBase().KeepFocus().Label(m.ResetZoom).Tooltip(m.ResetZoom).OnClick(reset).
-				Style(style.Position(style.Absolute), style.Right(8), style.Bottom(8), style.Padding(2, 8), style.Radius(6),
-					style.FontSize(12), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(style.Palette.Surface),
-					style.Hover(style.Background(style.Palette.SurfaceHover))).
-				Children(func() {
-					ui.Text(func() string { return fmt.Sprintf("%.0f%%", zoom.Get()*100) })
-				})
+		ui.Row().Style(style.Position(style.Absolute), style.Right(8), style.Top(8), style.Gap(6), style.Align(style.Stretch),
+			style.Opacity(func() float32 {
+				if over.Get() {
+					return 1
+				}
+				return 0
+			})).Children(func() {
+			label := state.m().ResetZoom
+			iconButton(toolbarIcons().locate, label).OnClick(reset).
+				Style(style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(style.Palette.Surface), style.Cursor(style.CursorPointer))
+			if !state.readOnly {
+				diagramButton(state.m().EditDiagram, func() { state.editDiagram(first) })
+			}
 		})
 	})
 	return box
+}
+
+// diagramError stands where a diagram that cannot be drawn would, saying why,
+// with the button back to its source.
+func (state *editorState) diagramError(err error, first int) ui.Element {
+	box := ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Padding(12), style.Radius(8), style.Align(style.Start),
+		style.BorderWidth(1), style.BorderColor(style.Palette.Danger.Alpha(0.6)), style.Background(style.Palette.Danger.Alpha(0.08)),
+		style.Cursor(style.CursorDefault))
+	box.Children(func() {
+		text := strings.TrimPrefix(err.Error(), "mermaid: ")
+		ui.Text("⚠ "+text).Label(text).Style(style.Grow(1), style.MinWidth(0), style.FontSize(13), style.TextColor(style.Palette.Danger))
+		if !state.readOnly {
+			diagramButton(state.m().EditDiagram, func() { state.editDiagram(first) })
+		}
+	})
+	return box
+}
+
+// diagramButton is a button labeled label on a diagram or on its source.
+func diagramButton(label string, click func()) ui.Element {
+	b := ui.ButtonBase().KeepFocus().Label(label).OnClick(click).
+		Style(style.Padding(2, 10), style.Radius(6), style.FontSize(12), style.BorderWidth(1), style.Cursor(style.CursorPointer),
+			style.BorderColor(style.Palette.Border), style.Background(style.Palette.Surface),
+			style.Hover(style.Background(style.Palette.SurfaceHover)))
+	b.Children(func() { ui.Text(label) })
+	return b
 }

@@ -101,7 +101,7 @@ func (ed *editor) command(fn func(d *Document)) {
 
 // insert replaces the selection with s, as typing does.
 func (ed *editor) insert(s string) {
-	if ed.opts.ReadOnly {
+	if ed.opts.ReadOnly || ed.leaveAtomic() {
 		return
 	}
 	s = normalizeNewlines(s)

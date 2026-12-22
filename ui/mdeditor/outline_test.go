@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/richtext"
 )
 
 func TestOutlineFollowsScrollAndNamesTheTickUnderThePointer(t *testing.T) {
@@ -174,5 +175,30 @@ func TestOutlineWheel(t *testing.T) {
 	}
 	if one := newOutlineWheel(1, 210); one.height != 14 {
 		t.Fatalf("one heading: a rail of %v", one.height)
+	}
+}
+
+// The card of a tick shows how its section starts: its words alone, up to the
+// next heading.
+func TestSectionPreview(t *testing.T) {
+	doc := NewDocument("# One\n\nSome **bold** [words](https://example.com).\n\n```\ncode\n```\n\n- an item\n\n## Two\n\nMore.\n\n## Empty")
+	at := func(title string) string {
+		var h richtext.HeadingIndex
+		for _, head := range h.Update(doc.Rich()) {
+			if head.Title == title {
+				return sectionPreview(doc.Text(), head.Paragraph)
+			}
+		}
+		t.Fatalf("no heading %q", title)
+		return ""
+	}
+	for title, want := range map[string]string{"One": "Some bold words. an item", "Two": "More.", "Empty": ""} {
+		if got := at(title); got != want {
+			t.Errorf("%s: %q, not %q", title, got, want)
+		}
+	}
+	long := NewDocument("# Long\n\n" + strings.Repeat("word ", 500))
+	if n := len(sectionPreview(long.Text(), 0)); n < 150 || n > 260 {
+		t.Fatalf("a long section previews %d bytes", n)
 	}
 }

@@ -1,6 +1,9 @@
 package richtext
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/internal/text"
+	"github.com/egoist/mygo/ui"
+)
 
 // Stand is what shows in place of a paragraph's text (EditorOptions.Stand):
 // the drawing of a diagram for the first paragraph of its source, a player
@@ -26,6 +29,11 @@ type Stand struct {
 	// Press is asked about a press on the drawing, at (x, y) from its top
 	// left, before the editor puts the caret there: true takes it.
 	Press func(x, y float32) bool
+	// Atomic keeps the caret out of a paragraph that shows: it passes over
+	// it as over a hidden one, typing does not reach its text, and Backspace
+	// or Delete beside it do not join a paragraph to it. Selecting across it
+	// still takes its text.
+	Atomic bool
 }
 
 // hidden reports whether the stand takes no room.
@@ -40,10 +48,26 @@ func (ed *editor) standFor(i int, width float32) (Stand, bool) {
 	return ed.opts.Stand(i, width)
 }
 
-// hidden reports whether paragraph i is hidden by a Stand.
+// hidden reports whether the caret passes over paragraph i: a Stand hides it,
+// or is Atomic.
 func (ed *editor) hidden(i int) bool {
 	s, ok := ed.standFor(i, ed.layWidth())
-	return ok && s.hidden()
+	return ok && (s.hidden() || s.Atomic)
+}
+
+// leaveAtomic takes a caret in an Atomic paragraph, as a program or a change
+// of the Stand leaves one, out of it before the text takes a key or typing. It
+// reports whether there is nowhere to take it.
+func (ed *editor) leaveAtomic() (stuck bool) {
+	atomic := func() bool {
+		s, ok := ed.standFor(ed.caretPara(), ed.layWidth())
+		return ok && s.Atomic
+	}
+	if ed.opts.Stand == nil || ed.anchor != ed.caret || !atomic() {
+		return false
+	}
+	ed.moveTo(ed.caret, text.Downstream, false)
+	return atomic()
 }
 
 // elementOf returns what makes the element paragraph i, para, shows in place

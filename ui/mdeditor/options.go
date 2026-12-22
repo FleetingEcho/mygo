@@ -222,6 +222,14 @@ type Options struct {
 	// folder and open it with ui/video (video.Open, video.OpenAudio for a sound), which
 	// only an app that imports it links. Nil shows no players.
 	Media func(src string) (*ui.VideoPlayer, error)
+	// RemoteMedia shows a video or a sound at an http or https address as a
+	// card naming its host, and asks Media for it once the card is pressed:
+	// opening a document connects to nothing. Without it, Media is not asked
+	// for such an address.
+	RemoteMedia bool
+	// FullScreen, when set, is told as a video takes the whole window and as
+	// it gives it back, for the app to put the window in full screen.
+	FullScreen func(on bool)
 	// NoDiagrams shows the source of a Mermaid flowchart or sequence diagram
 	// as code, instead of drawing it while the caret is elsewhere.
 	NoDiagrams bool

@@ -140,9 +140,6 @@ func buildStatusBar(doc *Document, state *editorState, opts Options) {
 	look := style.Of(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 	rule()
 	ui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(14), style.Padding(4, 14), style.Justify(style.End)).Children(func() {
-		ui.Show(func() bool { state.follow(); return state.mode() == modeText }, func() {
-			contentWidthControl(doc, state, opts)
-		})
 		ui.Text(count(m.WordsOf, m.Words, func(s Stats) int { return s.Words })).Style(look)
 		ui.Text(count(m.CharactersOf, m.Characters, func(s Stats) int { return s.Characters })).Style(look)
 	})
