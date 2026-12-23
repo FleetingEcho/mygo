@@ -13,6 +13,7 @@ import (
 type tipper interface {
 	update()
 	pressed()
+	menuAsked()
 	scrolled(id nodeID)
 	opened(id nodeID)
 	layerOpened(l *layer)
@@ -300,6 +301,12 @@ type tipState struct {
 	// away is the element whose tip went as the wheel scrolled it, until
 	// the pointer moves on it, or the pointer and the focus leave it.
 	away nodeID
+	// muted says no tip shows: a right click opened a context menu, and the
+	// pointer has not moved off the spot, mutedAt, since it closed. What the
+	// click rebuilt under the pointer, or the menu took away and gave back,
+	// would otherwise show its tip as if newly hovered.
+	muted   bool
+	mutedAt Point
 	// link and waitLink are the runs of a RichText whose tips show and
 	// wait (a run's Tooltip), -1 for the element's own.
 	link, waitLink int
@@ -406,6 +413,9 @@ func (t *tipState) update() {
 		want, link = hover, hoverLink
 	}
 	pointer := !now0
+	if pointer && (t.muted || e.menuOpen != nil && !t.inLayer(want)) {
+		want, link = 0, -1
+	}
 	// Nothing changed, unless a tip waits that is no longer wanted, as
 	// the pointer left its element before the delay was over.
 	if want == t.shown && link == t.link && t.waiting == 0 || want != 0 && want == t.waiting && link == t.waitLink {
@@ -435,6 +445,20 @@ func (t *tipState) update() {
 			}
 		}
 	})
+}
+
+// pressSlop is how far the pointer moves after a right click before tips show
+// again, past the tremor of a hand on the button.
+const pressSlop = 4
+
+// inLayer reports whether id is inside a layer, as an item of a drawn menu.
+func (t *tipState) inLayer(id nodeID) bool {
+	for _, l := range t.e.layers {
+		if l != &t.l && !l.ghost && id != 0 && l.root != 0 && t.e.within(id, l.root) {
+			return true
+		}
+	}
+	return false
 }
 
 // opens reports whether a layer opened by id shows: its menu, popover
@@ -482,6 +506,12 @@ func (t *tipState) pressed() {
 	if t.hover != 0 {
 		t.dismissed = t.hover
 	}
+	t.hide()
+}
+
+// menuAsked mutes the tips as the pointer opens a context menu.
+func (t *tipState) menuAsked() {
+	t.muted, t.mutedAt = true, t.e.pointer
 	t.hide()
 }
 
@@ -575,6 +605,11 @@ func (t *tipState) scrolled(id nodeID) {
 // pointerMoved moves the tip that follows the pointer with it, and waits
 // to show the one that went as its element scrolled.
 func (t *tipState) pointerMoved() {
+	if d, p := t.mutedAt, t.e.pointer; t.muted && t.e.menuOpen == nil &&
+		max(p.X-d.X, d.X-p.X, p.Y-d.Y, d.Y-p.Y) > pressSlop {
+		t.muted = false
+		t.update()
+	}
 	if t.away != 0 && t.away == t.hover {
 		t.away = 0
 		t.update()

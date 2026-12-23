@@ -25,6 +25,9 @@ func (e *engine) contextMenu(id nodeID, p Point, keys bool) bool {
 		}
 		if x := e.ext[at]; x != nil && x.onMenu != nil {
 			e.handle(func() {
+				if !keys && e.tips != nil {
+					e.tips.menuAsked()
+				}
 				if !keys {
 					// What a right-click chooses, as a row, before the
 					// menu acting on it opens: none for a row whose item
