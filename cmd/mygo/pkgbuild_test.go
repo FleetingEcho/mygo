@@ -305,7 +305,7 @@ func TestPKGBUILD(t *testing.T) {
 		t.Fatal(err)
 	}
 	packaged := map[string]string{}
-	debEntries(t, deb, "data.tar.gz", func(hdr *tar.Header, content []byte) {
+	debEntries(t, deb, "data.tar.xz", func(hdr *tar.Header, content []byte) {
 		name := strings.TrimPrefix(hdr.Name, "./")
 		switch hdr.Typeflag {
 		case tar.TypeDir:

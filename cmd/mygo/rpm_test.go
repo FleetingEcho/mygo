@@ -326,7 +326,7 @@ func TestRPM(t *testing.T) {
 	// Shared parent directories belong to system packages. Keep only the
 	// app's own directories when comparing the DEB's directory entries.
 	wantFiles := map[string]string{}
-	debEntries(t, deb, "data.tar.gz", func(hdr *tar.Header, content []byte) {
+	debEntries(t, deb, "data.tar.xz", func(hdr *tar.Header, content []byte) {
 		name := "/" + strings.TrimSuffix(strings.TrimPrefix(hdr.Name, "./"), "/")
 		mode, link, digest := hdr.Mode, "", ""
 		switch hdr.Typeflag {

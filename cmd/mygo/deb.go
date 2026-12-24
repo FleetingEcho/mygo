@@ -11,12 +11,15 @@ import (
 	"image/png"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/ulikunitz/xz"
 )
 
 // Linux configures Linux packaging.
@@ -178,7 +181,7 @@ func writeDeb(c *Config, stage, name, goarch string, app []string, manifests []l
 	if !ok {
 		return "", fmt.Errorf("no Debian architecture for %s", goarch)
 	}
-	data := newTarGz()
+	data := newTar()
 	opt := "opt/" + name
 	for _, dir := range []string{"opt", opt, "usr", "usr/share", "usr/share/applications"} {
 		data.dir(dir)
@@ -272,7 +275,7 @@ func writeDeb(c *Config, stage, name, goarch string, app []string, manifests []l
 	if err != nil {
 		return "", err
 	}
-	dataTar, err := data.bytes()
+	dataTar, err := data.xz()
 	if err != nil {
 		return "", err
 	}
@@ -281,7 +284,7 @@ func writeDeb(c *Config, stage, name, goarch string, app []string, manifests []l
 	for _, m := range []struct {
 		name string
 		data []byte
-	}{{"debian-binary", []byte("2.0\n")}, {"control.tar.gz", controlTar}, {"data.tar.gz", dataTar}} {
+	}{{"debian-binary", []byte("2.0\n")}, {"control.tar.gz", controlTar}, {"data.tar.xz", dataTar}} {
 		fmt.Fprintf(&deb, "%-16s%-12d%-6d%-6d%-8s%-10d`\n", m.name, time.Now().Unix(), 0, 0, "100644", len(m.data))
 		deb.Write(m.data)
 		if len(m.data)%2 == 1 {
@@ -388,24 +391,30 @@ func xmlEscape(s string) string {
 	return b.String()
 }
 
-// tarGz builds a gzip compressed tar archive in memory, with entries under
-// "./" owned by root, as Debian packages have them.
-type tarGz struct {
+// debTar builds a tar archive in memory, with entries under "./" owned by
+// root, as Debian packages have them.
+type debTar struct {
 	buf  bytes.Buffer
-	gz   *gzip.Writer
+	gz   *gzip.Writer // nil for an archive xz compresses
 	tw   *tar.Writer
 	dirs []string
 	err  error
 }
 
-func newTarGz() *tarGz {
-	t := &tarGz{}
+func newTar() *debTar {
+	t := &debTar{}
+	t.tw = tar.NewWriter(&t.buf)
+	return t
+}
+
+func newTarGz() *debTar {
+	t := &debTar{}
 	t.gz, _ = gzip.NewWriterLevel(&t.buf, gzip.BestCompression)
 	t.tw = tar.NewWriter(t.gz)
 	return t
 }
 
-func (t *tarGz) write(hdr *tar.Header, data []byte) {
+func (t *debTar) write(hdr *tar.Header, data []byte) {
 	if t.err != nil {
 		return
 	}
@@ -417,7 +426,7 @@ func (t *tarGz) write(hdr *tar.Header, data []byte) {
 	}
 }
 
-func (t *tarGz) dir(name string) {
+func (t *debTar) dir(name string) {
 	if slices.Contains(t.dirs, name) {
 		return
 	}
@@ -425,23 +434,61 @@ func (t *tarGz) dir(name string) {
 	t.write(&tar.Header{Typeflag: tar.TypeDir, Name: name + "/", Mode: 0o755}, nil)
 }
 
-func (t *tarGz) file(name string, data []byte, mode int64) {
+func (t *debTar) file(name string, data []byte, mode int64) {
 	t.write(&tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: mode, Size: int64(len(data))}, data)
 }
 
-func (t *tarGz) link(name, target string) {
+func (t *debTar) link(name, target string) {
 	t.write(&tar.Header{Typeflag: tar.TypeSymlink, Name: name, Linkname: target, Mode: 0o777}, nil)
 }
 
-func (t *tarGz) bytes() ([]byte, error) {
+func (t *debTar) bytes() ([]byte, error) {
 	if t.err != nil {
 		return nil, t.err
 	}
 	if err := t.tw.Close(); err != nil {
 		return nil, err
 	}
-	if err := t.gz.Close(); err != nil {
-		return nil, err
+	if t.gz != nil {
+		if err := t.gz.Close(); err != nil {
+			return nil, err
+		}
 	}
 	return t.buf.Bytes(), nil
+}
+
+// xz returns the archive compressed as xz, which every dpkg reads (zstd
+// needs Debian 12) and which is about a quarter smaller than gzip for an app.
+func (t *debTar) xz() ([]byte, error) {
+	b, err := t.bytes()
+	if err != nil {
+		return nil, err
+	}
+	return xzCompress(b)
+}
+
+// xzCompress compresses b with the xz program, or with the Go package, whose
+// output is larger, where the program is not installed.
+func xzCompress(b []byte) ([]byte, error) {
+	var out bytes.Buffer
+	if program, err := exec.LookPath("xz"); err == nil {
+		// The threads are set so that the output does not depend on the machine.
+		cmd := exec.Command(program, "--format=xz", "-6", "--threads=1", "--stdout")
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(b), &out, os.Stderr
+		if err := cmd.Run(); err != nil {
+			return nil, fmt.Errorf("xz: %w", err)
+		}
+		return out.Bytes(), nil
+	}
+	w, err := xz.NewWriter(&out)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := w.Write(b); err != nil {
+		return nil, err
+	}
+	if err := w.Close(); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
 }

@@ -16,15 +16,36 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ulikunitz/xz"
+
 	"github.com/egoist/mygo/internal/update"
 )
 
+// The data archive is the same with the xz program and without it.
+func TestXZCompress(t *testing.T) {
+	want := bytes.Repeat([]byte("an app's files \x00\x01"), 5000)
+	for _, path := range []string{os.Getenv("PATH"), t.TempDir()} {
+		t.Setenv("PATH", path)
+		packed, err := xzCompress(want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := xz.NewReader(bytes.NewReader(packed))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := io.ReadAll(r); err != nil || !bytes.Equal(got, want) {
+			t.Errorf("read back %d bytes of %d: %v", len(got), len(want), err)
+		}
+	}
+}
+
 // debData returns the files of the data archive of a Debian package: their
 // contents, and for links the target.
-func debData(t *testing.T, deb string) map[string]string { return debMember(t, deb, "data.tar.gz") }
+func debData(t *testing.T, deb string) map[string]string { return debMember(t, deb, "data.tar.xz") }
 
 // debMember returns the files of an archive of a Debian package, such as
-// control.tar.gz or data.tar.gz.
+// control.tar.gz or data.tar.xz.
 func debMember(t *testing.T, deb, archive string) map[string]string {
 	t.Helper()
 	files := map[string]string{}
@@ -60,11 +81,16 @@ func debEntries(t *testing.T, deb, archive string, f func(hdr *tar.Header, conte
 		if name != archive {
 			continue
 		}
-		gz, err := gzip.NewReader(bytes.NewReader(member))
+		var plain io.Reader
+		if strings.HasSuffix(archive, ".xz") {
+			plain, err = xz.NewReader(bytes.NewReader(member))
+		} else {
+			plain, err = gzip.NewReader(bytes.NewReader(member))
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		tr := tar.NewReader(gz)
+		tr := tar.NewReader(plain)
 		for {
 			hdr, err := tr.Next()
 			if err == io.EOF {
@@ -139,7 +165,7 @@ func TestLinuxPackagePermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	debModes := map[string]int64{}
-	debEntries(t, deb, "data.tar.gz", func(hdr *tar.Header, content []byte) {
+	debEntries(t, deb, "data.tar.xz", func(hdr *tar.Header, content []byte) {
 		debModes[strings.TrimPrefix(hdr.Name, "./")] = hdr.Mode
 	})
 	if debModes["opt/my-app/my-app"] != 0o755 {
