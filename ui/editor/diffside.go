@@ -22,6 +22,7 @@ type diffSide struct {
 	hideV        int
 	palette      diffColors
 	background   style.Color
+	transparent  bool
 	paletteReady bool
 }
 
@@ -59,8 +60,8 @@ func (s *diffSide) empty() bool {
 func (s *diffSide) colors(ed *editor) diffColors {
 	t := ed.theme
 	p := &s.palette
-	if !s.paletteReady || s.background != t.Background || p.added != t.Added || p.deleted != t.Deleted || p.modified != t.Modified {
-		s.background = t.Background
+	if !s.paletteReady || s.background != t.Background || s.transparent != t.Transparent || p.added != t.Added || p.deleted != t.Deleted || p.modified != t.Modified {
+		s.background, s.transparent = t.Background, t.Transparent
 		*p = t.diff(isDark(t.Background))
 		s.paletteReady = true
 	}
@@ -164,16 +165,21 @@ func (s *diffSide) selectedLook(ed *editor, side DiffSide, line int, st lineLook
 		return st
 	}
 	m := ed.theme.Modified
+	base := ed.theme.Background
 	bg := st.bg
 	if bg.A == 0 {
-		bg = ed.theme.Background
+		bg = base
+	} else if ed.theme.Transparent {
+		bg = bg.Over(base)
 	}
-	st.bg = mixLab(bg, m, 0.18)
+	st.bg = ed.theme.tint(mixLab(bg, m, 0.18))
 	g := st.gutter
 	if g.A == 0 {
-		g = ed.theme.Background
+		g = base
+	} else if ed.theme.Transparent {
+		g = g.Over(base)
 	}
-	st.gutter = mixLab(g, m, 0.3)
+	st.gutter = ed.theme.tint(mixLab(g, m, 0.3))
 	st.number = m
 	return st
 }

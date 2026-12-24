@@ -991,6 +991,7 @@ func (ed *editor) backgroundKey(w, h float32) uint64 {
 	hs.f32(ed.gutterW)
 	hs.f32(ed.annotationW)
 	hs.color(ed.theme.Background)
+	hs.bool(ed.theme.Transparent)
 	return hs.sum()
 }
 
