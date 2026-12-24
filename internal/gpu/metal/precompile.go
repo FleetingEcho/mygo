@@ -44,6 +44,22 @@ func PrecompileShader(src string) {
 	})
 }
 
+// ShaderError waits for what PrecompileShader makes of src and returns why
+// it does not compile, or nil, also where there is no GPU to tell.
+func ShaderError(src string) error {
+	if shaders.device == 0 {
+		return nil
+	}
+	shaders.mu.Lock()
+	e := shaders.byKey[src]
+	shaders.mu.Unlock()
+	if e == nil {
+		return nil
+	}
+	<-e.done
+	return e.err
+}
+
 // WaitPrecompiles waits for the goroutines PrecompileShader started,
 // which allocate as they make libraries and pipelines, for tests counting
 // what the program allocates (testing.AllocsPerRun counts every

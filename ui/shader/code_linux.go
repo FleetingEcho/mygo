@@ -4,6 +4,7 @@ package shader
 
 import (
 	"bytes"
+	"errors"
 	"log"
 
 	"github.com/egoist/mygo/internal/gpu/vulkan"
@@ -39,4 +40,12 @@ func code(p *shaderir.Program, fx *scene.Effect) ([]int, int) {
 		log.Printf("mygo: shader: SPIR-V: %v", err)
 	}
 	return spirv.UniformLanes(p)
+}
+
+// codeError returns why fx has no code, or nil.
+func codeError(fx *scene.Effect) error {
+	if len(fx.SPIRV.Compiled) == 0 {
+		return errors.New("shader: it has no SPIR-V code")
+	}
+	return nil
 }

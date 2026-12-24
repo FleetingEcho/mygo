@@ -9,3 +9,6 @@ import (
 
 // code gives fx p's code for the OpenGL and WebGL 2 renderer (glslCode).
 func code(p *shaderir.Program, fx *scene.Effect) ([]int, int) { return glslCode(p, fx) }
+
+// codeError returns nil: OpenGL compiles the code on the first draw.
+func codeError(*scene.Effect) error { return nil }

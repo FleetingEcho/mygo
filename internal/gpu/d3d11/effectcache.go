@@ -38,6 +38,13 @@ func PrecompileEffect(src string) {
 	})
 }
 
+// EffectError waits for the code of the effect whose shader is src and
+// returns why it does not compile, or nil.
+func EffectError(src string) error {
+	_, err := compileEffectCode(src)
+	return err
+}
+
 // WaitPrecompiles waits for the goroutines PrecompileEffect started,
 // which allocate as they compile and write the cache, for tests counting
 // what the program allocates (testing.AllocsPerRun counts every

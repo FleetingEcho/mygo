@@ -36,3 +36,6 @@ float4 effect(float2 p, Effect e) {
 	d3d11.PrecompileEffect(fx.HLSL.Source)
 	return hlsl.UniformLanes(p)
 }
+
+// codeError waits for the code of fx and returns why there is none, or nil.
+func codeError(fx *scene.Effect) error { return d3d11.EffectError(fx.HLSL.Source) }

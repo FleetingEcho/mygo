@@ -220,6 +220,13 @@ func Compile(src string) (*Shader, error) {
 // the platform's: OpenGL's on Linux, where windows draw with Vulkan.
 var alsoCode func(p *shaderir.Program, fx *scene.Effect)
 
+// Wait waits until the platform's compiler is done with the shader, which
+// Compile leaves to a goroutine and the first draw would wait for, and
+// returns why it does not compile, or nil. A shader that fails there draws
+// nothing. An app that loads shaders others wrote calls it before it draws
+// one, away from the UI's goroutine.
+func (s *Shader) Wait() error { return codeError(s.fx) }
+
 // MustCompile is Compile for a shader known to compile, as a package's
 // variable: it panics when it does not.
 func MustCompile(src string) *Shader {

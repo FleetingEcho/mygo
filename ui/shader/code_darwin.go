@@ -34,3 +34,6 @@ float4 shaderMain(constant Uniforms& uniforms, texture2d<float> T0, texture2d<fl
 	metal.PrecompileShader(fx.Metal.Source)
 	return msl.UniformLanes(p)
 }
+
+// codeError waits for the code of fx and returns why there is none, or nil.
+func codeError(fx *scene.Effect) error { return metal.ShaderError(fx.Metal.Source) }
