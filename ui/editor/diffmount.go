@@ -86,7 +86,9 @@ func DiffView(d *DiffState) ui.Element {
 		d.over = ui.Box().Placer(diffOver{d})
 		for i := range d.eds {
 			if d.eds[i].c != nil {
-				d.bars[i] = ui.Box().Placer(placedByEditor{})
+				// It covers its side: only the bars in it take the pointer, and
+				// what annotations hold under it the wheel, menus and drops.
+				d.bars[i] = ui.Box().Placer(placedByEditor{}).PassThrough(true)
 				d.eds[i].mountBarsIn(c, d.bars[i])
 			}
 		}
