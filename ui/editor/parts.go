@@ -1085,7 +1085,10 @@ func DefaultCompletions(panel ui.Element, m *CompletionMenu) {
 		s := sel.Get()
 		if s >= 0 && s < len(items) && items[s].Documentation != "" {
 			ui.Divider()
-			ui.Text(items[s].Documentation).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.MaxWidth(560), style.Padding(2, 6))
+			// A long one scrolls rather than pushing the list off the window.
+			ui.ScrollView().Style(style.MaxHeight(lh * 8)).Children(func() {
+				ui.Text(items[s].Documentation).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.MaxWidth(560), style.Padding(2, 6))
+			})
 		}
 	})
 }

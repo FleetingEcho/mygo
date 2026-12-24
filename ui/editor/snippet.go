@@ -12,9 +12,10 @@ import (
 // by ParseSnippet. It can be shared by completions and editor states.
 // Its zero value is an empty template.
 type Snippet struct {
-	text   string
-	fields []snippetField
-	stops  []int
+	text     string
+	fields   []snippetField
+	stops    []int
+	indented bool
 }
 
 type snippetField struct {
@@ -24,6 +25,66 @@ type snippetField struct {
 
 // Text returns the text inserted before the placeholders are edited.
 func (s *Snippet) Text() string { return s.text }
+
+// Indented returns the snippet made to fit where it goes in: its lines
+// after the first start with the indentation of the line it is inserted
+// at, and the tabs leading them become the editor's levels of
+// indentation, spaces where it indents with those.
+func (s *Snippet) Indented() *Snippet {
+	if s == nil || s.indented {
+		return s
+	}
+	c := *s
+	c.indented = true
+	return &c
+}
+
+// fitted is the snippet as inserted on a line that starts with indent, in
+// an editor whose level of indentation is unit.
+func (s *Snippet) fitted(indent, unit string) *Snippet {
+	if !s.indented || !strings.Contains(s.text, "\n") || indent == "" && unit == "\t" {
+		return s
+	}
+	stop := make(map[int]bool, len(s.fields))
+	for _, f := range s.fields {
+		stop[f.start] = true
+	}
+	var out strings.Builder
+	moved := make([]int, len(s.text)+1) // each offset of the text, in out
+	leading := false
+	for i := range len(s.text) {
+		// A line left empty stays so, unless the caret goes there.
+		if i > 0 && s.text[i-1] == '\n' {
+			leading = true
+			if s.text[i] != '\n' || stop[i] {
+				out.WriteString(indent)
+			}
+		}
+		moved[i] = out.Len()
+		if leading && s.text[i] == '\t' {
+			out.WriteString(unit)
+			continue
+		}
+		leading = false
+		out.WriteByte(s.text[i])
+	}
+	if strings.HasSuffix(s.text, "\n") {
+		out.WriteString(indent)
+	}
+	moved[len(s.text)] = out.Len()
+	c := &Snippet{text: out.String(), stops: s.stops, fields: slices.Clone(s.fields)}
+	for i := range c.fields {
+		c.fields[i].start, c.fields[i].end = moved[c.fields[i].start], moved[c.fields[i].end]
+	}
+	return c
+}
+
+// indentBefore is the white space the line of off starts with, up to off.
+func (ed *editor) indentBefore(off int) string {
+	r := &ed.view.text
+	before := r.Slice(r.LineStart(r.LineOf(off)), off)
+	return before[:len(before)-len(strings.TrimLeft(before, " \t"))]
+}
 
 // ParseSnippet parses the tab-stop subset of TextMate/LSP snippets:
 // $1 and ${1}, placeholders such as ${1:name}, and $0 for the final stop.
@@ -36,7 +97,7 @@ func (s *Snippet) Text() string { return s.text }
 // nested placeholders, variables, choices and transformations return an
 // error, as do conflicting defaults for the same number and invalid UTF-8.
 // Text is inserted literally, with CRLF normalized to LF, without adjusting
-// indentation. Parsing an unsupported server snippet lets the app offer a
+// indentation, unless the snippet is Indented. Parsing an unsupported server snippet lets the app offer a
 // plain-text completion instead.
 func ParseSnippet(source string) (*Snippet, error) {
 	if !utf8.ValidString(source) {
@@ -244,14 +305,19 @@ func (ed *editor) insertSnippetExtra(s *Snippet, edits, extra []Edit) bool {
 	// templates go, and what the extras change around them.
 	type step struct {
 		e    Edit
-		site int // the caret the template goes at, -1 for an extra edit
+		site int      // the caret the template goes at, -1 for an extra edit
+		s    *Snippet // the template, as it goes in there
 	}
 	all := make([]step, 0, len(targets)+len(extra))
 	for i, target := range targets {
-		all = append(all, step{Edit{Start: target.start(), End: target.end(), Text: s.text}, i})
+		at := s
+		if s.indented {
+			at = s.fitted(ed.indentBefore(target.start()), ed.indentUnit())
+		}
+		all = append(all, step{Edit{Start: target.start(), End: target.end(), Text: at.text}, i, at})
 	}
 	for _, e := range extra {
-		all = append(all, step{e, -1})
+		all = append(all, step{e, -1, nil})
 	}
 	// An edit of no range at an offset goes before one of a range there:
 	// an import added where a completion replaces lands above it.
@@ -279,7 +345,7 @@ func (ed *editor) insertSnippetExtra(s *Snippet, edits, extra []Edit) bool {
 		delta := 0
 		for _, p := range all {
 			if p.site >= 0 {
-				for _, f := range s.fields {
+				for _, f := range p.s.fields {
 					session.fields = append(session.fields, snippetField{id: f.id, start: p.e.Start + delta + f.start, end: p.e.Start + delta + f.end, site: p.site})
 				}
 			}

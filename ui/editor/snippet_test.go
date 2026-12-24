@@ -2,6 +2,7 @@ package editor
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -319,5 +320,47 @@ func TestSnippetPreservesPrimarySite(t *testing.T) {
 	ct.key(0, ui.KeyTab)
 	if got := ct.st.Cursor(); got != 5 {
 		t.Fatalf("next field scrolled to another site: %d", got)
+	}
+}
+
+func TestSnippetIndented(t *testing.T) {
+	source := "if ${1:ok} {\n\t$2\n\n}$0"
+	for _, test := range []struct {
+		name, before, want string
+		indent             IndentStyle
+	}{
+		{"tabs", "\t\tx|", "\t\txif [ok] {\n\t\t\t\n\n\t\t}", IndentTabs},
+		{"spaces", "  x|", "  xif [ok] {\n      \n\n  }", IndentSpaces},
+		{"no indentation", "|", "if [ok] {\n    \n\n}", IndentSpaces},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ct := newEditorTest(t, "", test.before)
+			ct.st.Indent, ct.st.TabSize = test.indent, 4
+			ct.tt.Frame()
+			ct.st.InsertSnippet(snippetFor(t, source).Indented())
+			ct.want(test.want)
+			// The stop on the line of its own is behind its indentation.
+			ct.key(0, ui.KeyTab)
+			ct.typ("y")
+			if line := ct.st.Buffer.Line(1); strings.TrimLeft(line, " \t") != "y" || line == "y" {
+				t.Fatalf("second stop is on %q", line)
+			}
+			ct.run(Undo)
+			ct.run(Undo)
+			ct.want(test.before)
+		})
+	}
+	// Without it the text goes in as it is.
+	ct := newEditorTest(t, "", "\t|")
+	ct.st.InsertSnippet(snippetFor(t, "a\nb$0"))
+	ct.want("\ta\nb|")
+}
+
+func TestSnippetIndentedAtSeveralCarets(t *testing.T) {
+	ct := newEditorTest(t, "", "|\n\t|")
+	ct.st.InsertSnippet(snippetFor(t, "a\n$1\nb").Indented())
+	ct.typ("x")
+	if got := ct.st.Buffer.String(); got != "a\nx\nb\n\ta\n\tx\n\tb" {
+		t.Fatalf("text = %q", got)
 	}
 }

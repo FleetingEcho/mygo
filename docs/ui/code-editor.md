@@ -653,6 +653,11 @@ Supports `$1`, `${1}`, `${1:default}`, mirrored stops, escaped `$`, `{`, `}`,
 `\`, and final stop `$0`. Tab visits stops in numeric order (with `0` last),
 Shift+Tab goes back, and Escape exits snippet mode.
 
+A snippet of several lines goes in as written. `snippet.Indented()` fits it to
+where it is inserted instead: the lines after the first take the indentation of
+the line they are inserted at, and their leading tabs become the editor's
+levels of indentation.
+
 ## Styling
 
 ### Themes
