@@ -40,6 +40,7 @@ type options struct {
 	noInvisibles        bool
 	wrapGuides          []int
 	indentGuides        bool
+	noWordOccurrences   bool
 	stickyScroll        bool
 	scrollPastEnd       bool
 	scrollMargin        int

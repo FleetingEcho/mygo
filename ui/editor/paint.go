@@ -344,7 +344,7 @@ func (ed *editor) prepare(f *frame) {
 		if s := t.Slice(p.start(), p.end()); strings.TrimSpace(s) != "" {
 			f.occurrence = s
 		}
-	case p.empty() && !PlainCaret:
+	case p.empty() && !PlainCaret && !ed.o.noWordOccurrences:
 		// A caret in a word lights its other occurrences, as a
 		// selection's does.
 		if a, z := wordAt(*t, p.head, ed.wordChars()); a < z && z-a <= 200 {

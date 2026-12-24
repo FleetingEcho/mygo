@@ -33,4 +33,19 @@ func TestWordOccurrences(t *testing.T) {
 	if f.occurrence != "" {
 		t.Fatalf("the whitespace at the caret lit %q", f.occurrence)
 	}
+	// An app lighting names by itself turns off those of a caret alone.
+	ct.st.NoWordOccurrences = true
+	ct.st.Refresh()
+	ct.st.Select(9, 9)
+	f = &frame{first: 0, last: 1}
+	ed.prepare(f)
+	if f.occurrence != "" {
+		t.Fatalf("the word at the caret lit %q with NoWordOccurrences", f.occurrence)
+	}
+	ct.st.Select(9, 12)
+	f = &frame{first: 0, last: 1}
+	ed.prepare(f)
+	if f.occurrence != "foo" {
+		t.Fatalf("the selection lit %q with NoWordOccurrences", f.occurrence)
+	}
 }

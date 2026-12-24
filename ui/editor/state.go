@@ -108,6 +108,11 @@ type State struct {
 	BracketColors bool
 	// NoActiveLine stops highlighting the text area of lines with a caret.
 	NoActiveLine bool
+	// NoWordOccurrences stops a caret in a word from lighting the other
+	// places the same word is written, for an app that lights what the name
+	// under it means instead, as TextBackgrounds of what a language server
+	// answers. The occurrences of a selection still show.
+	NoWordOccurrences bool
 	// CursorShape is the shape of the carets: bars by default, blocks
 	// over the character after them, as Vim's normal mode has,
 	// underlines, as its pending operators do, or none to hide them.
@@ -416,7 +421,7 @@ func (st *State) options() options {
 	return options{
 		readOnly: st.ReadOnly, font: st.Font, lineHeight: st.LineHeight, tabSize: st.TabSize, indent: st.Indent,
 		wrap: st.SoftWrap, wrapColumn: st.WrapColumn, wrapIndent: st.WrapIndent, textAlign: st.TextAlign, lineNumbers: st.LineNumbers, whitespace: st.Whitespace,
-		noInvisibles: st.NoInvisibleCharacters, wrapGuides: st.WrapGuides, indentGuides: !st.NoIndentGuides, stickyScroll: !st.NoStickyScroll,
+		noInvisibles: st.NoInvisibleCharacters, noWordOccurrences: st.NoWordOccurrences, wrapGuides: st.WrapGuides, indentGuides: !st.NoIndentGuides, stickyScroll: !st.NoStickyScroll,
 		scrollPastEnd: !st.NoScrollPastEnd && !st.FitContent, scrollMargin: scrollMargin,
 		keepScrollbars: st.KeepScrollbars, hideScrollbars: st.NoScrollbars, noScrollbarCarets: st.NoScrollbarCarets, scrollbar: st.Scrollbar, scrollMarks: st.ScrollMarks,
 		autoClose: !st.NoAutoClose, noCommentAtEnd: st.NoExtendCommentsAtEnd,
