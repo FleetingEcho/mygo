@@ -155,3 +155,34 @@ func TestReleasePixelsWithLeavesWhatItCannot(t *testing.T) {
 		t.Error("a nil restore dropped the pixels")
 	}
 }
+
+// Image gives the picture of a scaled bitmap, for a copy it is made again from
+// once its pixels went.
+func TestBitmapImageMakesACopyToRestoreFrom(t *testing.T) {
+	var whole, small bytes.Buffer
+	if err := png.Encode(&whole, stripedImage(1024, 600, 3, 1)); err != nil {
+		t.Fatal(err)
+	}
+	bm, err := DecodeBitmapScaled(whole.Bytes(), 256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := bm.Image()
+	if img == nil || img.Bounds() != image.Rect(0, 0, 256, 150) {
+		t.Fatalf("the picture is %v", img)
+	}
+	if err := png.Encode(&small, img); err != nil {
+		t.Fatal(err)
+	}
+	pix := append([]byte(nil), bm.img.Pix...)
+	bm.ReleasePixelsWith(func() (image.Image, error) { return png.Decode(bytes.NewReader(small.Bytes())) })
+	if bm.img.Pix != nil {
+		t.Fatal("the bitmap kept its pixels")
+	}
+	if got := bm.Image().(*image.RGBA); !bytes.Equal(got.Pix, pix) {
+		t.Error("the copy makes other pixels")
+	}
+	if NewCanvas(8, 8).Bitmap().Image() != nil {
+		t.Error("a canvas has a picture in memory")
+	}
+}

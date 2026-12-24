@@ -277,7 +277,8 @@ needs them. A bitmap made of an image the app no longer keeps, or changed
 by `Update`, keeps them. `b.ReleasePixelsWith(restore)` drops them too,
 for a bitmap the app can make again itself (decoded with a decoder of its
 own, or by `DecodeBitmapScaled`): `restore` returns the picture upright,
-and one larger than the bitmap is shrunk to its size.
+and one larger than the bitmap is shrunk to its size. `b.Image()` gives
+the picture to encode a small copy of, to restore from without the file.
 
 ```go
 thumb, _ := ui.DecodeBitmapScaled(data, 256)

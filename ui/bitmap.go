@@ -185,6 +185,23 @@ func pngTooShort(data []byte) bool {
 	return uint64(h.w)*uint64(h.h) > most/bits
 }
 
+// Image returns the bitmap's picture as it was decoded, scaled and turned
+// upright, so that an app can encode a copy of its own: a small one to have
+// ReleasePixelsWith decode again, as for a DecodeBitmapScaled bitmap. It
+// shares the bitmap's pixels, which must not be changed, and making them
+// again if they were released is as slow as decoding. It is nil for a
+// canvas's bitmap and a frame of video that is not in memory.
+func (b *Bitmap) Image() image.Image {
+	if b.img.Scene != nil || b.img.Surface != nil {
+		return nil
+	}
+	pix := b.img.Pixels()
+	if len(pix) < 4*b.img.W*b.img.H {
+		return nil
+	}
+	return &image.RGBA{Pix: pix, Stride: 4 * b.img.W, Rect: image.Rect(0, 0, b.img.W, b.img.H)}
+}
+
 // ReleasePixels drops the CPU pixels of a bitmap, those of its picture and
 // of its smaller levels, keeping the copies a GPU renderer uploaded: the
 // bitmap draws as before. The pixels are made again when something needs
