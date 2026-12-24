@@ -83,7 +83,7 @@ func DiffView(d *DiffState) ui.Element {
 		}
 		d.eds[1].barsLater = true
 		d.sideEls[1] = d.eds[1].mount(c, nil, d.New, opts(1))
-		d.over = ui.Box().Placer(placedByEditor{})
+		d.over = ui.Box().Placer(diffOver{d})
 		for i := range d.eds {
 			if d.eds[i].c != nil {
 				d.bars[i] = ui.Box().Placer(placedByEditor{})
@@ -183,6 +183,23 @@ func (d *DiffState) tellView() {
 
 // diffMountHook, in tests, hears of the viewers mounted.
 var diffMountHook func(d *DiffState)
+
+// diffOver places what is over the lines again when what one of the parts
+// holds changed, as an annotation's content: the viewer around them is not laid
+// out for it, and the content would show only once something else had it so.
+type diffOver struct{ d *DiffState }
+
+func (diffOver) ContentSize() (float32, float32) { return 0, 0 }
+
+// Place has each part laid out where placeParts put it: one with nothing
+// changed in it is left as it is, so scrolling parts into view costs no more.
+func (o diffOver) Place(w, h float32) {
+	for _, n := range o.d.elems {
+		if n.pass == o.d.partsPass {
+			n.place(n.box.X, n.box.Y, n.box.W, n.box.H)
+		}
+	}
+}
 
 // diffPlacer places the sides of a diff viewer and what is over them.
 type diffPlacer struct{ d *DiffState }
@@ -644,7 +661,7 @@ func (d *DiffState) placeSeparators(ed *editor, x, width float32, side int) {
 			render(e, s)
 		})
 		y := float32(math.Round((top-ed.scrollY)*float64(ed.scaleOr1()))) / ed.scaleOr1()
-		n.el.Place(x, y, width, b.height)
+		n.place(x, y, width, b.height)
 	})
 }
 
@@ -752,7 +769,7 @@ func (d *DiffState) placeAnnotations(ed *editor, x float32, old bool) {
 			// current data reads it by Key.
 			e.Children(func() { d.RenderAnnotation(a) })
 		})
-		el.el.Place(x+ed.gutterW, float32(top-ed.scrollY), max(ed.r.W-ed.gutterW-ed.trackWidth(), 0), a.Height)
+		el.place(x+ed.gutterW, float32(top-ed.scrollY), max(ed.r.W-ed.gutterW-ed.trackWidth(), 0), a.Height)
 	}
 }
 
@@ -812,7 +829,7 @@ func (d *DiffState) placeHunkActions(ed *editor, x float32) {
 		render(e, &DiffHunkActions{Index: active, Hunk: hunk, d: d})
 	})
 	bw, bh := n.el.MeasureWithin(ed.r.W, v.lineHeight)
-	n.el.Place(x+ed.r.W-ed.trackWidth()-6-bw, float32(top-ed.scrollY)+2, bw, bh)
+	n.place(x+ed.r.W-ed.trackWidth()-6-bw, float32(top-ed.scrollY)+2, bw, bh)
 }
 
 // placeLineActions places what RenderLineActions makes at the right edge
@@ -873,7 +890,7 @@ func (d *DiffState) placeLineActions(ed *editor, x float32, side DiffSide) {
 			d.RenderLineActions(e, a)
 		})
 		bw, bh := n.el.MeasureWithin(ed.r.W, 1e30)
-		n.el.Place(x+ed.r.W-ed.trackWidth()-6-bw, float32(top-ed.scrollY)+2, bw, bh)
+		n.place(x+ed.r.W-ed.trackWidth()-6-bw, float32(top-ed.scrollY)+2, bw, bh)
 	}
 }
 
@@ -916,7 +933,7 @@ func (d *DiffState) placeGutterButton(ed *editor, x float32, side DiffSide) {
 		e.Style(style.Cursor(style.CursorPointer)).OnClick(func() { d.OnGutterButton(line) })
 		render(e, line)
 	})
-	n.el.Place(x+2, float32(g.rows-ed.scrollY)+2, 16, v.lineHeight-4)
+	n.place(x+2, float32(g.rows-ed.scrollY)+2, 16, v.lineHeight-4)
 }
 
 // followBuffers has the viewer show Old and New as they are now, when
