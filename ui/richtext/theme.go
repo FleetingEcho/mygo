@@ -60,6 +60,11 @@ type Theme struct {
 	TableBorder, TableHeaderBackground style.Color
 	TableCellPadding                   [2]float32
 	TableSpacing                       float32
+	// TableFill has a table span the editor's width, as a web page's
+	// table 100% wide: the room its columns leave is shared among them in
+	// proportion to their widths. Without it a table is as wide as its
+	// cells.
+	TableFill bool
 
 	// Headings are the styles of headings of levels 1 to 6.
 	Headings [6]HeadingStyle
@@ -77,6 +82,10 @@ type Theme struct {
 	// Indent is how far a level of a list or of indentation goes, in ems,
 	// a list's markers in that room: 1.7.
 	Indent float32
+	// TaskInset moves task text this many ems past the list indent.
+	// The check box takes the first em, so positive values below one
+	// count as one. Zero keeps the check box in the list indent.
+	TaskInset float32
 	// Marker colors the bullets and numbers of lists, the Text color by
 	// default. Checkbox fills the boxes of tasks done, and Checkmark draws
 	// their checks: white.
@@ -85,6 +94,9 @@ type Theme struct {
 	// (3), and QuoteText their text, the Muted color by default.
 	QuoteBar, QuoteText style.Color
 	QuoteBarWidth       float32
+	// QuoteIndent is how far a level of quotation goes, in ems, its bar
+	// at its start: three quarters of Indent when zero.
+	QuoteIndent float32
 	// RuleColor draws horizontal rules, RuleWidth DIPs thick (1).
 	RuleColor style.Color
 	RuleWidth float32

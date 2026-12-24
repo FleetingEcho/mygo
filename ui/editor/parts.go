@@ -42,10 +42,14 @@ type parts struct {
 	queryIn                               *ui.TextInputElement
 	goIn                                  ui.Element
 	caretAnchor, hoverAnchor, popupAnchor ui.Element
-	popupPanel                            ui.Element
-	focusGoTo                             bool
-	hoverWait, hoverHide                  func()
-	hoverAsked                            int
+	// markAnchor covers the gutter mark under the pointer and shows its
+	// Tooltip, markTipText.
+	markAnchor           ui.Element
+	markTipText          *ui.Signal[string]
+	popupPanel           ui.Element
+	focusGoTo            bool
+	hoverWait, hoverHide func()
+	hoverAsked           int
 
 	palOpen, symOpen, renameOpen *ui.Signal[bool]
 	palText, symText, renameText *ui.Signal[string]
@@ -205,6 +209,8 @@ func (ed *editor) mountParts(c *ui.Context) {
 	// The anchors the popovers attach to: a box a DIP wide at the text.
 	anchor := func() ui.Element { return ui.Box() }
 	p.caretAnchor, p.hoverAnchor, p.popupAnchor = anchor(), anchor(), anchor()
+	p.markTipText = ui.NewSignal("")
+	p.markAnchor = anchor().Tooltip(p.markTipText)
 	p.sigAnchor, p.actAnchor = anchor(), anchor()
 	ui.Popover(p.sigAnchor, p.sigOpen, func(panel ui.Element) {
 		panel.Role(ui.RoleTooltip).KeepFocus()
@@ -590,6 +596,7 @@ func (ed *editor) placeParts(w, h float32) {
 			ed.hover.close()
 		}
 	}
+	ed.placeMarkTip()
 	at(p.caretAnchor, ed.complete.at, ed.complete.open())
 	if a := ed.hover.anchor; ed.hover.shown && a != nil {
 		p.hoverAnchor.Place(a.bounds.X, a.bounds.Y, a.bounds.W, a.bounds.H)

@@ -77,6 +77,9 @@ func tableSig(t Text, a, z int) uint64 {
 			mix(uint64(c))
 		}
 		mix(uint64(p.style.Row))
+		mix(uint64(p.style.List))
+		mix(uint64(p.style.Indent))
+		mix(uint64(p.style.quoteDepth()))
 		return i < min(z, a+measuredRows-1)
 	})
 	return h
@@ -184,6 +187,8 @@ func (ed *editor) workColumns(t Text, p, a, z int, width float32) *tableSpan {
 		want[k] = max(want[k]+2*padX, lk.size*minColumnWidth)
 		sum += want[k]
 	}
+	// The rows are laid out within their indentation, their list's marker
+	// and their quotations' bars, as the text of other paragraphs is.
 	leftInset, rightInset := lk.insets(seqAt(t.seq(), a).style)
 	avail := max(width-leftInset-rightInset-1, 1)
 	opts := ed.opts.TableLayout
@@ -217,6 +222,11 @@ func (ed *editor) workColumns(t Text, p, a, z int, width float32) *tableSpan {
 		fitColumns(out, avail, minW)
 	case sum <= avail:
 		copy(out, want)
+		if lk.TableFill {
+			for k := range out {
+				out[k] += (avail - sum) * want[k] / sum
+			}
+		}
 	case opts.Mode == TableWidthFill && avail < minW*float32(n):
 		for k := range out {
 			out[k] = minW
@@ -278,7 +288,7 @@ func (ed *editor) naturalWidths(t Text, q int) []float32 {
 	var spans []text.Span
 	end := 0
 	off, at := 0, 0
-	for _, r := range para.runs {
+	for r := range eachRun(para.runs) {
 		if at >= para.n {
 			break
 		}
@@ -322,7 +332,7 @@ func (ed *editor) naturalWidths(t Text, q int) []float32 {
 // naturalCells are a row's cells' widths on one line, for the runs and
 // style they were measured for.
 type naturalCells struct {
-	runs   *attrRun
+	runs   *seq[attrRun]
 	nruns  int
 	style  ParagraphStyle
 	gen    uint32

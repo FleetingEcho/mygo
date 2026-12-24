@@ -120,10 +120,7 @@ func bridgeTints(ct *Theme, color style.Color) (line, gutter style.Color) {
 	if isDark(ct.Background) {
 		l, g = 0.2, 0.15
 	}
-	bg := ct.Background
-	if bg.A == 0 {
-		bg = style.RGB(255, 255, 255)
-	}
+	bg := ct.baseBackground()
 	return ct.tint(mixLab(bg, color, l)), ct.tint(mixLab(bg, color, g))
 }
 
@@ -176,9 +173,13 @@ func (d *DiffState) mountBridge() ui.Element {
 		if !d.unaligned() {
 			return
 		}
-		if ct := d.eds[1].theme; ct != nil && ct.Background.A > 0 {
+		if ct := d.eds[1].theme; ct != nil {
 			if !ct.Transparent {
-				p.Fill(r, ct.Background, 0)
+				bg := ct.Background
+				if bg.A == 0 {
+					bg = p.Theme().Background
+				}
+				p.Fill(r, bg, 0)
 			}
 		} else {
 			p.Fill(r, p.Theme().Background, 0)

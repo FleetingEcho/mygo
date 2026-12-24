@@ -508,9 +508,6 @@ func (ed *editor) hoverAnnotationButton(x, y float32) (changed bool) {
 		ed.annotationTipX = ed.annotationW - lineAnnotationActionWidth*float32(index+1) + 14
 		ed.annotationTipRow = float32(ed.view.heights.geometry(annotation.Line).rows - ed.scrollY)
 	}
-	if tip == "" {
-		tip = ed.gutterMarkTip(x, y)
-	}
 	if tip == ed.annotationTip {
 		return false
 	}
@@ -519,33 +516,6 @@ func (ed *editor) hoverAnnotationButton(x, y float32) (changed bool) {
 		ed.c.After(annotationTipDelay, ed.update)
 	}
 	return true
-}
-
-// gutterMarkTip is the tooltip of the gutter mark under x, y, and places the
-// card beside it. It is empty where there is none.
-func (ed *editor) gutterMarkTip(x, y float32) string {
-	if len(ed.o.gutterMarks) == 0 || x < ed.annotationW || x > ed.annotationW+ed.markWidth()+6 {
-		return ""
-	}
-	_, cy := ed.toContent(x, y)
-	line := ed.view.heights.lineAt(cy)
-	geometry := ed.view.heights.geometry(line)
-	if cy < geometry.rows || cy >= geometry.below {
-		return ""
-	}
-	onDot := false
-	if ed.lineHasIconAndBookmark(line) {
-		from, _ := ed.bookmarkDotZone()
-		onDot = x >= ed.annotationW+3+from-2
-	}
-	for _, m := range ed.o.gutterMarks {
-		if m.Line == line && m.Tooltip != "" && (!ed.lineHasIconAndBookmark(line) || onDot == (m.Icon == GutterBookmark)) {
-			ed.annotationTipX = ed.annotationW + 3 + ed.view.lineHeight*0.3
-			ed.annotationTipRow = float32(geometry.rows - ed.scrollY)
-			return m.Tooltip
-		}
-	}
-	return ""
 }
 
 // annotationTipDue reports whether the button's name shows now.

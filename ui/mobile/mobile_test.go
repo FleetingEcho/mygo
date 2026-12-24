@@ -211,6 +211,47 @@ func TestWheel(t *testing.T) {
 	}
 }
 
+// A screen reader reads a wheel's item and where it is among them, and
+// steps it with a slider's keys, which its swipes up and down send: the
+// one that raises a slider, Right, or Left right to left, to the next
+// item.
+func TestWheelScreenReader(t *testing.T) {
+	for _, d := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		v := ui.NewSignal(2)
+		tt := ui.NewTester(func() {
+			Wheel(v, []string{"a", "b", "c", "d"}).Label("Size")
+		}, 200, 180)
+		tt.SetDirection(d)
+		tt.Frame()
+		read := func(want string, now float64) {
+			t.Helper()
+			n, ok := tt.AccessNamed("Size")
+			if !ok || n.Value != want || n.Min != 0 || n.Max != 3 || n.Now != now {
+				t.Errorf("%v: the wheel reads %q, %v of %v to %v; want %q, %v of 0 to 3", d, n.Value, n.Now, n.Min, n.Max, want, now)
+			}
+		}
+		read("c", 2)
+		next, prev := ui.KeyRight, ui.KeyLeft
+		if d == ui.RightToLeft {
+			next, prev = prev, next
+		}
+		tt.Key(0, ui.KeyTab)
+		tt.Key(0, next)
+		tt.Frame()
+		if v.Peek() != 3 {
+			t.Errorf("%v: stepped up from c: item %d", d, v.Peek())
+		}
+		read("d", 3)
+		tt.Key(0, prev)
+		tt.Key(0, prev)
+		tt.Frame()
+		if v.Peek() != 1 {
+			t.Errorf("%v: stepped down twice from d: item %d", d, v.Peek())
+		}
+		read("b", 1)
+	}
+}
+
 // The pointer spins a wheel as a finger does, and a click on an item
 // chooses it.
 func TestWheelPointer(t *testing.T) {
@@ -747,7 +788,9 @@ func TestSwipeRowRounded(t *testing.T) {
 	}
 	img := tt.Image()
 	k := img.Bounds().Dx() / 300
-	corner, middle := img.RGBAAt(298*k, 1*k), img.RGBAAt(260*k, 30*k)
+	// The tile's color above its label, whose glyphs its middle may show.
+	tile, _ := tt.Find("Delete")
+	corner, middle := img.RGBAAt(298*k, 1*k), img.RGBAAt(int(tile.X+tile.W/2)*k, int(tile.Y+4)*k)
 	if corner == middle {
 		t.Errorf("the row's corner shows the tile's color %v", middle)
 	}
@@ -755,7 +798,6 @@ func TestSwipeRowRounded(t *testing.T) {
 		t.Errorf("the tile's middle is %v, not its Danger color", middle)
 	}
 	// The tile stands apart from the face as from the row's edge.
-	tile, _ := tt.Find("Delete")
 	face := 300 + ui.Untrack(s.offset().Get)
 	if gap, edge := tile.X-face, 300-(tile.X+tile.W); gap < swipeTileInset-0.5 || gap > edge+0.5 || gap < edge-0.5 {
 		t.Errorf("the tile %v: %v from the face, %v from the row's edge", tile, gap, edge)
@@ -1016,6 +1058,46 @@ func TestPageViewRightToLeft(t *testing.T) {
 		if x := at(0); page.Peek() != 0 || abs(x) > 0.5 {
 			t.Errorf("whole %v: let go past the first page: page %d at %v", whole, page.Peek(), x)
 		}
+	}
+}
+
+// A PageView whose pages give an element a direction of its own (as media
+// controls kept left to right in a right-to-left window) builds its pages
+// once and lays that element out in its own direction.
+func TestPageViewChildDirection(t *testing.T) {
+	page := ui.NewSignal(0)
+	builds := 0
+	tt := ui.NewTester(func() {
+		PageView(page, 2, func(i int) {
+			builds++
+			if builds > 20 {
+				return
+			}
+			if i == 0 {
+				ui.Row().Direction(ui.LeftToRight).Style(style.Width(200), style.Height(40)).Children(func() {
+					ui.Box().Label("play").Style(style.Width(40), style.Height(20))
+					ui.Box().Label("next").Style(style.Width(40), style.Height(20))
+				})
+			} else {
+				ui.Box().Label("p1").Style(style.Width(style.Fill), style.Height(style.Fill))
+			}
+		})
+	}, 400, 300)
+	tt.Frame()
+	if builds != 2 {
+		t.Fatalf("ltr: built %d pages, want 2", builds)
+	}
+	tt.SetDirection(ui.RightToLeft)
+	if builds != 4 {
+		t.Fatalf("after rtl: built %d pages, want 4", builds)
+	}
+	play, ok1 := tt.Find("play")
+	next, ok2 := tt.Find("next")
+	if !ok1 || !ok2 {
+		t.Fatalf("controls missing: play=%v next=%v", ok1, ok2)
+	}
+	if play.X >= next.X {
+		t.Errorf("ltr controls in rtl PageView: play at %v, next at %v; want play left of next", play.X, next.X)
 	}
 }
 

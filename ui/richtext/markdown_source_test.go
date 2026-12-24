@@ -319,7 +319,7 @@ func firstRichDifference(got, want Text) string {
 	difference := "no internal difference found"
 	seqEach(got.seq(), 0, func(i int, paragraph *richPara) bool {
 		other := seqAt(want.seq(), i)
-		if paragraph.style != other.style || paragraph.n != other.n || !slices.Equal(paragraph.runs, other.runs) {
+		if paragraph.style != other.style || paragraph.n != other.n || !slices.Equal(flatRuns(paragraph.runs), flatRuns(other.runs)) {
 			difference = fmt.Sprintf("internal paragraph %d: got n=%d style=%+v runs=%+v; want n=%d style=%+v runs=%+v", i, paragraph.n, paragraph.style, paragraph.runs, other.n, other.style, other.runs)
 			return false
 		}

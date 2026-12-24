@@ -103,10 +103,10 @@ func (ed *editor) objectBox(at *Attachment, size, width float32) ObjectBox {
 // displayAlone reports whether a paragraph holds display math or a table of
 // contents and nothing else, which is centered or fills the line.
 func displayAlone(para *richPara) (ObjectKind, bool) {
-	if para.n != 1 || len(para.runs) == 0 || para.runs[0].a.Attachment == nil {
+	if para.n != 1 || seqLen(para.runs) == 0 || seqAt(para.runs, 0).a.Attachment == nil {
 		return 0, false
 	}
-	k := para.runs[0].a.Attachment.Kind
+	k := seqAt(para.runs, 0).a.Attachment.Kind
 	return k, k == DisplayMathObject || k == ContentsObject
 }
 

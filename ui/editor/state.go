@@ -42,6 +42,15 @@ type State struct {
 	// start: as far in as the line by default, at the text's left edge
 	// with WrapIndentNone, or a level deeper with WrapIndentDeeper.
 	WrapIndent WrapIndent
+	// TextAlign places the rows of lines in the editor's width, or in
+	// WrapColumn columns when narrower: Start (the default), Center or
+	// End, as a word processor aligns paragraphs; SpaceBetween justifies
+	// them, widening the spaces between the words of each row of a
+	// wrapped line but its last, and not of a row with right-to-left
+	// text. The spaces a row ends with do not count.
+	// A row wider than the room stays at the start. Indent guides do not
+	// show while the text is not at the start.
+	TextAlign style.Alignment
 	// LineNumbers shows the numbers of lines in the gutter, absolute by
 	// default.
 	LineNumbers LineNumbers
@@ -60,6 +69,12 @@ type State struct {
 	// Whitespace says where spaces and tabs show as dots and arrows:
 	// within selections by default.
 	Whitespace Whitespace
+	// Invisible characters, as zero-width spaces and the controls of
+	// bidirectional text that Trojan Source hides code with, show as a
+	// space in a box of the theme's Warning color, which reorders
+	// nothing, and spaces other than U+0020 are outlined;
+	// NoInvisibleCharacters shows them as the text's font does.
+	NoInvisibleCharacters bool
 	// WrapGuides draws guides at these columns, as 80 and 100.
 	WrapGuides []int
 	// NoIndentGuides hides the lines that show indentation levels.
@@ -97,6 +112,10 @@ type State struct {
 	// over the character after them, as Vim's normal mode has,
 	// underlines, as its pending operators do, or none to hide them.
 	CursorShape CursorShape
+	// SmoothCaret glides focused carets over short movements within the
+	// view. Editing and selection drags move them immediately, as does
+	// the desktop's reduced motion preference.
+	SmoothCaret bool
 	// FitContent makes the editor as high as its lines, to show in a
 	// scroll view or a list, rather than scrolling them itself. The
 	// containers around it scroll it: its find bar and go to line bring
@@ -123,6 +142,10 @@ type State struct {
 	// fields follow the theme's; its TrackWidth, 0, is 10 DIPs unless the
 	// theme's style sets one, as the editor's bar has always been.
 	Scrollbar ScrollbarStyle
+	// ScrollMarks adds app marks, such as bookmarks, to the vertical
+	// scroll bar while it has room to scroll. The first 2,000 marks draw
+	// in order, beneath diagnostics and the thumb.
+	ScrollMarks []ScrollMark
 	// Placeholder shows while the buffer is empty.
 	Placeholder string
 	// Label names the editor for assistive technology.
@@ -195,16 +218,19 @@ type State struct {
 	// own.
 	ContextMenu func(m *ui.Menu)
 	// GutterMarks marks lines in the gutter, as breakpoints or
-	// bookmarks: a dot of their color.
+	// bookmarks: a dot of their color, or their Icon.
 	GutterMarks []GutterMark
-	// GutterBookmarkColumn reserves a column at the gutter's left for
-	// GutterBookmark marks, so it is there before the first one is set.
-	GutterBookmarkColumn bool
-	// GutterMarkHint, when not clear, is the color a faint GutterBookmark
-	// shows in on the line under the pointer that has no mark yet.
-	GutterMarkHint style.Color
-	// OnGutterMarkClick is called for a click in the mark columns, before
-	// OnGutterClick, which the rest of the number's width keeps.
+	// GutterMarkColumn keeps the room of the gutter's icon column from
+	// the start, so the text does not move when the first icon is set, as
+	// a code editor's glyph margin does.
+	GutterMarkColumn bool
+	// GutterMarkHint, when its Color is set, shows on the line under the
+	// pointer in the gutter that has no mark, offering one, as a faint
+	// bookmark or breakpoint: its Icon in its Color, and its Tooltip over
+	// it ("Add bookmark"). Its Line is not used.
+	GutterMarkHint GutterMark
+	// OnGutterMarkClick is called for a click in the icon column, before
+	// OnGutterClick, which the rest of the gutter keeps.
 	OnGutterMarkClick func(line int)
 	// LineAnnotationWidth reserves room for SetLineAnnotations to the left
 	// of the line numbers. Zero hides the annotation column; on a narrow
@@ -354,31 +380,14 @@ const (
 type GutterMark struct {
 	Line  int
 	Color style.Color
-	// Icon is the shape drawn in Color; the zero value is a dot. The
-	// gutter widens to make room for an icon, as for a dot with no line
-	// numbers.
+	// Icon is the shape drawn in Color; the zero value is a dot. The gutter
+	// widens to make room for an icon.
 	Icon GutterIcon
-	// Tooltip shows in a card beside the mark while the pointer rests on
-	// it, one line of the card to each line of the text.
+	// Tooltip shows by the mark while the pointer rests on it, as an
+	// element's tooltip does (ui.Element.Tooltip), and describes it to
+	// assistive technology.
 	Tooltip string
 }
-
-// GutterIcon is the shape of a GutterMark.
-type GutterIcon uint8
-
-const (
-	// GutterDot is a plain dot, as of a bookmark or a breakpoint.
-	GutterDot GutterIcon = iota
-	// GutterError is a disc with a cross, as of an error.
-	GutterError
-	// GutterWarning is a triangle with an exclamation mark.
-	GutterWarning
-	// GutterInfo is a disc with an i, as of information.
-	GutterInfo
-	// GutterBookmark is a ribbon, as of a bookmark. It has a column of its
-	// own, left of the others.
-	GutterBookmark
-)
 
 // LineBackground fills lines First to Last, from 0, with Color. The lines
 // are those of the text when it is set: an edit adding or removing lines
@@ -406,17 +415,21 @@ func (st *State) options() options {
 	}
 	return options{
 		readOnly: st.ReadOnly, font: st.Font, lineHeight: st.LineHeight, tabSize: st.TabSize, indent: st.Indent,
-		wrap: st.SoftWrap, wrapColumn: st.WrapColumn, wrapIndent: st.WrapIndent, lineNumbers: st.LineNumbers, whitespace: st.Whitespace,
-		wrapGuides: st.WrapGuides, indentGuides: !st.NoIndentGuides, stickyScroll: !st.NoStickyScroll,
+		wrap: st.SoftWrap, wrapColumn: st.WrapColumn, wrapIndent: st.WrapIndent, textAlign: st.TextAlign, lineNumbers: st.LineNumbers, whitespace: st.Whitespace,
+		noInvisibles: st.NoInvisibleCharacters, wrapGuides: st.WrapGuides, indentGuides: !st.NoIndentGuides, stickyScroll: !st.NoStickyScroll,
 		scrollPastEnd: !st.NoScrollPastEnd && !st.FitContent, scrollMargin: scrollMargin,
-		keepScrollbars: st.KeepScrollbars, hideScrollbars: st.NoScrollbars, noScrollbarCarets: st.NoScrollbarCarets, scrollbar: st.Scrollbar,
-		autoClose: !st.NoAutoClose, noCommentAtEnd: st.NoExtendCommentsAtEnd, folding: !st.NoFolding, keepFoldMarkers: st.KeepFoldMarkers, bracketColors: st.BracketColors, activeLine: !st.NoActiveLine, cursorShape: st.CursorShape, fitContent: st.FitContent,
+		keepScrollbars: st.KeepScrollbars, hideScrollbars: st.NoScrollbars, noScrollbarCarets: st.NoScrollbarCarets, scrollbar: st.Scrollbar, scrollMarks: st.ScrollMarks,
+		autoClose: !st.NoAutoClose, noCommentAtEnd: st.NoExtendCommentsAtEnd,
+		folding: !st.NoFolding, keepFoldMarkers: st.KeepFoldMarkers,
+		bracketColors: st.BracketColors, activeLine: !st.NoActiveLine, cursorShape: st.CursorShape, fitContent: st.FitContent,
+		smoothCaret: st.SmoothCaret,
 		placeholder: st.Placeholder, label: st.Label, theme: st.Theme, bindings: st.Bindings, multiCursorModifier: st.MultiCursorModifier, snippets: st.Snippets, gutterMarks: st.GutterMarks,
-		backgrounds: st.LineBackgrounds, textBgs: st.TextBackgrounds, semantic: st.SemanticTokens, diffBase: st.DiffBase, changeColumn: st.ChangeColumn, onCompletion: st.OnCompletion, onHover: st.OnHover, onSignatureHelp: st.OnSignatureHelp, onCodeActions: st.OnCodeActions, onRename: st.OnRename, symbols: st.Symbols, onDefinition: st.OnDefinition,
+		backgrounds: st.LineBackgrounds, textBgs: st.TextBackgrounds, semantic: st.SemanticTokens, diffBase: st.DiffBase, changeColumn: st.ChangeColumn, onCompletion: st.OnCompletion, onHover: st.OnHover, onDefinition: st.OnDefinition,
+		onSignatureHelp: st.OnSignatureHelp, onCodeActions: st.OnCodeActions, onRename: st.OnRename, symbols: st.Symbols,
 		hoverDelay: st.HoverDelay, noPointerHover: st.NoPointerHover,
 		lineAnnotationWidth: st.LineAnnotationWidth, onLineAnnotationResize: st.OnLineAnnotationResize,
 		noDefinitionClick: st.NoDefinitionClick, noDefinitionLink: st.NoDefinitionLink,
-		onGutterClick: st.OnGutterClick, bookmarkColumn: st.GutterBookmarkColumn, markHint: st.GutterMarkHint, onMarkClick: st.OnGutterMarkClick, contextMenu: st.ContextMenu, onInput: st.OnInput, noInputMethod: st.NoInputMethod, minDigits: gutterDigits(st.GutterDigits), gutterPad: st.GutterPadding,
+		onGutterClick: st.OnGutterClick, markColumn: st.GutterMarkColumn, markHint: st.GutterMarkHint, onMarkClick: st.OnGutterMarkClick, contextMenu: st.ContextMenu, onInput: st.OnInput, noInputMethod: st.NoInputMethod, minDigits: gutterDigits(st.GutterDigits), gutterPad: st.GutterPadding,
 		renderFindBar: st.RenderFindBar, renderGoToLine: st.RenderGoToLine,
 		renderCompletions: st.RenderCompletions, renderHover: st.RenderHover,
 		renderPalette: st.RenderPalette, renderSymbols: st.RenderSymbols, renderSignature: st.RenderSignature,
@@ -514,7 +527,7 @@ func (st *State) Insert(text string) {
 // something.
 func (st *State) Run(cmd Command) bool {
 	st.ensure()
-	ok := st.ed.retry(func() bool { return st.ed.run(cmd) })
+	ok := st.ed.runRetried(cmd)
 	if ok {
 		st.ed.update()
 	}
@@ -733,7 +746,7 @@ func (st *State) OffsetAt(p ui.Point) (int, bool) {
 		return 0, false
 	}
 	row := &l.rows[ri]
-	if cx > row.indent+row.width+v.charWidth/2 {
+	if cx > row.indent+row.width+v.charWidth/2 || (v.align != style.Start && cx < row.indent-v.charWidth/2) {
 		return 0, false
 	}
 	d := v.dispAt(l, row, cx)

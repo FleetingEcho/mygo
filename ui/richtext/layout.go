@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
-	"unsafe"
 
 	"github.com/egoist/mygo/internal/rope"
 	"github.com/egoist/mygo/internal/text"
@@ -67,7 +66,7 @@ func (pv *paraView) solid() bool { return pv.block || pv.stood }
 
 // layKey is what a paragraph's layout is made of.
 type layKey struct {
-	runs      *attrRun
+	runs      *seq[attrRun]
 	nruns, n  int
 	style     ParagraphStyle
 	compose   string
@@ -296,6 +295,14 @@ func body(st ParagraphStyle) bool {
 	return st.Heading == 0 && st.List == NoList && !st.CodeBlock && !st.Rule && st.Callout == "" && st.Row == NoRow
 }
 
+// quoteIndent is how far a level of quotation goes, in DIPs.
+func (lk *look) quoteIndent() float32 {
+	if lk.QuoteIndent > 0 {
+		return lk.size * lk.QuoteIndent
+	}
+	return lk.indent * 0.75
+}
+
 // insets returns the room left and right of a paragraph's text: its
 // indentation, its list's marker, a quotation's bar, a block of code's
 // padding.
@@ -304,8 +311,11 @@ func (lk *look) insets(st ParagraphStyle) (left, right float32) {
 	if st.List != NoList {
 		left += lk.indent
 	}
+	if st.List == Tasks {
+		left += lk.taskInset()
+	}
 	if st.Quote {
-		left += lk.indent * 0.75 * float32(st.quoteDepth())
+		left += lk.quoteIndent() * float32(st.quoteDepth())
 	}
 	if st.CodeBlock {
 		left += lk.size * lk.CodeBlockPadding[0]
@@ -316,6 +326,15 @@ func (lk *look) insets(st ParagraphStyle) (left, right float32) {
 		right += lk.size * lk.CalloutPadding[0]
 	}
 	return left, right
+}
+
+// taskInset reserves at least one em for the check box when the task
+// leaves the list indent empty.
+func (lk *look) taskInset() float32 {
+	if lk.TaskInset <= 0 {
+		return 0
+	}
+	return lk.size * max(1, lk.TaskInset)
 }
 
 // context returns what paragraph p's neighbors in t make of it.
@@ -626,12 +645,10 @@ func (ed *editor) view(p int, width float32) *paraView {
 	return pv
 }
 
-// fingerprint returns what of a paragraph its layout follows.
-func fingerprint(para *richPara) (*attrRun, int) {
-	if len(para.runs) == 0 {
-		return nil, 0
-	}
-	return unsafe.SliceData(para.runs), len(para.runs)
+// fingerprint returns what of a paragraph its layout follows: its runs,
+// which a new version of the paragraph has new ones of where they changed.
+func fingerprint(para *richPara) (*seq[attrRun], int) {
+	return para.runs, seqLen(para.runs)
 }
 
 // keyOf returns what paragraph p's layout at width is made of.
@@ -715,7 +732,7 @@ func (ed *editor) layout(pv *paraView, p int, para *richPara, width float32) {
 	if k.compose != "" {
 		cAt = k.composeAt
 	}
-	for _, r := range para.runs {
+	for r := range eachRun(para.runs) {
 		if at >= para.n {
 			break
 		}

@@ -28,6 +28,7 @@ type frame struct {
 	bracketsOK  bool
 	caretsOn    bool
 	activeLines map[int]bool
+	primaryLine int
 	activeGuide struct{ level, from, to int }
 	colors      runColors
 	rects       []ui.Rect
@@ -60,6 +61,7 @@ func (ed *editor) layout(w, h, scale float32) {
 	} else {
 		v.setWrap(wrap, ed.textWidth())
 	}
+	v.setAlign(ed.o.textAlign, ed.textWidth())
 	if wrap {
 		// Wrapped lines fit: nothing is sideways.
 		ed.scrollX, ed.unclampedX = 0, 0
@@ -87,8 +89,28 @@ func (ed *editor) textWidth() float32 {
 	return float32(math.Floor(float64(max(w, v.charWidth*8))))
 }
 
+func spansSorted(spans []lineSpan) bool {
+	for i := 1; i < len(spans); i++ {
+		if spans[i].from < spans[i-1].from {
+			return false
+		}
+	}
+	return true
+}
+
+func spansMerged(spans []lineSpan) bool {
+	for i := 1; i < len(spans); i++ {
+		if spans[i].from <= spans[i-1].to+1 {
+			return false
+		}
+	}
+	return true
+}
+
 func mergeSpans(spans []lineSpan) []lineSpan {
-	slices.SortFunc(spans, func(a, b lineSpan) int { return a.from - b.from })
+	if !spansSorted(spans) {
+		slices.SortFunc(spans, func(a, b lineSpan) int { return a.from - b.from })
+	}
 	out := spans[:0]
 	for _, s := range spans {
 		if n := len(out); n > 0 && s.from <= out[n-1].to+1 {
@@ -160,8 +182,9 @@ func (ed *editor) paintRow(p *ui.Painter, box ui.Rect, line int) {
 		if line == 0 && ed.view.text.Len() == 0 && ed.o.placeholder != "" {
 			y := box.Y + float32(g.rows-g.top)
 			l := v.shaped.get(ed.o.placeholder, v.style)
-			row := rowLayout{pieces: []rowPiece{{to: len(ed.o.placeholder), l: l, ascii: isASCII(ed.o.placeholder), width: l.Width}}, to: len(ed.o.placeholder)}
+			row := rowLayout{pieces: []rowPiece{{to: len(ed.o.placeholder), l: l, ascii: isASCII(ed.o.placeholder), width: l.Width}}, to: len(ed.o.placeholder), width: l.Width}
 			cl := &lineLayout{disp: ed.o.placeholder}
+			row.indent, _ = v.alignedIndent(cl, &row)
 			var cc runColors
 			muted := ed.theme.LineNumber
 			ed.paintText(p, cl, &row, box.X+ed.textX-ed.scrollX, y, &cc, func(int, style.Color) style.Color { return muted })
@@ -239,22 +262,26 @@ func (ed *editor) fillGutter(p *ui.Painter, r ui.Rect, color style.Color) {
 // paintOverlay paints the carets and the scroll bars with their marks.
 func (ed *editor) paintOverlay(p *ui.Painter, r ui.Rect) {
 	ed.followTheme(p)
+	if !ed.o.smoothCaret || !ed.focused || !ed.caretsOn || ed.o.cursorShape == CursorNone {
+		ed.caretGlide = nil
+	}
 	if ed.caretsOn && ed.focused || ed.o.cursorShape == CursorBlock && !ed.focused {
 		text := ui.Rect{X: r.X + ed.gutterW, Y: r.Y, W: r.W - ed.gutterW, H: r.H}
-		p.Clip(text, 0, func() { ed.paintCarets(p, r) })
+		p.Clip(text, 0, func() { ed.paintCarets(p, r, text) })
 	}
 	ed.paintSticky(p, r)
-	ed.paintScrollbars(p, r, &ed.frame)
+	ed.paintScrollbars(p, r)
 	ed.paintAnnotationTip(p, r)
 }
 
 // paintCarets paints the carets in view, r the editor's box.
-func (ed *editor) paintCarets(p *ui.Painter, r ui.Rect) {
+func (ed *editor) paintCarets(p *ui.Painter, r, clip ui.Rect) {
 	if ed.o.cursorShape == CursorNone {
 		return
 	}
+	glide := ed.beginCaretGlide(p, clip)
 	v := &ed.view
-	for _, s := range ed.sels {
+	for _, s := range selectionHeadsIn(ed.sels, v.text.LineStart(ed.shown[0]), v.text.LineEnd(ed.shown[1])) {
 		line := v.text.LineOf(s.head)
 		if line < ed.shown[0] || line > ed.shown[1] {
 			continue
@@ -280,7 +307,13 @@ func (ed *editor) paintCarets(p *ui.Painter, r ui.Rect) {
 		if ed.o.cursorShape == CursorBlock || ed.o.cursorShape == CursorUnderline {
 			cr.X, cr.W = x, ed.caretWidth(l, row, s.head, x-ox)
 		}
+		if glide != nil {
+			cr = glide.position(s, cr)
+		}
 		ed.paintCaret(p, cr)
+	}
+	if glide != nil {
+		glide.end(p)
 	}
 }
 
@@ -305,6 +338,7 @@ func (ed *editor) prepare(f *frame) {
 		}
 	}
 	p := ed.primary()
+	f.primaryLine = t.LineOf(p.head)
 	switch {
 	case !p.empty() && p.end()-p.start() <= 200 && t.LineOf(p.start()) == t.LineOf(p.end()):
 		if s := t.Slice(p.start(), p.end()); strings.TrimSpace(s) != "" {
@@ -325,7 +359,7 @@ func (ed *editor) prepare(f *frame) {
 		}
 	}
 	f.activeLines = map[int]bool{}
-	for _, s := range ed.sels {
+	for _, s := range selectionHeadsIn(ed.sels, a, z) {
 		f.activeLines[t.LineOf(s.head)] = true
 	}
 	f.activeGuide.level = -1
@@ -525,9 +559,11 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 	}
 	active := f.activeLines[line] && ed.o.activeLine && ed.o.decor == nil
 	lineSelected := false
-	for _, s := range ed.sels {
+	sels := selectionsIn(ed.sels, l.start, l.start+len(l.text))
+	for _, s := range sels {
 		if !s.empty() && s.start() <= l.start+len(l.text) && s.end() >= l.start {
 			lineSelected = true
+			break
 		}
 	}
 	// A long line paints only part of itself: what is looked for in it
@@ -610,7 +646,7 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 		if !ed.focused {
 			selColor = ct.InactiveSelection
 		}
-		for _, s := range ed.sels {
+		for _, s := range sels {
 			if s.empty() || s.end() < l.start || s.start() > l.start+len(l.text) {
 				continue
 			}
@@ -660,7 +696,7 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 				}
 			}
 		}
-		if ri == 0 && ed.o.indentGuides {
+		if ri == 0 && ed.o.indentGuides && v.align == style.Start {
 			ed.paintGuides(p, f, line, ox, y, len(l.rows))
 		}
 		if ri == 0 && ed.o.signs && st.sign != "" {
@@ -684,6 +720,7 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 		ed.paintText(p, l, row, ox, y, &f.colors, link)
 		ed.paintTokenDecorations(p, f, l, row, ox, y)
 		ed.paintWhitespace(p, f, l, row, ox, y)
+		v.paintInvisibles(p, l, row, ox, y, ed.rowX+ed.gutterW, ed.rowX+ed.r.W, ct.Warning)
 		ed.paintMarked(p, f, l, row, ox, y)
 		// Diagnostics under the text.
 		for _, d := range ed.diags {
@@ -1243,7 +1280,7 @@ func (ed *editor) paintGutterLine(p *ui.Painter, r ui.Rect, f *frame, line int, 
 	ct := ed.theme
 	lh := v.lineHeight
 	numbersOn := ed.numbersOn()
-	cur := v.text.LineOf(ed.primary().head)
+	cur := f.primaryLine
 	y := r.Y + float32(g.rows-ed.scrollY)
 	rowsH := float32(g.below - g.rows)
 	gutter := ui.Rect{X: r.X, Y: y, W: ed.gutterW, H: rowsH}
@@ -1301,25 +1338,13 @@ func (ed *editor) paintGutterLine(p *ui.Painter, r ui.Rect, f *frame, line int, 
 				v.paintRow(p, &lineLayout{disp: s}, &row, numRight-lay.Width, ny, -1e9, 2e9, &cc, func(int, style.Color) style.Color { return col })
 			}
 		}
-		markX := r.X + ed.annotationW + 3
+		markX := r.X + ed.markLeft()
 		hinted := ed.markHintLine(line)
-		// Bookmarks first, so a diagnostic icon on the same line draws over them.
-		for pass := 0; pass < 2; pass++ {
-			for _, m := range ed.o.gutterMarks {
-				if m.Line == line && (m.Icon == GutterBookmark) == (pass == 0) {
-					if m.Icon == GutterBookmark && ed.lineHasIconAndBookmark(line) {
-						// A small dot beside the icon, so neither hides the other.
-						from, size := ed.bookmarkDotZone()
-						p.Fill(ui.Rect{X: markX + from, Y: ny + (lh-size)/2, W: size, H: size}, m.Color, size/2)
-					} else {
-						paintGutterMark(p, m, markX, ny, lh, ed.lightTheme())
-					}
-					hinted = false
-				}
-			}
+		if ed.paintLineMarks(p, ed.o.gutterMarks, line, markX, ny) {
+			hinted = false
 		}
 		if hinted {
-			paintGutterMark(p, GutterMark{Line: line, Color: ed.o.markHint, Icon: GutterBookmark}, markX, ny, lh, ed.lightTheme())
+			paintGutterMark(p, GutterMark{Line: line, Color: ed.o.markHint.Color, Icon: ed.o.markHint.Icon}, markX, ny, lh, ed.lightTheme())
 		}
 		// Change bars.
 		barX := r.X + ed.gutterW - 4 - 3
@@ -1399,9 +1424,23 @@ func (ed *editor) barIn(r ui.Rect, horizontal bool) scrollbar {
 	return b
 }
 
+// barsHovered reports whether the pointer is over the editor, or over
+// any part of the diff viewer it belongs to, which shares its scroll bars.
+func (ed *editor) barsHovered() bool {
+	if ed.pointerIn {
+		return true
+	}
+	if ds, ok := ed.o.decor.(*diffSide); ok && ds.d != nil {
+		return ds.d.pointerIn
+	}
+	return false
+}
+
+const maxScrollbarCarets = 100
+
 // paintScrollbars draws the scroll bars, the vertical one with markers
 // of the matches, diagnostics, changes and carets.
-func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect, f *frame) {
+func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect) {
 	v := &ed.view
 	ct := ed.theme
 	vertical, horizontal := ed.scrollbars()
@@ -1409,7 +1448,7 @@ func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect, f *frame) {
 	// editor, or drags a thumb, as a scroll container's do, or always
 	// when kept (KeepScrollbars), looking the same; the marks of changes,
 	// matches and diagnostics always. NoScrollbarCarets draws no carets'.
-	shown := ed.pointerIn || ed.scrollbar.active || ed.o.keepScrollbars || p.Preferences().AlwaysShowScrollbars
+	shown := ed.barsHovered() || ed.scrollbar.active || ed.o.keepScrollbars || p.Preferences().AlwaysShowScrollbars
 	if vertical {
 		width := ed.barWidth()
 		x := r.X + r.W - width
@@ -1417,22 +1456,26 @@ func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect, f *frame) {
 		// The track goes under the marks of changes, matches and
 		// diagnostics, and the thumb over them.
 		paintTrack(p, bar)
-		span := float32(ed.scrollMax()) + ed.viewH
+		span := bar.Content
 		mark := func(y float64, h float32, x0, w float32, c style.Color) {
-			yy := r.Y + float32(y/float64(span))*r.H
-			p.Fill(ui.Rect{X: x + x0, Y: yy, W: w, H: max(h/span*r.H, 2)}, c, 0)
+			yy := float32(y/float64(span)) * bar.Box.H
+			hh := min(max(h/span*bar.Box.H, 2), bar.Box.H)
+			// Keep a minimum-sized mark at either end inside the track.
+			yy = min(max(0, yy), bar.Box.H-hh)
+			left, right := max(0, x0), min(width, x0+w)
+			if right > left && hh > 0 {
+				p.Fill(ui.Rect{X: x + left, Y: bar.Box.Y + yy, W: right - left, H: hh}, c, 0)
+			}
 		}
 		h := &v.heights
-		// Changes against the base, or of the diff, on the left.
-		if d, old := ed.diffModel(); d != nil {
-			for i, hk := range d.hunks {
-				if i > 2000 {
-					break
-				}
-				from, to := hk.B0, hk.B1
-				if old {
-					from, to = hk.A0, hk.A1
-				}
+		// Changes against the base, or of the whole diff, on the left.
+		ds, isDiff := ed.o.decor.(*diffSide)
+		if isDiff {
+			ds.d.paintDiffScrollMarks(ct, func(top, bottom float64, c style.Color) {
+				mark(top, float32(bottom-top), 0, 3, c)
+			})
+		} else if gd := ed.gitDiff; gd != nil {
+			for _, hk := range gd.d.hunks[:min(len(gd.d.hunks), maxScrollMarks)] {
 				c := ct.Modified
 				switch {
 				case hk.A0 == hk.A1:
@@ -1440,16 +1483,8 @@ func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect, f *frame) {
 				case hk.B0 == hk.B1:
 					c = ct.Deleted
 				}
-				if old {
-					c = ct.Deleted
-					if hk.A0 == hk.A1 {
-						continue
-					}
-				} else if hk.B0 == hk.B1 && ed.o.decor != nil {
-					continue
-				}
-				top := h.top(from)
-				mark(top, float32(h.top(max(to, from+1))-top), 0, 3, c)
+				top := h.top(hk.B0)
+				mark(top, float32(h.top(max(hk.B1, hk.B0+1))-top), 0, 3, c)
 			}
 		}
 		// Matches in the middle.
@@ -1460,7 +1495,7 @@ func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect, f *frame) {
 					break
 				}
 				y := h.top(v.text.LineOf(m.start))
-				yy := float32(y / float64(span) * float64(r.H))
+				yy := float32(y / float64(span) * float64(bar.Box.H))
 				if yy-last < 2 {
 					continue
 				}
@@ -1468,7 +1503,19 @@ func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect, f *frame) {
 				mark(y, v.lineHeight, 3, 4, ct.CurrentMatch)
 			}
 		}
-		// Diagnostics on the right.
+		// App marks and diagnostics on the right, with diagnostics above.
+		if isDiff && len(ds.d.ScrollMarks) != 0 {
+			ds.d.paintAppScrollMarks(func(top, bottom float64, c style.Color) {
+				mark(top, float32(bottom-top), width-3, 3, c)
+			})
+		}
+		for _, m := range ed.o.scrollMarks[:min(len(ed.o.scrollMarks), maxScrollMarks)] {
+			start, end := max(0, m.Start), min(h.n, m.End)
+			if start < end {
+				top := h.geometry(start).rows
+				mark(top, float32(h.geometry(end-1).below-top), width-3, 3, m.Color)
+			}
+		}
 		for i, d := range ed.diags {
 			if i > 2000 {
 				break
@@ -1479,7 +1526,7 @@ func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect, f *frame) {
 			return
 		}
 		// Carets.
-		if !ed.o.noScrollbarCarets && len(ed.sels) <= 100 {
+		if !ed.o.noScrollbarCarets && len(ed.sels) <= maxScrollbarCarets {
 			for _, s := range ed.sels {
 				mark(h.top(v.text.LineOf(s.head)), 2, 0, width, ct.Text.Alpha(0.5))
 			}
@@ -1496,61 +1543,3 @@ func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect, f *frame) {
 		})
 	}
 }
-
-// paintGutterMark draws a mark in the gutter at x, in the row at y that is lh
-// high: a dot, or an icon with its glyph cut out in a dark ink.
-func paintGutterMark(p *ui.Painter, m GutterMark, x, y, lh float32, light bool) {
-	if m.Icon == GutterDot {
-		d := lh * 0.45
-		p.Fill(ui.Rect{X: x, Y: y + (lh-d)/2, W: d, H: d}, m.Color, d/2)
-		return
-	}
-	d := lh * 0.66
-	top := y + (lh-d)/2
-	cx, cy := x+d/2, top+d/2
-	dark := style.RGBA(0, 0, 0, 0.78)
-	if light {
-		// The warning's amber is deep on a light theme: a dark mark would vanish in it.
-		dark = style.RGBA(255, 255, 255, 0.96)
-	}
-	white := style.RGBA(255, 255, 255, 0.96)
-	stroke := max(d*0.12, 1.3)
-	switch m.Icon {
-	case GutterBookmark:
-		w := d * 0.62
-		left := x + (d-w)/2
-		ribbon := ui.Path{}
-		ribbon.MoveTo(left, top).LineTo(left+w, top).LineTo(left+w, top+d).LineTo(cx, top+d*0.74).LineTo(left, top+d).Close()
-		p.FillPath(&ribbon, m.Color)
-	case GutterWarning:
-		fillTriangle(p, ui.Point{X: cx, Y: top}, ui.Point{X: x + d, Y: top + d*0.92}, ui.Point{X: x, Y: top + d*0.92}, m.Color)
-		p.Line(cx, top+d*0.32, cx, top+d*0.60, stroke, dark)
-		p.Fill(ui.Rect{X: cx - stroke/2, Y: top + d*0.68, W: stroke, H: stroke}, dark, stroke/2)
-	case GutterError:
-		p.Fill(ui.Rect{X: x, Y: top, W: d, H: d}, m.Color, d/2)
-		k := d * 0.21
-		fillSegment(p, ui.Point{X: cx - k, Y: cy - k}, ui.Point{X: cx + k, Y: cy + k}, stroke, white)
-		fillSegment(p, ui.Point{X: cx - k, Y: cy + k}, ui.Point{X: cx + k, Y: cy - k}, stroke, white)
-	default:
-		p.Fill(ui.Rect{X: x, Y: top, W: d, H: d}, m.Color, d/2)
-		p.Fill(ui.Rect{X: cx - stroke/2, Y: top + d*0.20, W: stroke, H: stroke}, white, stroke/2)
-		p.Line(cx, top+d*0.42, cx, top+d*0.78, stroke, white)
-	}
-}
-
-// fillSegment fills a straight stroke of the given width from a to b as a
-// polygon, so a slanted one is as solid as an upright one.
-func fillSegment(p *ui.Painter, a, b ui.Point, width float32, col style.Color) {
-	dx, dy := b.X-a.X, b.Y-a.Y
-	length := float32(math.Hypot(float64(dx), float64(dy)))
-	if length == 0 {
-		return
-	}
-	nx, ny := -dy/length*width/2, dx/length*width/2
-	var path ui.Path
-	path.MoveTo(a.X+nx, a.Y+ny).LineTo(b.X+nx, b.Y+ny).LineTo(b.X-nx, b.Y-ny).LineTo(a.X-nx, a.Y-ny).Close()
-	p.FillPath(&path, col)
-}
-
-// lightTheme reports whether the window's theme is a light one.
-func (ed *editor) lightTheme() bool { return ed.uiTheme != nil && !ed.uiTheme.Dark }

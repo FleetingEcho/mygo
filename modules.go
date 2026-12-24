@@ -21,6 +21,7 @@ import (
 
 	"github.com/egoist/mygo/internal/accelerator"
 	"github.com/egoist/mygo/internal/platform"
+	"github.com/egoist/mygo/internal/surface"
 	"github.com/egoist/mygo/transfer"
 )
 
@@ -794,7 +795,9 @@ func (b WindowButtons) Empty() bool { return len(b.Start) == 0 && len(b.End) == 
 // layout (gtk-decoration-layout) decides, as it does for the buttons of a
 // hidden title bar (TitleBarStyle): none under a tiling Wayland compositor
 // that decorates windows itself, as Hyprland and Sway, which draw no
-// buttons, and none where the user emptied the layout, as
+// buttons (a stacking one that prefers server-side decorations, as xfwl4,
+// has them once a window has shown, from GTK 4.20), and none where the
+// user emptied the layout, as
 // users of tiling window managers on X11 do. OnUpdated tells when it
 // changes. It is safe from any goroutine; like the other calls that need
 // the running app, it panics on the main goroutine before App.Run.
@@ -928,7 +931,9 @@ func (g *GlobalShortcutModule) RegisterWith(acc string, opts GlobalShortcutOptio
 		g.onKeys[id] = opts.OnKeys
 	}
 	g.mu.Unlock()
-	if err := onMainValue(func() error { return backend().RegisterHotkey(id, acc, platform.HotkeyOptions{Name: opts.ID, Description: opts.Description}) }); err != nil {
+	if err := onMainValue(func() error {
+		return backend().RegisterHotkey(id, acc, platform.HotkeyOptions{Name: opts.ID, Description: opts.Description})
+	}); err != nil {
 		g.mu.Lock()
 		if g.byKey[key] == id {
 			delete(g.byKey, key)
@@ -1061,7 +1066,7 @@ type TrayOptions struct {
 	// rate whose unit changes ("60K", then "1.3M"). Otherwise only its
 	// digits share a width.
 	MonospacedTitle bool
-	ToolTip string
+	ToolTip         string
 	// Removable allows the user to remove the icon from the menu bar by
 	// dragging it out while holding ⌘ (macOS). Removal hides the icon
 	// without quitting the app (Visible becomes false and OnVisibleChange
@@ -1076,19 +1081,25 @@ type Tray struct {
 	native platform.Tray
 	// menu is the menu set last, which only the main thread reads and
 	// writes: calls of SetMenu reach it in the order they set menus.
-	menu         *Menu
-	onClick      listeners[func()]
-	onRight      listeners[func()]
-	onAppearance listeners[func()]
-	onFileDrag   listeners[func(bool)]
-	onFileDrop   listeners[func([]string)]
-	onVisible    listeners[func(bool)]
+	menu                 *Menu
+	id                   string
+	title                string
+	toolTip              string
+	removeFromAutomation func()
+	onClick              listeners[func()]
+	onRight              listeners[func()]
+	onMenuOpen           listeners[func()]
+	onAppearance         listeners[func()]
+	onFileDrag           listeners[func(bool)]
+	onFileDrop           listeners[func([]string)]
+	onVisible            listeners[func(bool)]
 }
 
 type trayHandler struct{ t *Tray }
 
 func (h trayHandler) Clicked()                    { fire(&h.t.onClick) }
 func (h trayHandler) RightClicked()               { fire(&h.t.onRight) }
+func (h trayHandler) MenuWillOpen()               { fire(&h.t.onMenuOpen) }
 func (h trayHandler) AppearanceChanged()          { fire(&h.t.onAppearance) }
 func (h trayHandler) FileDragOver(over bool)      { fire1(&h.t.onFileDrag, over) }
 func (h trayHandler) FilesDropped(paths []string) { fire1(&h.t.onFileDrop, paths) }
@@ -1102,7 +1113,7 @@ func NewTray(opts TrayOptions) (*Tray, error) {
 	} else if !App.IsReady() {
 		panic("mygo: NewTray called before the application is ready; create trays in App.WhenReady")
 	}
-	t := &Tray{menu: opts.Menu}
+	t := &Tray{id: opts.ID, title: opts.Title, toolTip: opts.ToolTip, menu: opts.Menu}
 	var err error
 	onMain(func() {
 		linkTrays()
@@ -1135,6 +1146,32 @@ func NewTray(opts TrayOptions) (*Tray, error) {
 		}
 		if opts.Menu != nil {
 			t.native.SetMenu(opts.Menu.snapshot())
+		}
+		if surface.TrayAutomate != nil {
+			tr := surface.TrayAutomation{
+				ID:      func() string { return t.id },
+				Title:   func() string { return t.title },
+				ToolTip: func() string { return t.toolTip },
+				Menu: func() *platform.Menu {
+					if t.menu == nil {
+						return nil
+					}
+					return t.menu.snapshot()
+				},
+				HasClick: func() bool { return t.onClick.len() > 0 },
+				Click: func() error {
+					if t.native == nil {
+						return errors.New("the tray is closed")
+					}
+					if t.onClick.len() == 0 {
+						return errors.New("the tray has no click handler")
+					}
+					fire(&t.onClick)
+					return nil
+				},
+				Invoke: func(id int) error { return t.invokeMenuItem(id) },
+			}
+			t.removeFromAutomation = surface.TrayAutomate(tr)
 		}
 	})
 	if err != nil {
@@ -1210,10 +1247,20 @@ func (t *Tray) OnFileDrop(fn func([]string)) func() { return t.onFileDrop.add(fn
 // digit, rather than ordinary spaces. Letters and punctuation keep their
 // own widths, so text that changes them changes the item's width, unless
 // the tray was made with TrayOptions.MonospacedTitle.
-func (t *Tray) SetTitle(title string) { t.do(func(n platform.Tray) { n.SetTitle(title) }) }
+func (t *Tray) SetTitle(title string) {
+	t.do(func(n platform.Tray) {
+		t.title = title
+		n.SetTitle(title)
+	})
+}
 
 // SetToolTip sets the hover text.
-func (t *Tray) SetToolTip(tip string) { t.do(func(n platform.Tray) { n.SetToolTip(tip) }) }
+func (t *Tray) SetToolTip(tip string) {
+	t.do(func(n platform.Tray) {
+		t.toolTip = tip
+		n.SetToolTip(tip)
+	})
+}
 
 // SetMenu sets the menu shown when the icon is clicked; nil removes it so
 // clicks reach OnClick.
@@ -1255,10 +1302,50 @@ func (t *Tray) Bounds() Rectangle {
 func (t *Tray) Destroy() {
 	onMain(func() {
 		if t.native != nil {
+			if t.removeFromAutomation != nil {
+				t.removeFromAutomation()
+				t.removeFromAutomation = nil
+			}
 			t.native.Destroy()
 			t.native = nil
 		}
 	})
+}
+
+func (t *Tray) invokeMenuItem(id int) error {
+	if t.native == nil {
+		return errors.New("the tray is closed")
+	}
+	m := t.menu.snapshot()
+	var item *platform.MenuItem
+	var find func(*platform.Menu)
+	find = func(menu *platform.Menu) {
+		if menu == nil || item != nil {
+			return
+		}
+		for _, it := range menu.Items {
+			if it.ID == id {
+				item = it
+				return
+			}
+			find(it.Submenu)
+		}
+	}
+	find(m)
+	if item == nil {
+		return fmt.Errorf("the tray has no menu item %d", id)
+	}
+	if !item.Enabled {
+		return errors.New("the tray menu item is disabled")
+	}
+	if item.Type == platform.MenuItemSeparator {
+		return errors.New("the tray menu item is a separator")
+	}
+	if item.Type == platform.MenuItemSubmenu || item.Submenu != nil {
+		return errors.New("the tray menu item is a submenu")
+	}
+	menuItemClicked(id, nil)
+	return nil
 }
 
 // OnClick is called when the icon is clicked and it has no menu. On Linux
@@ -1286,6 +1373,17 @@ func (t *Tray) activatable() {
 // OnRightClick is called when the icon is right-clicked, or Control-clicked
 // on macOS.
 func (t *Tray) OnRightClick(fn func()) (off func()) { return t.onRight.add(fn, false) }
+
+// OnMenuWillOpen is called on the main thread as the icon's menu opens,
+// for a menu that shows live state, as latencies or a sorted list, built
+// as it opens rather than pushed with SetMenu while it is closed: a SetMenu
+// or an item's Set method in fn changes the menu that opens. On macOS and
+// Windows the menu waits for fn; on Linux the panel asks as it opens the
+// menu (dbusmenu's AboutToShow) and shows the changes as they come. Give
+// the items of a menu made again the same MenuItem.ID: on Linux they keep
+// their places, so a menu that is open stays open. It is not called for an
+// icon with no menu (SetMenu(nil)).
+func (t *Tray) OnMenuWillOpen(fn func()) (off func()) { return t.onMenuOpen.add(fn, false) }
 
 // Dark reports whether the bar the icon shows on is dark: the macOS menu
 // bar, as AppKit tints its items (by the system's appearance, or the

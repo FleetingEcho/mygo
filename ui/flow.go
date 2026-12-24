@@ -186,8 +186,23 @@ func Dynamic(fn func()) {
 // A key Go can't compare, as a slice in an any, or one not equal to
 // itself, as a NaN, is the same key as another printing the same.
 func DynamicOn[K comparable](key func() K, fn func(K)) {
+	dynamicOn(key, fn, sameDynamicKey[K]())
+}
+
+// DynamicOnFunc is DynamicOn for keys == does not compare, as a slice of
+// ids: fn makes the elements anew when equal says the key changed, and
+// with a nil equal whenever what key read changes.
+//
+//	ui.DynamicOnFunc(selected.Get, func(ids []string) {
+//		detailsView(ids)
+//	}, slices.Equal)
+func DynamicOnFunc[K any](key func() K, fn func(K), equal func(a, b K) bool) {
+	dynamicOn(key, fn, equal)
+}
+
+func dynamicOn[K any](key func() K, fn func(K), equal func(a, b K) bool) {
 	d := newDynamic(false)
-	m := reactive.NewMemoFunc(key, sameDynamicKey[K]())
+	m := reactive.NewMemoFunc(key, equal)
 	var last K
 	d.effect = reactive.NewEffect(func() {
 		if d.stopped() {
@@ -204,7 +219,7 @@ func DynamicOn[K comparable](key func() K, fn func(K)) {
 	})
 }
 
-// dynamic is what Dynamic and DynamicOn make into: their group, and the
+// dynamic is what Dynamic, DynamicOn and DynamicOnFunc make into: their group, and the
 // owner of what shows.
 type dynamic struct {
 	c      *Context
@@ -445,13 +460,23 @@ func hasInterfaceType(t reflect.Type) bool {
 	return false
 }
 
-// sameItem returns how For and lists tell an item unchanged: with ==
-// where T compares, and as reflect.DeepEqual where it doesn't (a struct
-// holding a slice) or where an interface in it holds a value that doesn't
-// (a slice in an any). Otherwise each such item would count as changed,
-// and each update make every row anew.
+// itemEqualer is a type with an Equal method, as time.Time's.
+type itemEqualer[T any] interface{ Equal(T) bool }
+
+// sameItem returns how For and lists tell an item unchanged: with its
+// Equal method, func (T) Equal(T) bool (or on *T), for a non-pointer T,
+// as stores do; otherwise with == where T compares, and as
+// reflect.DeepEqual where it doesn't (a struct holding a slice) or where
+// an interface in it holds a value that doesn't (a slice in an any).
+// Otherwise each such item would count as changed, and each update make
+// every row anew.
 func sameItem[T any]() func(a, b T) bool {
 	t := reflect.TypeFor[T]()
+	if t.Kind() != reflect.Pointer {
+		if _, ok := any((*T)(nil)).(itemEqualer[T]); ok {
+			return func(a, b T) bool { return any(&a).(itemEqualer[T]).Equal(b) }
+		}
+	}
 	if !t.Comparable() {
 		return func(a, b T) bool { return reflect.DeepEqual(a, b) }
 	}
@@ -559,7 +584,9 @@ var rowsPlaced func(e *engine, id nodeID)
 // the items change, the rows of the keys that stay are kept, moved where
 // their items went, those of keys that went go, and rows are made for the
 // new ones. A row whose item changed under the same key is made anew, as
-// == tells, or reflect.DeepEqual for items == can't compare. ForStore keeps
+// its Equal method tells (func (T) Equal(T) bool, or on *T, for a
+// non-pointer T, as stores use), otherwise ==, or reflect.DeepEqual for
+// items == can't compare. ForStore keeps
 // the row instead, giving it the item's store, which follows the item:
 // only the bindings reading what changed run. Rows of keys not equal to themselves, as a NaN, are kept by their
 // order among such keys. A key Go can't compare, as a slice in an any,

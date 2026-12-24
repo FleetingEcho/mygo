@@ -361,7 +361,7 @@ func build(c *ui.Context, doc *Document, options []EditorOptions, styled bool) u
 	if label == "" {
 		label = "Rich text"
 	}
-	el.Role(ui.RoleTextField).Label(label).Access(ed.access)
+	el.Role(ui.RoleTextField).Label(label).Multiline(true).AccessText(ed.access)
 	// A read-only editor is a client too, which input methods leave
 	// (ReadOnly), for the Edit menu's Copy and Select All.
 	el.TextInputClient(ed)
@@ -659,14 +659,14 @@ func (ed *editor) sync() {
 		old := ed.text
 		c, _, ok := d.since(ed.version)
 		ed.text, ed.version = d.text, d.version
-		same := ok && old.ParagraphCount() == ed.text.ParagraphCount() && len(ed.ids) == ed.text.ParagraphCount()
+		oldRows := ed.items.Peek()
+		same := ok && old.ParagraphCount() == ed.text.ParagraphCount() && len(oldRows) == ed.text.ParagraphCount()
 		if same {
 			// The paragraphs the change touched keep their ids, and their
 			// rows: only those laid out anew.
 			pa, pz := ed.text.paraAt(c.start), ed.text.paraAt(c.newEnd)
 			seqEach(ed.text.seq(), pa, func(i int, p *richPara) bool {
-				keys := ed.items.Peek()
-				if ed.ids[i] != p.id || i >= len(keys) || keys[i] != ed.rowKeyOf(i, p) {
+				if oldRows[i] != ed.rowKeyOf(i, p) {
 					same = false
 				}
 				return same && i < pz

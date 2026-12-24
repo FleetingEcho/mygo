@@ -226,6 +226,7 @@ func (ed *editor) insertSnippet(s *Snippet, edits []Edit) bool {
 // insertSnippetExtra is insertSnippet, with extra edits made in the same
 // step, as a completion's additionalTextEdits.
 func (ed *editor) insertSnippetExtra(s *Snippet, edits, extra []Edit) bool {
+	defer ed.naming("snippet")()
 	if ed.o.readOnly {
 		return false
 	}

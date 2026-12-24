@@ -26,6 +26,7 @@ func (ed *editor) changed() {
 // attributes, as a step of undo (joining typing's when typing), and puts
 // the caret after it.
 func (ed *editor) replace(start, end int, s string, typing bool) {
+	defer ed.doc.naming("typing")()
 	d := ed.doc
 	d.lock()
 	attrs := typingAttributes(d.text, start, end)
@@ -79,6 +80,7 @@ func (ed *editor) replace(start, end int, s string, typing bool) {
 // does, and takes the selection it leaves.
 func (ed *editor) edit(fn func(e *Edit)) {
 	d := ed.doc
+	defer d.naming("typing")()
 	d.lock()
 	d.edit(false, fn)
 	d.coalesce = false
@@ -171,6 +173,7 @@ func unstyle(s *ParagraphStyle) {
 // list and an empty one leaves it, a heading ends at its end, and "```"
 // starts a block of code.
 func (ed *editor) enter() {
+	defer ed.doc.naming("typing")()
 	a, z := ed.selection()
 	p := ed.caretPara()
 	para := seqAt(ed.text.seq(), p)
@@ -559,6 +562,7 @@ func (ed *editor) editCommand(name string) bool {
 		}
 		return true
 	case "cut":
+		defer ed.doc.naming("cut")()
 		if a != z && !ed.opts.ReadOnly {
 			ed.c.Clipboard().SetData(clipboardData(ed.text.Slice(a, z)))
 			ed.deleteRange(a, z, false)
@@ -599,6 +603,7 @@ func (ed *editor) paste(matchStyle bool) {
 	if ed.opts.OnPaste != nil && ed.opts.OnPaste() {
 		return
 	}
+	defer ed.doc.naming("paste")()
 	cb := ed.c.Clipboard()
 	var t Text
 	ok := false
