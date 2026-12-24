@@ -123,7 +123,7 @@ func mergeSpans(spans []lineSpan) []lineSpan {
 // its background, and the gutter's past the last line.
 func (ed *editor) paintBackground(p *ui.Painter, r ui.Rect) {
 	ed.followTheme(p)
-	if ed.theme.Background.A > 0 {
+	if ed.theme.Background.A > 0 && !ed.theme.Transparent {
 		p.Fill(r, ed.theme.Background, 0)
 	}
 }

@@ -283,6 +283,10 @@ st.OnInput = func(ev editor.InputEvent) bool {
   `DiffState.Editable` is enabled. `Theme.GutterBorder` draws a separator
   inside the gutter's right edge in place of the outermost indent guide. Both
   colors default to transparent.
+- `Theme.Transparent` leaves `Theme.Background` unpainted in `View` and
+  `DiffView`, so what the app draws behind them shows through. Keep
+  `Background` the color to expect there: the tints of changed lines are made
+  for it, and the pinned scope headers stay filled with it.
 - `LineBackgrounds` and `TextBackgrounds` fill lines or byte ranges under the
   text and selections; recompute them when `st.Version()` changes.
 - `TabSize` and `Indent` (`IndentAuto`, `IndentSpaces`, `IndentTabs`,
