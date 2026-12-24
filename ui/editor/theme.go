@@ -253,11 +253,20 @@ func mixLab(a, b style.Color, t float32) style.Color {
 	return style.RGBA(enc(r), enc(g), enc(bb), (float32(a.A)*(1-t)+float32(b.A)*t)/255)
 }
 
+// baseBackground returns Background, or white when it is clear, as the
+// background diff tints and separators mix against.
+func (ct *Theme) baseBackground() style.Color {
+	if ct.Background.A == 0 {
+		return style.RGB(255, 255, 255)
+	}
+	return ct.Background
+}
+
 // tint returns c, an opaque color to fill a part of the background with, as
 // the editor paints it: when Transparent, the least opaque color that is c
 // over Background.
 func (ct *Theme) tint(c style.Color) style.Color {
-	bg := ct.Background
+	bg := ct.baseBackground()
 	if !ct.Transparent || bg.A < 255 || c.A < 255 {
 		return c
 	}
@@ -296,10 +305,7 @@ func (ct *Theme) diff(dark bool) diffColors {
 	if dark {
 		line, gutter, word = 0.2, 0.15, 0.2
 	}
-	bg := ct.Background
-	if bg.A == 0 {
-		bg = style.RGB(255, 255, 255)
-	}
+	bg := ct.baseBackground()
 	return diffColors{
 		addedLine: ct.tint(mixLab(bg, ct.Added, line)), deletedLine: ct.tint(mixLab(bg, ct.Deleted, line)),
 		addedGutter: ct.tint(mixLab(bg, ct.Added, gutter)), deletedGutter: ct.tint(mixLab(bg, ct.Deleted, gutter)),

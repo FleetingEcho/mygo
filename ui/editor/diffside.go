@@ -170,18 +170,18 @@ func (s *diffSide) selectedLook(ed *editor, side DiffSide, line int, st lineLook
 		return st
 	}
 	m := ed.theme.Modified
-	base := ed.theme.Background
+	base := ed.theme.baseBackground()
 	bg := st.bg
 	if bg.A == 0 {
 		bg = base
-	} else if ed.theme.Transparent {
+	} else if bg.A < 255 {
 		bg = bg.Over(base)
 	}
 	st.bg = ed.theme.tint(mixLab(bg, m, 0.18))
 	g := st.gutter
 	if g.A == 0 {
 		g = base
-	} else if ed.theme.Transparent {
+	} else if g.A < 255 {
 		g = g.Over(base)
 	}
 	st.gutter = ed.theme.tint(mixLab(g, m, 0.3))
