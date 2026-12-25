@@ -1,6 +1,7 @@
 package mdeditor
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -18,14 +19,19 @@ const (
 	// imageBudget is how many bytes of pixels are kept, but for the pictures
 	// in view, which all are.
 	imageBudget = 192 << 20
-	// imageReaders is how many pictures are read at a time, and imageQueue
-	// how many wait: past it those asked for first, scrolled out of view
-	// since, are left.
-	imageReaders = 3
-	imageQueue   = 48
+	// imageReaders is how many pictures of files are read at a time, which
+	// takes decoding, and remoteReaders how many of the web, which is mostly
+	// waiting. imageQueue is how many wait: past it those asked for first,
+	// scrolled out of view since, are left.
+	imageReaders  = 3
+	remoteReaders = 16
+	imageQueue    = 256
 	// A picture not read yet, or that cannot be, shows its name in a box of
 	// this size.
 	imageNoteWidth, imageNoteHeight = 240, 40
+	// One given a width no more than this, as an avatar, and no height keeps
+	// the room of a square.
+	imageSquare = 128
 )
 
 type imageStatus uint8
@@ -46,10 +52,20 @@ type loadedImage struct {
 	bytes, used   int64
 }
 
+type waitingImage struct {
+	url   string
+	batch int
+}
+
 type imageLoader struct {
-	images     map[string]*loadedImage
-	waiting    []string
-	reading    int
+	images map[string]*loadedImage
+	// waiting are the pictures to read, in the order asked for. Those asked
+	// for since the last one was read are of one batch, as all of a paragraph
+	// are: the last batch, what is in view, is read first, from its start.
+	waiting    []waitingImage
+	batch      int
+	reading    int // of files
+	fetching   int // of the web
 	bytes      int64
 	clock      int64
 	budget     int64 // imageBudget, less in tests
@@ -101,6 +117,9 @@ func (state *editorState) picture(a *richtext.Attachment) (ui.ImageSource, float
 	img := state.askImage(a.URL)
 	w, h := img.width, img.height
 	if w <= 0 || h <= 0 {
+		if a.Width > 0 && a.Width <= imageSquare && a.Height <= 0 {
+			return nil, a.Width, a.Width
+		}
 		return nil, imageNoteWidth, imageNoteHeight
 	}
 	if want := wikiWidth(a.URL); want > 0 {
@@ -136,26 +155,52 @@ func (state *editorState) askImage(url string) *loadedImage {
 	l.clock++
 	img.used = l.clock
 	if img.status == imageUnread {
-		img.status = imageReading
-		l.waiting = append(l.waiting, url)
-		if len(l.waiting) > imageQueue {
-			l.images[l.waiting[0]].status = imageUnread
+		if len(l.waiting) >= imageQueue {
+			if l.waiting[0].batch == l.batch {
+				return img // asked for again as those before it are read
+			}
+			l.images[l.waiting[0].url].status = imageUnread
 			l.waiting = l.waiting[1:]
 		}
+		img.status = imageReading
+		l.waiting = append(l.waiting, waitingImage{url, l.batch})
 		state.readImages()
 	}
 	return img
+}
+
+// nextImage returns which of those waiting is to be read next, or -1: the
+// first of the last batch that there is a reader for.
+func (l *imageLoader) nextImage() int {
+	next := -1
+	for i := len(l.waiting) - 1; i >= 0; i-- {
+		w := l.waiting[i]
+		if next >= 0 && w.batch != l.waiting[next].batch {
+			break
+		}
+		if remoteMedia(w.url) && l.fetching < remoteReaders || !remoteMedia(w.url) && l.reading < imageReaders {
+			next = i
+		}
+	}
+	return next
 }
 
 // readImages starts reading the pictures asked for last, which are those in
 // view.
 func (state *editorState) readImages() {
 	l := &state.loader
-	for l.reading < imageReaders && len(l.waiting) > 0 {
-		last := len(l.waiting) - 1
-		url := l.waiting[last]
-		l.waiting = l.waiting[:last]
-		l.reading++
+	for {
+		next := l.nextImage()
+		if next < 0 {
+			return
+		}
+		url := l.waiting[next].url
+		l.waiting = slices.Delete(l.waiting, next, next+1)
+		if remoteMedia(url) {
+			l.fetching++
+		} else {
+			l.reading++
+		}
 		load, generation := state.opts.LoadImage, l.generation
 		c := state.c
 		go func() {
@@ -171,7 +216,12 @@ func (state *editorState) readImages() {
 
 func (state *editorState) imageRead(url string, source ui.ImageSource, err error) {
 	l := &state.loader
-	l.reading--
+	l.batch++
+	if remoteMedia(url) {
+		l.fetching--
+	} else {
+		l.reading--
+	}
 	img := l.images[url]
 	if err != nil || source == nil {
 		// The box with its name says which one it is: a document of someone
@@ -231,7 +281,7 @@ func (state *editorState) reloadImages(failed bool) {
 	l := &state.loader
 	if !failed {
 		l.generation++
-		l.waiting, l.reading, l.bytes = nil, 0, 0
+		l.waiting, l.reading, l.fetching, l.bytes = nil, 0, 0, 0
 	}
 	for _, img := range l.images {
 		if !failed || img.status == imageUnreadable {

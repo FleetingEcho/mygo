@@ -90,8 +90,13 @@ func remoteMedia(src string) bool {
 	return strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://")
 }
 
+// remoteDelay is how long a remote video or sound is in view before it is
+// asked for: scrolling past it connects to nothing.
+const remoteDelay = 250 * time.Millisecond
+
 // remoteStand stands for a video or a sound not asked for yet: a card naming
-// where it is, which fetches and plays it when pressed.
+// where it is, which fetches and plays it when pressed. Unless the app has the
+// reader asked, it is fetched soon after it shows.
 func (state *editorState) remoteStand(src string, video bool) richtext.Stand {
 	return richtext.Stand{Key: "remote " + src, Element: func(float32) ui.Element {
 		host := src
@@ -99,6 +104,9 @@ func (state *editorState) remoteStand(src string, video bool) richtext.Stand {
 			host = u.Host
 		}
 		label := fmt.Sprintf(state.m().PlayRemoteMedia, host)
+		if !state.opts.AskRemoteMedia {
+			ui.OnCleanup(state.c.After(remoteDelay, func() { state.loadRemote(src) }))
+		}
 		box := ui.Column().Style(style.Width(style.Fill), style.Padding(4, 0))
 		box.Children(func() {
 			card := ui.ButtonBase().KeepFocus().Label(label).Tooltip(src).
@@ -122,16 +130,22 @@ func (state *editorState) remoteStand(src string, video bool) richtext.Stand {
 
 // playRemote is the reader asking for a remote video or sound.
 func (state *editorState) playRemote(src string) {
+	if player := state.loadRemote(src); player != nil {
+		state.play(player)
+	}
+}
+
+// loadRemote has the player of a remote video or sound stand for it, paused.
+func (state *editorState) loadRemote(src string) *ui.VideoPlayer {
 	s := &state.stands
 	if s.allowed == nil {
 		s.allowed = map[string]bool{}
 	}
 	s.allowed[src] = true
-	if player := state.player(src); player != nil {
-		state.play(player)
-	}
+	player := state.player(src)
 	state.respan()
 	state.invalidate()
+	return player
 }
 
 // videoShape is the width of a video's picture over its height, 16 by 9 until

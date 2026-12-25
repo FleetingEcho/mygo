@@ -70,7 +70,13 @@ var web = http.Client{Timeout: 20 * time.Second}
 
 // fetchPhoto reads a picture of the web, as those of a project's page are.
 func fetchPhoto(address string) (ui.ImageSource, error) {
-	response, err := web.Get(address)
+	request, err := http.NewRequest(http.MethodGet, address, nil)
+	if err != nil {
+		return nil, err
+	}
+	// Some hosts, as imgur, refuse Go's own name.
+	request.Header.Set("User-Agent", "mygo-block-editor")
+	response, err := web.Do(request)
 	if err != nil {
 		return nil, err
 	}

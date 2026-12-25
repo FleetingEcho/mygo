@@ -299,8 +299,9 @@ its window. With the keyboard on a player, Space or K plays and pauses; Left
 and Right step 5 seconds, J and L 10, and Right held plays at 3×; Up and Down
 change the volume and M mutes; < and > change the speed; 0 to 9, Home and End
 jump; F or a double click fills the window. Loop has a
-button. With `Options.RemoteMedia`, one at an `http` or `https` address is a card
-naming its host, fetched only once pressed. The address of a video attached on
+button. With `Options.RemoteMedia`, one at an `http` or `https` address loads as it
+comes into view, and waits to be played; with `Options.AskRemoteMedia` too, it is
+a card naming its host, fetched only once pressed. The address of a video attached on
 GitHub, alone on its line, is one too. The block editor opens only files under the document's folder:
 
 ```go

@@ -200,7 +200,7 @@ func soundFile(name string) bool {
 }
 
 // openMedia opens the videos and sounds in the document's folder, and those on
-// the web the reader asks for (Options.RemoteMedia).
+// the web (Options.RemoteMedia).
 func openMedia(h *home) func(string) (*ui.VideoPlayer, error) {
 	return func(src string) (*ui.VideoPlayer, error) {
 		if u, err := url.Parse(src); err == nil && (u.Scheme == "http" || u.Scheme == "https") {

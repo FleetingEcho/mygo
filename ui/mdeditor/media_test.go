@@ -7,6 +7,7 @@ import (
 	"image/color/palette"
 	"image/gif"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -442,13 +443,13 @@ func TestVideoFillsTheText(t *testing.T) {
 	check()
 }
 
-// A video on the web is not asked for until its card is pressed, and not at all
-// without RemoteMedia.
+// A video on the web is not asked for until its card is pressed, with
+// AskRemoteMedia, and not at all without RemoteMedia.
 func TestRemoteMediaWaitsForThePress(t *testing.T) {
 	for _, remote := range []bool{true, false} {
 		var asked []string
 		var player *ui.VideoPlayer
-		e := newStandsEditor(t, "![a](https://example.com/one.mp4?t=1)\n\nText.", Options{Preset: Notion, RemoteMedia: remote,
+		e := newStandsEditor(t, "![a](https://example.com/one.mp4?t=1)\n\nText.", Options{Preset: Notion, RemoteMedia: remote, AskRemoteMedia: true,
 			Media: func(src string) (*ui.VideoPlayer, error) {
 				asked = append(asked, src)
 				player = testPlayer(t)
@@ -477,5 +478,28 @@ func TestRemoteMediaWaitsForThePress(t *testing.T) {
 		if _, ok := e.tt.Find(DefaultMessages().LoopMedia); !ok {
 			t.Fatal("no controls")
 		}
+	}
+}
+
+// Without AskRemoteMedia a video on the web is asked for once it has been in
+// view a moment, and waits to be played.
+func TestRemoteMediaLoadsAsItShows(t *testing.T) {
+	var asked []string
+	var player *ui.VideoPlayer
+	source := "![a](https://example.com/one.mp4)\n\n" + strings.Repeat("Text.\n\n", 200) + "![b](https://example.com/two.mp4)"
+	e := newStandsEditor(t, source, Options{Preset: Notion, RemoteMedia: true,
+		Media: func(src string) (*ui.VideoPlayer, error) {
+			asked = append(asked, src)
+			player = testPlayer(t)
+			return player, nil
+		}})
+	e.frame()
+	if len(asked) != 0 {
+		t.Fatalf("asked for %q at once", asked)
+	}
+	e.tt.Advance(remoteDelay)
+	e.frame()
+	if len(asked) != 1 || asked[0] != "https://example.com/one.mp4" || player.Playing() {
+		t.Fatalf("asked for %q, playing %v", asked, player != nil && player.Playing())
 	}
 }
