@@ -620,7 +620,7 @@ func (lk *look) runLookOf(a Attributes, st ParagraphStyle) (runLook, text.Span) 
 		}
 		r.under = true
 	}
-	if st.List == Tasks && st.Checked {
+	if st.List == Tasks && st.Checked && !lk.PlainTasksDone {
 		r.strike = true
 		if !r.color.IsSet() {
 			r.color = lk.Muted

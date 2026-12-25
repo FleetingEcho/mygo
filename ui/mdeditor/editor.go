@@ -280,7 +280,7 @@ func Editor(doc *Document, options ...Options) View {
 	}
 	rich := doc.Rich()
 	root := ui.Themed(chromeTheme(opts)).Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Width(style.Fill), style.Height(style.Fill))
-	if opts.Theme == nil && opts.Dark == nil {
+	if (opts.Theme == nil || opts.Theme.Chrome == nil) && opts.Dark == nil {
 		root.Style(style.Background(style.Transparent))
 	}
 	var state *editorState
@@ -441,7 +441,9 @@ func buildText(state *editorState, key textKey) {
 			OnScroll(documentScroll(doc))
 		state.geometry.room = room
 		room.Children(func() {
-			defer buildScrollbar(doc, state, room)
+			if !opts.Embedded {
+				defer buildScrollbar(doc, state, room)
+			}
 			// Over the column once it is built, to take its press.
 			if opts.StatusBar || opts.OnContentWidth != nil {
 				defer buildContentWidthHandle(doc, state, opts)
@@ -472,6 +474,7 @@ func buildText(state *editorState, key textKey) {
 					FontSize:                key.size,
 					LineHeight:              key.lineHeight,
 					ReadOnly:                opts.ReadOnly,
+					OnTask:                  opts.OnTask,
 					HideCodeLanguageLabel:   true,
 					OnLinkCommand:           func() { openLink(doc, state) },
 					OnKey:                   editorKeymap(doc, state, opts.ReadOnly),
@@ -500,6 +503,10 @@ func buildText(state *editorState, key textKey) {
 					NoScrollbar: true,
 				}
 				richOptions.TableLayout = richtext.TableLayout{Mode: richtext.TableWidthFill, Resizable: true, Reorderable: true, Selectable: true}
+				if opts.Embedded {
+					richOptions.TableLayout.Mode = richtext.TableWidthAuto
+					richOptions.Space = embeddedSpace(rich, key.size)
+				}
 				if opts.TableLayout != nil {
 					richOptions.TableLayout = *opts.TableLayout
 				}
@@ -646,6 +653,7 @@ func defaultTextTheme(t *ui.Theme) *richtext.Theme {
 // web and mail addresses open with the system, others as the app does.
 func openClicked(doc *Document, state *editorState, link string) {
 	switch {
+	case state.opts.OnLink != nil && state.opts.OnLink(link):
 	case openPage(doc, state, link):
 	case strings.HasPrefix(link, "#"):
 		followAnchor(doc, state, link)

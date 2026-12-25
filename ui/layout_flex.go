@@ -1715,6 +1715,12 @@ func (e *engine) realize(id nodeID) {
 	if n.flags&flagOverflows != 0 {
 		e.overflowUp(id)
 	}
+	if n.dirty&(dirtyLayout|dirtyLayout<<16) != 0 {
+		// Something inside took another size than it was measured at, as a
+		// list whose rows are made only now: the sizes measured before are
+		// not its own any more.
+		return
+	}
 	if n.hpass == 0 {
 		n.hpass = hpass
 		n.hConst = hConst

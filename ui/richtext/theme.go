@@ -86,6 +86,9 @@ type Theme struct {
 	// The check box takes the first em, so positive values below one
 	// count as one. Zero keeps the check box in the list indent.
 	TaskInset float32
+	// PlainTasksDone leaves the text of tasks done as it is, their box
+	// alone telling, rather than muted and struck through.
+	PlainTasksDone bool
 	// Marker colors the bullets and numbers of lists, the Text color by
 	// default. Checkbox fills the boxes of tasks done, and Checkmark draws
 	// their checks: white.

@@ -84,6 +84,10 @@ func (ed *editor) press(ev ui.PointerEvent) {
 		ed.changed()
 		return
 	}
+	if i, ok := ed.taskBox(p); ok && ev.Clicks <= 1 && ed.opts.ReadOnly && ed.opts.OnTask != nil {
+		ed.opts.OnTask(ed.taskNumber(i), !ed.text.ParagraphStyleAt(ed.text.paraStart(i)).Checked)
+		return
+	}
 	i, aff := ed.hit(p)
 	if ev.Mods&ui.Shift != 0 && ed.opts.TableLayout.Selectable && ed.selectCells(ed.anchor, i) {
 		return
@@ -293,12 +297,26 @@ func (ed *editor) PointerCursor(x, y float32) style.CursorShape {
 		return style.CursorGrab
 	}
 	if _, ok := ed.taskBox(p); ok {
+		if ed.opts.ReadOnly && ed.opts.OnTask != nil {
+			return style.CursorPointer
+		}
 		return style.CursorDefault
 	}
 	if ed.linkAt(p, 0) != "" {
 		return style.CursorPointer
 	}
 	return 0
+}
+
+// taskNumber returns how many tasks come before the one of paragraph i.
+func (ed *editor) taskNumber(i int) int {
+	n := 0
+	for j := range i {
+		if ed.text.ParagraphStyleAt(ed.text.paraStart(j)).List == Tasks {
+			n++
+		}
+	}
+	return n
 }
 
 // taskBox returns the task whose check box is at p, in the window.

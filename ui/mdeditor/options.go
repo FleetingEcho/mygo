@@ -182,7 +182,19 @@ type Options struct {
 	Dark               *bool
 	ReadOnly           bool
 	Label, Placeholder string
-	ImagePicker        ImagePicker
+	// Embedded has the document stand within a page of the app's, as a comment
+	// in a discussion does: with no room around its text, which is as wide as
+	// the editor whatever Width says, and no scrollbar. Lists and quotations
+	// stand apart from the text around them, and tables are as wide as their
+	// cells unless TableLayout says otherwise. Without a height of its own such
+	// an editor is as tall as its text, and the page scrolls.
+	Embedded bool
+	// OnTask receives, on the UI thread, a click on the check box of a task in
+	// a read-only editor: its number among the tasks of the document, from 0,
+	// and the state asked for. The app changes its Markdown, and shows the new
+	// one. Nil has the boxes only show whether their tasks are done.
+	OnTask      func(task int, checked bool)
+	ImagePicker ImagePicker
 	// StatusBar shows the number of words and characters of the document at its
 	// foot, and of the selection when there is one. A document of more than
 	// 200,000 characters is counted off the UI thread, and shows the counts of
@@ -249,6 +261,9 @@ type Options struct {
 	// pasting files copied in the file manager: each becomes a link. Nil takes
 	// no such files.
 	FileStore FileStore
+	// OnLink is asked, on the UI thread, about each link clicked, before the
+	// editor opens it: true says the app did. Nil opens all as the editor does.
+	OnLink func(link string) bool
 	// OpenLocalLink receives, on the UI thread, a link clicked that is not a web
 	// or mail address, as one to a file beside the document. The editor opens
 	// no such link itself: what a document names can run programs, so the app

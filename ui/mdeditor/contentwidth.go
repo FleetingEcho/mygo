@@ -65,6 +65,9 @@ func (s *editorState) columnWidth(doc *Document, opts Options, room float32) flo
 // after the first frame of an editor, a chosen percent is left to the layout:
 // the default width would show for that frame, then jump to the percent.
 func (s *editorState) columnStyle(doc *Document, opts Options, room float32) style.Attr {
+	if opts.Embedded {
+		return style.Of(style.Width(style.Percent(100)), style.MaxWidth(style.Percent(100)))
+	}
 	if p := s.contentWidth(doc); p > 0 && room <= 0 {
 		return style.Of(style.Width(style.Percent(p)), style.MaxWidth(style.Percent(p)))
 	}
@@ -84,6 +87,9 @@ const (
 // textPadding is the padding of the text's column: the block handles are in
 // Notion's left one.
 func textPadding(opts Options) style.Edges {
+	if opts.Embedded {
+		return style.Edges{}
+	}
 	if opts.Preset == Notion {
 		return style.Edges{Top: 32, Right: 56, Bottom: 24, Left: 72}
 	}

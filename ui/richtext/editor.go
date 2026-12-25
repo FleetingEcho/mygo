@@ -33,6 +33,11 @@ type EditorOptions struct {
 	// ReadOnly shows the text without letting the user change it: it is
 	// selected and copied, and its links are clicked.
 	ReadOnly bool
+	// OnTask, when set, has the check boxes of a read-only editor take a
+	// click: it is called with the task's number among those of the document,
+	// from 0, and the state asked for, the other one. The box keeps showing
+	// what the document says, so the app writes the change into its text.
+	OnTask func(task int, checked bool)
 	// NoMarkdown turns off the Markdown shortcuts: "# " at the start of a
 	// paragraph making a heading, **bold** making bold, and the others.
 	NoMarkdown bool
