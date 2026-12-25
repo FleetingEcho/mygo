@@ -1004,6 +1004,9 @@ func shortcut(key ui.Key, mods ui.Modifiers) (string, bool) {
 
 // menu builds the editor's context menu.
 func (ed *editor) menu(m *ui.Menu) {
+	if ed.opts.MenuItems != nil {
+		ed.opts.MenuItems(m)
+	}
 	a, z := ed.selection()
 	ro := ed.opts.ReadOnly
 	m.Item("Cut").Shortcut(ui.Cmd, ui.KeyX).Disabled(ro || a == z).OnClick(func() { ed.editCommand("cut") })

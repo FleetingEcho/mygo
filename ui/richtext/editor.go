@@ -97,6 +97,10 @@ type EditorOptions struct {
 	Theme *Theme
 	// Menu builds the context menu in place of the editor's own.
 	Menu func(m *ui.Menu)
+	// MenuItems adds items above those of the editor's own context menu, as
+	// the words suggested for a misspelled one. A right-click outside the
+	// selection has put the caret where it was; the menu key leaves it.
+	MenuItems func(m *ui.Menu)
 	// OnCommand is asked about a command of the Edit and Format menus
 	// ("paste", "copy", "bold"…) before the editor does it, as OnKey is
 	// about a key: a Mac's menu bar takes ⌘V and sends "paste", which
@@ -127,6 +131,13 @@ type EditorOptions struct {
 	// it returns changes, as when a spell checker finds more, the
 	// paragraphs are laid out again, asking Spans.
 	SpansVersion func() int
+	// Marks returns the parts of the paragraph between the runes start and
+	// end to underline with a wave, as a spell checker marks words. They are
+	// painted over the text, which is not laid out again for them: it is asked
+	// as the paragraph paints, so it answers from what it keeps, and again
+	// when what MarksVersion returns changes, which the editor follows.
+	Marks        func(start, end int) []Mark
+	MarksVersion func() int
 	// Space is given paragraph p (from 0) and returns the room in DIPs to
 	// leave above it, more than the theme's, as a list opens a place
 	// where an item dragged would go. Less than zero takes room away from
@@ -238,6 +249,8 @@ type editor struct {
 	padY float32
 	// spansVer is SpansVersion's value the layouts were made with.
 	spansVer int
+	// marksVer is MarksVersion's value, which paragraphs paint again for.
+	marksVer int
 	// rowsGen counts the rows made, for Space to be asked of new ones.
 	rowsGen *ui.Signal[int]
 
@@ -432,6 +445,13 @@ func build(c *ui.Context, doc *Document, options []EditorOptions, styled bool) u
 		ui.Watch(ed.opts.SpansVersion, func(v, _ int) {
 			ed.spansVer = v
 			ed.restand()
+			ed.refresh()
+		})
+	}
+	if ed.opts.MarksVersion != nil {
+		ed.marksVer = ui.Untrack(ed.opts.MarksVersion)
+		ui.Watch(ed.opts.MarksVersion, func(v, _ int) {
+			ed.marksVer = v
 			ed.refresh()
 		})
 	}

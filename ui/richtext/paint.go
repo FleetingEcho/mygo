@@ -72,6 +72,7 @@ func (ed *editor) draw(id uint64, p *ui.Painter, r ui.Rect) {
 		base = lk.QuoteText
 	}
 	colors := ed.paintColors(p, pv, base)
+	marks := ed.marksOf(i)
 	pv.t.each(func(l *text.Layout, lx, ly float32, r0 int) {
 		p.TextColored(l, x+lx, y+ly, base, func(c int) (style.Color, bool) {
 			k := sort.Search(len(pv.runs), func(k int) bool { return pv.runs[k].end > r0+c })
@@ -93,6 +94,7 @@ func (ed *editor) draw(id uint64, p *ui.Painter, r ui.Rect) {
 			}
 			start = rl.end
 		}
+		paintMarks(p, marks, l, x+lx, y+ly, r0)
 		ed.paintObjects(p, pv, l, x+lx, y+ly, r0)
 	})
 	ed.paintMarker(p, pv, x, y)
@@ -174,7 +176,7 @@ func (ed *editor) backdrop(th *ui.Theme, st ParagraphStyle) style.Color {
 // paintKeyOf returns what paragraph i paints of the selection, the caret
 // and the focus.
 func (ed *editor) paintKeyOf(i int, pv *paraView) paintKey {
-	k := paintKey{caret: -1}
+	k := paintKey{caret: -1, marks: ed.marksVer}
 	a, z := ed.selection()
 	ps := ed.text.paraStart(i)
 	pe := ps + seqAt(ed.text.seq(), i).n

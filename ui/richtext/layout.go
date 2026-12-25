@@ -108,6 +108,7 @@ type paintKey struct {
 	selA, selB int
 	caret      int
 	nl, dim    bool
+	marks      int // the version of EditorOptions.Marks
 }
 
 // runLook is how a run of a paragraph paints, from its start up to end,
