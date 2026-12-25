@@ -277,6 +277,10 @@ func buildInsertMenu(doc *Document, state *editorState, opts Options, h *handleS
 						state.table.show(snapshot, 0, 0, &below)
 					} else if insertBlockBelow(doc, below, item, snapshot) {
 						state.focusText()
+						if item.Action != nil {
+							item.Action(doc)
+							return
+						}
 						if item.Kind == SlashImage {
 							startImagePicker(state)
 						}

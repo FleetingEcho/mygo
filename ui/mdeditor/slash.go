@@ -85,6 +85,10 @@ func updateSlash(doc *Document, state *editorState, items []SlashItem) {
 	state.slashOpen = len(state.slashVisible) > 0
 }
 
+// isSlash reports whether r opens the menu: a slash, or what its key types in
+// a Chinese input method, "、" and "／".
+func isSlash(r rune) bool { return r == '/' || r == '、' || r == '／' }
+
 // slashAt returns an active slash's rune offset and its query. A slash is a
 // trigger at a paragraph's start or after whitespace; whitespace in the query
 // closes it.
@@ -95,7 +99,7 @@ func slashAt(text richtext.Text, caret int) (int, string) {
 	}
 	line := []rune(text.Slice(start, caret).String())
 	for i := len(line) - 1; i >= 0; i-- {
-		if line[i] != '/' {
+		if !isSlash(line[i]) {
 			if unicode.IsSpace(line[i]) {
 				return -1, ""
 			}
@@ -112,8 +116,8 @@ func slashAt(text richtext.Text, caret int) (int, string) {
 func fuzzySlash(query string, item SlashItem) bool { return slashRank(query, item) >= 0 }
 
 // slashRank tells how well query matches item: 0 when the title, or a word of
-// it, starts with it, 1 for a word of the keywords or the description, 2 for
-// letters that appear in order, and -1 for no match.
+// it, starts with it, 1 for one within the title or a word of the keywords or
+// the description, 2 for letters that appear in order, and -1 for no match.
 func slashRank(query string, item SlashItem) int {
 	query = strings.ToLower(strings.TrimSpace(query))
 	if query == "" {
@@ -123,6 +127,10 @@ func slashRank(query string, item SlashItem) int {
 		if strings.HasPrefix(word, query) {
 			return 0
 		}
+	}
+	// Chinese and Japanese titles have no spaces between their words.
+	if strings.Contains(strings.ToLower(item.Title), query) {
+		return 1
 	}
 	haystack := strings.ToLower(item.Title + " " + item.Keywords + " " + item.Description)
 	// Word-prefix matching keeps the common cases obvious; subsequence
@@ -163,6 +171,14 @@ func chooseSlash(doc *Document, state *editorState, item SlashItem) {
 
 func applySlash(doc *Document, state *editorState, item SlashItem, anchor, caret int) {
 	attrs := doc.Rich().Formatting().Attributes
+	if item.Action != nil {
+		doc.Edit(func(e *richtext.Edit) {
+			e.ReplaceString(anchor, caret, "", attrs)
+			e.Select(anchor, anchor)
+		})
+		item.Action(doc)
+		return
+	}
 	doc.Edit(func(e *richtext.Edit) { applySlashEdit(e, item, anchor, caret, attrs) })
 	if item.Kind == SlashImage {
 		startImagePicker(state)
