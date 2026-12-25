@@ -75,6 +75,9 @@ type engine struct {
 	// themed says a Themed was made, whose elements show in a theme of
 	// their own (themeOf).
 	themed bool
+	// langs says an element was given a language (Element.Lang), which the
+	// layers opened from inside it take.
+	langs bool
 	// follows is the default theme the window follows the desktop's
 	// preferences with, made from from for prefs.
 	follows struct {
@@ -215,9 +218,9 @@ type engine struct {
 	// paths is what painting paths reuses, once one is (path.go).
 	paths *pathState
 	// opaqueUnder and holes are the painter's, kept from one paint to the next
-	// (Painter.under).
-	opaqueUnder []opaqueBox
-	holes       []Rect
+	// (Painter.under), and lastHoles the holes of the last scene.
+	opaqueUnder      []opaqueBox
+	holes, lastHoles []Rect
 
 	// The scenes: cur is built from prev, reusing what did not change.
 	cur, prev *scene.Scene
@@ -734,8 +737,10 @@ type pointerGesture interface {
 	// the gesture drags now.
 	lifts(id nodeID) bool
 	dragging() bool
-	// paint paints over the frame.
+	// paint paints over the frame, and beforePaint tells of a frame about
+	// to paint.
 	paint(p *Painter)
+	beforePaint()
 }
 
 // toucher is what fingers do on a touch screen (touch.go).

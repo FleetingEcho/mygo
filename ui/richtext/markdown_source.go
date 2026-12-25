@@ -406,6 +406,30 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 		}
 		last = next
 	}
+	// Code that came to the depth of the block next to it, as when it leaves a
+	// quotation, is one block with it: the range takes that one too.
+	text := s.doc.Text()
+	joined := func(at int) bool {
+		if at <= 0 || at >= text.Len() {
+			return false
+		}
+		a, b := text.ParagraphStyleAt(at), text.ParagraphStyleAt(at+1)
+		return a.Verbatim == NoVerbatim && sameCodeBlock(a, b)
+	}
+	for joined(first.MeasureStart()) {
+		previous, exists := first.Previous()
+		if !exists {
+			break
+		}
+		first = previous
+	}
+	for joined(last.MeasureStart() + last.Measure() + region.newEnd - region.oldEnd) {
+		next, exists := last.Next()
+		if !exists {
+			break
+		}
+		last = next
+	}
 	richStart := first.MeasureStart()
 	cleanRichStart := richStart
 	if cleanRichStart > 0 {
@@ -574,16 +598,17 @@ func fenceGap(source string, fenced bool) string {
 }
 
 // startsWithFence and endsWithFence report whether Markdown starts or ends with
-// the line of a code fence.
+// the line of a code fence, in a quotation too.
 func startsWithFence(markdown string) bool {
 	line, _, _ := strings.Cut(strings.TrimLeft(markdown, "\r\n"), "\n")
+	line = strings.TrimLeft(line, "> ")
 	return strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~")
 }
 
 func endsWithFence(markdown string) bool {
 	trimmed := strings.TrimRight(markdown, "\r\n")
-	line := trimmed[strings.LastIndex(trimmed, "\n")+1:]
-	return strings.TrimSpace(line) == "```" || strings.TrimSpace(line) == "~~~"
+	line := strings.TrimSpace(strings.TrimLeft(trimmed[strings.LastIndex(trimmed, "\n")+1:], "> "))
+	return line == "```" || line == "~~~"
 }
 
 // keepUnchangedLines spells the exported region as the author wrote it, except
@@ -738,7 +763,10 @@ func mergeLines(old []string, oldAt []int, now []string, nowAt, of []int, indent
 		}
 		if end < len(nowAt) {
 			// The gap after the run, before the line that stays.
-			if len(replaced) > 0 && next > 0 {
+			// A fence the author wrote right against that line, now of a
+			// block apart from the one above it, stays against it.
+			fence := next > 0 && next == last+1 && endsWithFence(old[oldAt[last]]) && endsWithFence(changed[len(changed)-1])
+			if (len(replaced) > 0 || fence) && next > 0 {
 				out = append(out, gap(old, oldAt, next)...)
 			} else {
 				out = append(out, gap(now, nowAt, end)...)

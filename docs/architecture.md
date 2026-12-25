@@ -1443,6 +1443,21 @@ exclude `ios` and `android`, which their constraints otherwise include.
   generated `PluginRegistry`, and which `PluginCall` and `PluginEvent` reach
   (`Plugins.swift`, `Plugins.kt`, `native.go`), with JSON. Their frameworks,
   Info.plist keys, permissions and Gradle dependencies join the app's.
+- **Notifications' actions** go with `Notify`, a column of each field. iOS
+  registers a `UNNotificationCategory` for each set, named for the same hash
+  as on macOS (`mygo.actions.<hash>`), merged with the app's other
+  categories, before it adds the notification; its delegate reports an
+  `actionIdentifier` other than the default and dismiss ones as the action.
+  Android adds a `Notification.Action` for each, whose `PendingIntent` has a
+  request code of its own for each (ID, action): a foreground one opens the
+  Activity with the action in the Intent (`mygo.notification.action`), a
+  background one is a broadcast to `NotificationActionReceiver`, not
+  exported, which starts Go without the Activity (`startHeadless`), as the
+  background plugin's worker does. Both hosts remove the notification, which
+  Android leaves after an action, and hold the completion handler (iOS) or
+  `goAsync` broadcast (Android) until Go replies with `NotificationActionDone`
+  after the listeners ran (so any `Power.KeepRunning` call reaches the UI
+  thread first).
 - **Files** are watched with inotify on Android (`internal/inotify`, as
   on desktop Linux) and kqueue on iOS (`internal/kqueue`; see "Watching
   files").
@@ -1633,11 +1648,15 @@ no JavaScriptCore in the app's process. One request goes at a time, with
 the messages posted meanwhile a line each in the next, so that Go gets
 them in order; what the user does that Go acts on before the web view goes
 on (a context menu, a drag, a drop, Escape) goes at once. A page being
-left posts at once too, and a fetch that fails, as when a Content Security
-Policy refuses it, sends its messages, and the page's later ones, to the
-script message handler. There `CallAsyncFunction` has the function throw
-its result between two marks of the process's own, and reads it back from
-the exception's message, which WebKit hands over as a string.
+left posts at once too, with `keepalive`, as WebKit refuses its other
+requests; it takes 64 KB of those, and what is over that goes to the
+script message handler. A fetch that fails, as when a Content Security
+Policy refuses it, sends its messages, and the page's later ones, there
+too. The bridge takes the browser's `fetch` before the page's scripts run:
+one that a page puts in its place may call Go itself, or send nothing.
+On these versions `CallAsyncFunction` has the function throw its result
+between two marks of the process's own, and reads it back from the
+exception's message, which WebKit hands over as a string.
 
 ### The `mygo-runtime` package (`packages/runtime`)
 
@@ -2935,6 +2954,10 @@ as in Tauri:
   of. The popover's content grows by that region, measured once the popover
   shows (`fitPopoverContent`), so that the content keeps the size asked
   for.
+  A menu bar that hides itself slides a tray icon's window off the top of
+  the screen, where AppKit would place its popover at a side of a screen:
+  the window is back on its screen while AppKit places the popover
+  (`withTrayOnScreen`).
   `Flyout.Tray` anchors one to a tray icon's `Bounds` instead, without a
   parent: the panel at `NSPopUpMenuWindowLevel` or an `NSPopover` shown
   from the status item's button (macOS), a topmost unowned popup
@@ -4120,6 +4143,12 @@ closed window is retained.
     (`Watch.Static`, `Effect.Static`), which nothing will run again
     (`StaticEffects`); bindings of properties are not reported, as a
     function of values fixed at creation is fine there.
+    Using the graph on a goroutine breaks its lists, and the panic comes
+    later, in a flush or disposal that did nothing wrong. So every write,
+    and every read outside a computation, asks `reactive.UsedOffMain`,
+    which the inspector answers with the backend's `IsMainThread`, once a
+    window shows, and logs and lists the goroutine's place. A read while a
+    computation runs is not checked, to keep that path as short as it is.
     A memo disposed with its owner keeps its last value, and `mark`
     skips it, so its readers never run for it again. A read of one
     (`Memo.Get`, which takes its slow path for a disposed memo, or
@@ -4150,11 +4179,15 @@ closed window is retained.
     points to with a comparer built from the layout (`equalFunc`); any
     other type bumps on every Update reaching it, its `Select` memos
     cutting off. A node's own `Update` diffs its subtree and calls
-    `touched` up its parents, which rediff only siblings that overlap the
-    write's span or reach through pointers. `ForStore`'s view compares the
-    slice's keys with its rows': unchanged, it diffs each row's node;
-    changed, it notifies a shape signal and `ForStore` places the rows again,
-    keeping the nodes of the keys that stay. `ForStore` is `For` with kept
+    `touched` up its parents, which rediff its siblings: one may be found
+    through what was written, as the item an index picks. `ForStore`'s
+    view compares the slice's keys with its rows': unchanged, it diffs
+    each row's node; changed, it notifies a shape signal and `ForStore`
+    places the rows again, keeping the nodes of the keys that stay. Until
+    it has, no Update diffs them, and a node under one tells its parent of
+    an `Update` of its own even when its value is what it was told last
+    (`moving`). A row made while the rows are placed may change the slice:
+    they are placed as it is then, and once more. `ForStore` is `For` with kept
     rows, apart from it so that apps whose `For`s show values link none
     of the store (each `For` instantiation would otherwise grow by about
     26 KB). With
@@ -4558,7 +4591,8 @@ closed window is retained.
   (`stylePkg`, `valuePkg`), with a small parser of its own, not go/parser.
   Signals read outside any binding (`reactive.UntrackedRead`) are noted
   and logged once in windows with DevTools, and listed as issues, with
-  keys given twice under one parent. Production builds of `mygo build`
+  signals used on a goroutine (`reactive.UsedOffMain`) and keys given
+  twice under one parent. Production builds of `mygo build`
   leave the inspector out with the build tag `mygo_noinspector`
   (`inspector_off.go`: `inspectorBuilt` false, which removes the engine's
   calls), added to the tags of `GOFLAGS`, unless `-debug` or
@@ -6764,7 +6798,7 @@ Native library and shader generation commands are listed in [AGENTS.md](../AGENT
 | suite | command | covers |
 |---|---|---|
 | core | `go test .` | lifecycle, quit, documents, IPC, channels, events, Eval, protocol, frontend URLs and serving, menus, trust, single instance, dev ready signal (fake backend); `go test -run '^$' -bench .` measures the Go side of IPC and custom schemes |
-| app tests | `go test ./apptest` | `apptest`, which runs an app's own tests on the fake backend, through a tiny mail app: dialogs answered in order and canceled without an answer, with their windows; notifications in order, clicked; the badge; URLs opened; windows created; `Reset`; `Install` running `App.Run` headlessly with 60 Hz frames driven over `plugins/automation` |
+| app tests | `go test ./apptest` | `apptest`, which runs an app's own tests on the fake backend, through a tiny mail app: dialogs answered in order and canceled without an answer, with their windows; notifications in order, clicked, their actions tapped; the badge; URLs opened; windows created; `Reset`; `Install` running `App.Run` headlessly with 60 Hz frames driven over `plugins/automation` |
 | generator | `go test ./internal/tsgen` | TS output, json/v2 rules, source lookup; type-checks the output with `tsc` when `bun install` was run |
 | CLI | `go test ./cmd/mygo` | config, Info.plist, icons, universal binaries, template, dev launch/ready/stop (the test binary plays the app), watcher and `go list` inputs, the console's output (replayed as a terminal shows it), resources (platform directories, universal pairs, exclusions, staging, conflicts, dev placement; builds for every OS), frontend embedding (compiles an app with the overlay), `.DS_Store` against a dmgbuild golden file, a real DMG (`hdiutil`); builds and tools are skipped with `-short` |
 | runtime | `bun run test` | the injected runtime, `mygo-runtime` and the plugins' packages (against a fake Go side on the real runtime, `plugins/fake-go.ts`) |
@@ -6853,6 +6887,10 @@ a longer timeout only makes that rarer. So:
   comes later: the backup's state rather than its file, an identity the
   watch saw rather than a stat after it, the input queue drained rather
   than bytes counted.
+- Chromium drops the clicks and keys a page at an `http` or `https` URL
+  gets before its first frame, without an error. The GUI tests start
+  WebView2's browser with `--allow-pre-commit-input` (`takeEarlyInput`),
+  so they may click a page as soon as its script ran.
 - Native UI tests move the `ui.Tester`'s clock with `Advance`; besides,
   only its frames move it, 16 ms each (`Frame`, which every input step
   ends with), never the wall clock, so animations, delays and double
@@ -7215,7 +7253,7 @@ fails the publish job with a 404, and the packages after it still go out.
 | auto-hide menu bar | ignored | the bar widget hides; `can-activate-accel` keeps its shortcuts; Alt alone or F10 show it and open its first menu until it deactivates | the menu is attached only for the `SC_KEYMENU` menu loop that Alt alone or F10 start; shortcuts come from the webview |
 | tray | NSStatusItem, click events (a Control-click a right-click) | StatusNotifierItem and dbusmenu over D-Bus, served by MyGo: a menu, and activation (`Activate`) for an icon with an `OnClick` listener | notification area icon, click events |
 | global shortcuts | Carbon hot keys | X11: `XGrabKey` on the root window (with Caps/Num Lock variants), key presses from a GDK filter. Wayland, and XWayland where the desktop offers it: the XDG `GlobalShortcuts` portal (see [Linux](#linux-internallinux)) | `RegisterHotKey` |
-| notifications | UserNotifications, packaged apps only; `Group` is the `threadIdentifier`; `Image` a `UNNotificationAttachment` of a temporary file named for its format, which the system moves into its store; optional `Sender` uses communication notifications with the signed capability; `Level` is the `interruptionLevel` (macOS 12+), and the delegate presents a passive one in the list alone in the foreground; the delegate is attached at launch, for the click that launched the app | org.freedesktop.Notifications over D-Bus; `Image` is the `image-data` hint, decoded by GdkPixbuf and fit to 256 pixels; ignores `Group`, `Sender` and `Level` | notification-area balloons (toasts); `Image` is the balloon's large icon (`hBalloonIcon`, `NIIF_LARGE_ICON`), decoded by WIC, twice `SM_CXICON`; a passive `Level` only adds `NIIF_NOSOUND`, as balloons have no history-only mode (that would take toasts, with an AppUserModelID of their own); ignores `Group` and `Sender` |
+| notifications | UserNotifications, packaged apps only; `Group` is the `threadIdentifier`; `Image` a `UNNotificationAttachment` of a temporary file named for its format, which the system moves into its store; optional `Sender` uses communication notifications with the signed capability; `Level` is the `interruptionLevel` (macOS 12+), and the delegate presents a passive one in the list alone in the foreground; `Actions` are the actions of a `UNNotificationCategory` per set of them, `mygo.actions.<hash>`, which the content's `categoryIdentifier` names: before adding the first notification with a set, MyGo reads the app's categories, sets them with its own of the run (`setNotificationCategories:` replaces all), and reads them again, which waits until they are registered; the delegate reports a response whose `actionIdentifier` is not the default one as the action and removes the notification; the delegate is attached at launch, for the click or action that launched the app | org.freedesktop.Notifications over D-Bus; `Image` is the `image-data` hint, decoded by GdkPixbuf and fit to 256 pixels; `Actions` follow the click's `default` in `Notify`'s actions, keyed `mygo-action:<ID>`: `ActionInvoked` with one closes the notification and reports the action, with the activation token for a `Foreground` one; ignores `Group`, `Sender` and `Level` | notification-area balloons (toasts); `Image` is the balloon's large icon (`hBalloonIcon`, `NIIF_LARGE_ICON`), decoded by WIC, twice `SM_CXICON`; a passive `Level` only adds `NIIF_NOSOUND`, as balloons have no history-only mode (that would take toasts, with an AppUserModelID of their own); ignores `Group`, `Sender` and `Actions`, as balloons have no buttons |
 | notification removal | `removeDeliveredNotificationsWithIdentifiers:`; `ClearNotifications` removes all, earlier runs' too | `CloseNotification` on the bus, for those of this run | hides the balloon, which goes away by itself anyway |
 | a web view scaled and rounded with native UI (`WebViewPlacement`) | the pane's bounds scale it, its layer's corners cut it | WebKitGTK zooms the page to its view's size, which `resize`s it at the same width; `draw` clipped to the corners on whole pixels | the visual's transform scales it, a rectangle clip cuts it |
 | WebViewAvailable (any goroutine, before `Run` too) | `WKWebView` is there, which macOS always has | WebKitGTK 6.0, JavaScriptCore 6.0 and libsoup 3 load, as `webKit` loads them for a window showing a page | `internal/webview2` finds a runtime, or a `WebView2Loader.dll` next to the executable exports what `createEnvironment` calls; once an environment was made, whether that worked. A runtime whose files are there but whose browser is not passes, and fails later, making the web view |

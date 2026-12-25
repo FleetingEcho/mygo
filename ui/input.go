@@ -1513,10 +1513,8 @@ func (e *engine) key(k KeyEvent) bool {
 // reports whether it took the key. A link takes Enter alone, as in a web
 // page: Space scrolls, as elsewhere.
 func (e *engine) activateKey(k KeyEvent) bool {
-	x := e.ext[e.focused]
-	link := k.Key == KeySpace && x != nil && x.role == RoleLink
 	id := e.focused
-	if e.n(id).flags&flagTextInput != 0 || link || x == nil || x.onClick == nil || e.disabledIn(id, 0) {
+	if !e.keyClicks(id, k) {
 		return false
 	}
 	// The keyboard presses it: its ring shows, and that of what its click
@@ -1532,6 +1530,22 @@ func (e *engine) activateKey(k KeyEvent) bool {
 		e.tips.keyed(id)
 	}
 	return true
+}
+
+// keyClicks reports whether Space or Enter clicks the element id with the
+// focus (activateKey).
+func (e *engine) keyClicks(id nodeID, k KeyEvent) bool {
+	x := e.ext[id]
+	link := k.Key == KeySpace && x != nil && x.role == RoleLink
+	return e.n(id).flags&flagTextInput == 0 && !link && x != nil && x.onClick != nil && !e.disabledIn(id, 0)
+}
+
+// clicksInside reports whether k clicks a control inside id that has the
+// focus, as Enter a button in a list's row, which id leaves the key to. A
+// toggle's Enter is not its own (isToggle).
+func (e *engine) clicksInside(id nodeID, k KeyEvent) bool {
+	return e.focused != id && e.focused != 0 && k.Mods == 0 &&
+		(k.Key == KeySpace || k.Key == KeyEnter && !e.isToggle(e.focused)) && e.keyClicks(e.focused, k)
 }
 
 // isToggle reports whether id is a control Space toggles, as a check box,
@@ -1672,17 +1686,10 @@ func (e *engine) revealRect(id nodeID, r Rect, pad float32) {
 		}
 		// r is where id shows, posed: the container too, whose poses (a
 		// popup growing in, say) scale what it scrolls by.
-		box, k := e.shownBox(p), float32(1)
-		if lay := e.absRect(p); lay.H > 0 && box.H > 0 {
-			k = box.H / lay.H
-		}
+		box, k := e.shownScroll(p)
 		// The pad gives way to r, which shows whole when it fits.
 		px := min(pad*k, max((box.W-r.W)/2, 0))
 		py := min(pad*k, max((box.H-r.H)/2, 0))
-		// What goes on under the top or bottom inset, as under a bar or the
-		// keyboard, is out of view there.
-		box.Y += x.underTop * k
-		box.H = max(box.H-(x.under+x.underTop)*k, 0)
 		if x.virt != nil {
 			// A virtual container scrolls itself; where the row lands is
 			// known once it has placed its rows again.

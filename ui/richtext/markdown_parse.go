@@ -65,6 +65,9 @@ func parseMarkdownDocument(d *parser.Document, preserveSoftBreaks bool, paragrap
 	m := mdReader{d: d, preserveSoftBreaks: preserveSoftBreaks, paragraphStarts: paragraphStarts,
 		extended: d.Extensions()&parser.ExtDollarsOnly != 0}
 	m.b.buf.Grow(d.SourceLen())
+	if blocks := d.Len(); blocks > 1 {
+		m.b.paras = make([]richPara, 0, blocks)
+	}
 	m.blocks(0, ParagraphStyle{}, -1)
 	return m.b.text()
 }
@@ -112,14 +115,15 @@ func (m *mdReader) object(st ParagraphStyle, kind ObjectKind, source string, sou
 // fixed-size slabs of attrRuns, avoiding intermediate []Paragraph and
 // []Run copies.
 type textBuilder struct {
-	buf   strings.Builder
-	paras []richPara
-	slab  []attrRun
-	from  int // where the open paragraph's runs start in slab
-	open  bool
-	style ParagraphStyle
-	n     int        // runes of the open paragraph
-	last  Attributes // attributes of its last text, which its end takes
+	buf      strings.Builder
+	paras    []richPara
+	slab     []attrRun
+	runNodes runLeafSlab
+	from     int // where the open paragraph's runs start in slab
+	open     bool
+	style    ParagraphStyle
+	n        int        // runes of the open paragraph
+	last     Attributes // attributes of its last text, which its end takes
 	// label is a footnote's prefix, prepended to the first paragraph of
 	// its definition.
 	label string
@@ -161,11 +165,29 @@ func (b *textBuilder) end() {
 }
 
 func (b *textBuilder) endWith(a Attributes) {
-	b.room(1)
-	b.slab = appendRunFrom(b.slab, b.from, attrRun{1, a})
+	b.appendRun(attrRun{1, a})
 	runs := b.slab[b.from:len(b.slab):len(b.slab)]
-	b.paras = append(b.paras, richPara{id: paraIDs.Add(1), style: b.style.normalized(), n: b.n, runs: seqBuild(runs)})
+	st := b.style
+	if st != (ParagraphStyle{}) {
+		st = st.normalized()
+	}
+	b.paras = append(b.paras, richPara{style: st, n: b.n, runs: b.runNodes.make(runs, b.n+1, 0)})
 	b.open = false
+}
+
+// appendRun appends r to the open paragraph's runs, merging into the previous
+// run before checking slab capacity so a merged newline never triggers a slab
+// allocation.
+func (b *textBuilder) appendRun(r attrRun) {
+	if r.n <= 0 {
+		return
+	}
+	if k := len(b.slab) - 1; k >= b.from && b.slab[k].a == r.a && r.a.Attachment == nil {
+		b.slab[k].n += r.n
+		return
+	}
+	b.room(1)
+	b.slab = append(b.slab, r)
 }
 
 // add appends s with attributes a to the open paragraph: a newline in s
@@ -199,19 +221,17 @@ func (b *textBuilder) addLine(s string, a Attributes) {
 	if a.Attachment == nil {
 		n := rope.CountRunes(s)
 		b.n += n
-		b.room(1)
-		b.slab = appendRunFrom(b.slab, b.from, attrRun{n, a})
+		b.appendRun(attrRun{n, a})
 		return
 	}
 	plain := a
 	plain.Attachment = nil
 	for _, r := range s {
 		b.n++
-		b.room(1)
 		if r == ObjectReplacement {
-			b.slab = appendRunFrom(b.slab, b.from, attrRun{1, a})
+			b.appendRun(attrRun{1, a})
 		} else {
-			b.slab = appendRunFrom(b.slab, b.from, attrRun{1, plain})
+			b.appendRun(attrRun{1, plain})
 		}
 	}
 }
@@ -229,24 +249,16 @@ func (b *textBuilder) room(k int) {
 	b.from = 0
 }
 
-// appendRunFrom is appendRun scoped to the open paragraph's runs from from.
-func appendRunFrom(runs []attrRun, from int, r attrRun) []attrRun {
-	if r.n <= 0 {
-		return runs
-	}
-	if k := len(runs) - 1; k >= from && runs[k].a == r.a && r.a.Attachment == nil {
-		runs[k].n += r.n
-		return runs
-	}
-	return append(runs, r)
-}
-
 func (b *textBuilder) text() Text {
 	if b.open {
 		b.end()
 	}
 	if len(b.paras) == 0 {
 		return Text{}
+	}
+	base := paraIDs.Add(uint64(len(b.paras))) - uint64(len(b.paras))
+	for i := range b.paras {
+		b.paras[i].id = base + uint64(i+1)
 	}
 	return Text{text: rope.Build(b.buf.String()), paras: seqBuild(b.paras)}
 }
@@ -281,8 +293,8 @@ func (m *mdReader) block(i int, st ParagraphStyle, depth int) {
 	case parser.CodeBlock:
 		st.CodeBlock, st.CodeInfo, st.Heading = true, b.Info(), 0
 		// A block right after another keeps apart from it.
-		if prev := m.b.style; m.b.open && prev.CodeBlock && prev.Verbatim == NoVerbatim {
-			st.CodeAlternate = !prev.CodeAlternate
+		if m.b.open {
+			st.CodeAlternate = codeAlternates(&m.b.style, st)
 		}
 		n := m.d.LineCount(i)
 		for k := range n {
@@ -775,40 +787,78 @@ func (m *mdReader) hardBreak() string {
 	return m.lineBreak
 }
 
+// isBr reports whether inline HTML s is a line break, <br>.
+func isBr(s string) bool {
+	s = strings.TrimSpace(s)
+	if len(s) < 3 || s[0] != '<' || (s[1] != 'b' && s[1] != 'B') || (s[2] != 'r' && s[2] != 'R') {
+		return false
+	}
+	if len(s) == 3 {
+		return true
+	}
+	switch s[3] {
+	case ' ', '\t', '\n', '/', '>':
+		return true
+	}
+	return false
+}
+
+// equalFoldASCII reports whether s equals lowercase ASCII target ignoring
+// ASCII letter case, without matching non-ASCII Unicode foldings like U+017F.
+func equalFoldASCII(s, lower string) bool {
+	if len(s) != len(lower) {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != lower[i] {
+			return false
+		}
+	}
+	return true
+}
+
 // tag applies an inline HTML tag: the opening and closing tags of
 // underlines, strikethrough, bold, italic, scripts and highlights, and
 // line breaks. Other tags and comments are left out, as a browser shows
 // none, or kept as objects of their source in a document to write back.
-func (m *mdReader) tag(s string, a Attributes, emit func(string, Attributes)) {
+// It reports whether the tag was one it applies.
+func (m *mdReader) tag(s string, a Attributes, emit func(string, Attributes)) bool {
 	source := s
-	keep := func() {
+	keep := func() bool {
 		if m.extended {
 			x := a.extending()
 			x.Attachment = NewObject(HTMLObject, source)
 			emit(string(ObjectReplacement), x)
 		}
+		return false
 	}
 	if at, ok := inlineImage(source); ok {
 		x := a.extending()
 		x.Link, x.Attachment = a.Link, at
 		emit(string(ObjectReplacement), x)
-		return
+		return true
 	}
-	s = strings.ToLower(strings.TrimSpace(s))
-	if s == "</span>" && m.closing > 0 {
+	s = strings.TrimSpace(s)
+	if equalFoldASCII(s, "</span>") && m.closing > 0 {
 		m.closing--
-		return
+		return true
 	}
-	if !strings.HasPrefix(s, "<") || !strings.HasSuffix(s, ">") || strings.HasPrefix(s, "<!") || strings.HasPrefix(s, "<?") {
-		keep()
-		return
+	if len(s) < 3 || s[0] != '<' || s[len(s)-1] != '>' || strings.HasPrefix(s, "<!") || strings.HasPrefix(s, "<?") {
+		return keep()
 	}
-	s = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(s, "<"), ">"))
+	s = strings.TrimSpace(s[1 : len(s)-1])
 	closing := strings.HasPrefix(s, "/")
-	s = strings.TrimPrefix(s, "/")
+	if closing {
+		s = s[1:]
+	}
 	s = strings.TrimSuffix(s, "/")
 	name, rest, _ := strings.Cut(strings.Join(strings.Fields(s), " "), " ")
-	if name == "span" {
+	rest = strings.ToLower(rest)
+	if equalFoldASCII(name, "span") {
 		// A span with a style's color colors its text, as the editor
 		// writes it; another is kept as its source, its closing tag too.
 		if closing {
@@ -816,20 +866,19 @@ func (m *mdReader) tag(s string, a Attributes, emit func(string, Attributes)) {
 				open := m.spans[n-1]
 				m.spans = m.spans[:n-1]
 				if open.ok {
-					return
+					return true
 				}
 			}
-			keep()
-			return
+			return keep()
 		}
 		color, ok := spanTextColor(rest)
 		m.spans = append(m.spans, spanColor{color, ok})
 		if !ok {
-			keep()
+			return keep()
 		}
-		return
+		return true
 	}
-	if name == "mark" {
+	if equalFoldASCII(name, "mark") {
 		if closing {
 			if len(m.marks) > 0 {
 				m.marks = m.marks[:len(m.marks)-1]
@@ -850,35 +899,35 @@ func (m *mdReader) tag(s string, a Attributes, emit func(string, Attributes)) {
 			}
 			m.marks = append(m.marks, color)
 		}
-		return
+		return true
 	}
 	which := -1
-	switch name {
-	case "br":
+	switch {
+	case equalFoldASCII(name, "br"):
 		emit(m.hardBreak(), a)
-		return
-	case "u", "ins":
+		return true
+	case equalFoldASCII(name, "u") || equalFoldASCII(name, "ins"):
 		which = 0
-	case "s", "strike", "del":
+	case equalFoldASCII(name, "s") || equalFoldASCII(name, "strike") || equalFoldASCII(name, "del"):
 		which = 1
-	case "b", "strong":
+	case equalFoldASCII(name, "b") || equalFoldASCII(name, "strong"):
 		which = 2
-	case "i", "em":
+	case equalFoldASCII(name, "i") || equalFoldASCII(name, "em"):
 		which = 3
-	case "sup":
+	case equalFoldASCII(name, "sup"):
 		which = 4
-	case "sub":
+	case equalFoldASCII(name, "sub"):
 		which = 5
 	}
 	if which < 0 {
-		keep()
-		return
+		return keep()
 	}
 	if closing {
 		m.html[which] = max(m.html[which]-1, 0)
 	} else {
 		m.html[which]++
 	}
+	return true
 }
 
 // spanTextColor is the color a span's style gives its text: the value of

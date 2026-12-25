@@ -64,7 +64,7 @@ func writeHTMLRuns(b *strings.Builder, in []Run) {
 		for j < len(runs) && runs[j].Attributes.Attachment == nil {
 			j++
 		}
-		writeRuns(b, runs[i:j])
+		b.Write(appendHTMLRuns(nil, runs[i:j], false))
 		i = j
 	}
 }

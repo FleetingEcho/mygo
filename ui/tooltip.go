@@ -27,7 +27,8 @@ const tooltipDelay = 600 * time.Millisecond
 
 // Tooltip shows s by the element once the pointer has rested on it, or the
 // keyboard focus comes to it from the keyboard, and describes the element
-// to assistive technology: a string, or a function, signal or memo giving
+// to assistive technology, unless s only repeats the element's name,
+// which would be read twice: a string, or a function, signal or memo giving
 // one.
 //
 // The tip shows after the theme's TooltipDelay (0.6 seconds by default),

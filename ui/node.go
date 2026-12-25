@@ -97,6 +97,9 @@ type node struct {
 	// glyphs take subpixels (Painter.opaque): what it painted is copied
 	// only on one again.
 	lcd bool
+	// holes is how many holes of web views were painted before it
+	// (Painter.holes), 255 for more.
+	holes uint8
 	// live says the node has a Pose or an Opacity of its own beyond its
 	// style's (Element.Pose, live.go): it paints what its motion state
 	// shows (paintStyle).
@@ -226,9 +229,12 @@ type nodeExt struct {
 	// it scrolls.
 	scrollX, scrollY   float32
 	contentW, contentH float32
+	// scrollsX and scrollsY say which ways it scrolled as laid out last.
+	scrollsX, scrollsY bool
 	// scrollRTL says it scrolls sideways from the right, as laid out
-	// right to left last.
+	// right to left last; endX is as far as it scrolled then, its start.
 	scrollRTL bool
+	endX      float32
 	// followEnd says it keeps its end in view as what it holds grows or
 	// it shrinks, while it shows its end (Element.FollowEnd); endY is as
 	// far as it scrolled down as last laid out, its end then.

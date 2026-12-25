@@ -265,7 +265,10 @@ type DiffState struct {
 	move          func(dx float32)
 	// told is the range and place of the divider assistive technology
 	// was last told (tellRange).
-	told    [3]float32
+	told [3]float32
+	// watched are the texts the viewer follows the edits of, until
+	// unwatch.
+	watched [2]*Buffer
 	unwatch func()
 	// mounts counts the viewer's mounts: a cleanup leaves the viewer to
 	// a mount made after its own.
@@ -885,7 +888,11 @@ func (d *DiffState) editable() bool { return d.Editable || d.oldEditable() }
 // sideOptions are the options of the editor of the old side, or the new.
 func (d *DiffState) sideOptions(old bool) options {
 	// Both gutters as wide, so that both sides wrap alike.
-	digits := max(3, len(strconv.Itoa(max(d.Old.LineCount(), d.New.LineCount()))))
+	maxLine := max(d.Old.LineCount(), d.New.LineCount())
+	if pt := d.partial; pt != nil && pt.old == d.Old && pt.new == d.New {
+		maxLine = max(maxLine, pt.maxLine)
+	}
+	digits := max(3, len(strconv.Itoa(maxLine)))
 	o := options{
 		readOnly: old && !d.oldEditable() || !old && !d.Editable, font: d.Font, lineHeight: d.LineHeight, tabSize: d.TabSize,
 		wrap: d.Wrap, lineNumbers: LineNumbersOn, whitespace: WhitespaceNone, autoClose: true, bracketColors: d.BracketColors,

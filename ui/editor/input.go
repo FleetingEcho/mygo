@@ -178,6 +178,22 @@ func (ed *editor) key(ev InputEvent) bool {
 	return true
 }
 
+// takesInnerKey reports whether the editor takes a key that a control
+// inside it let go, as a button of the find bar or an input of a block:
+// those that search, copy what was found and take back what was replaced.
+// The others are not the text's.
+func (ed *editor) takesInnerKey(k ui.KeyEvent) bool {
+	b, _ := keymap{app: ed.o.bindings, def: defaultCodeBindings()}.lookup(nil, k.Mods, k.Key)
+	if b == nil {
+		return false
+	}
+	switch b.Command {
+	case Find, FindReplace, FindNext, FindPrevious, GoToLine, Copy, Undo, Redo:
+		return true
+	}
+	return false
+}
+
 // commandEdits reports whether a command edits the text.
 func commandEdits(c Command) bool {
 	switch c {
@@ -1013,9 +1029,13 @@ func (ed *editor) UnmarkText() {
 
 // SetTextSelection moves the selection, as an on-screen keyboard's cursor
 // does (ui.TextInputSelectionSetter): to one selection, leaving what was
-// composed in as it is.
+// composed in as it is. The selection it has already keeps the composition,
+// as Android's setSelection keeps the composing span.
 func (ed *editor) SetTextSelection(r ui.TextInputRange) {
 	ed.sync()
+	if ed.markedActive && len(ed.sels) == 1 && (ui.TextInputRange{Start: min(r.Start, r.End), End: max(r.Start, r.End)}) == ed.Selection().Range {
+		return
+	}
 	ed.UnmarkText()
 	t := &ed.view.text
 	ed.setSels([]sel{ed.newSel(t.FromUTF16(r.Start), t.FromUTF16(r.End))}, revealFit)

@@ -24,7 +24,13 @@ func (d *codeLanguageDialog) init() {
 
 func sameCodeBlock(a, b richtext.ParagraphStyle) bool {
 	return a.CodeBlock && b.CodeBlock && a.CodeInfo == b.CodeInfo && a.Verbatim == b.Verbatim && a.CodeAlternate == b.CodeAlternate &&
-		a.Indent == b.Indent && a.Quote == b.Quote && a.QuoteDepth == b.QuoteDepth
+		sameDepth(a, b)
+}
+
+// sameDepth reports whether paragraphs of styles a and b are at the same depth
+// of quotation and indentation.
+func sameDepth(a, b richtext.ParagraphStyle) bool {
+	return a.Indent == b.Indent && a.Quote == b.Quote && a.QuoteDepth == b.QuoteDepth
 }
 
 // codeCaption is the control of the language of the code block the caret is

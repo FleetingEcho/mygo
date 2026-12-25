@@ -48,7 +48,7 @@ func visibleBlocks(boxes []richtext.ParagraphBox, text richtext.Text) []block {
 
 func sameBlock(previous, next block, text richtext.Text) bool {
 	a, b := previous.Style, next.Style
-	if a.CodeBlock && b.CodeBlock && a.CodeInfo == b.CodeInfo && a.Verbatim == b.Verbatim && a.CodeAlternate == b.CodeAlternate {
+	if sameCodeBlock(a, b) {
 		return true
 	}
 	if a.Row != richtext.NoRow && b.Row != richtext.NoRow && a.Indent == b.Indent && a.Columns == b.Columns && a.QuoteDepth == b.QuoteDepth {
@@ -153,10 +153,11 @@ func keepCodeApart(e *richtext.Edit, seams ...int) {
 			return st.CodeBlock && st.Verbatim == richtext.NoVerbatim
 		}
 		if seam <= 0 || seam >= len(paragraphs) || !fenced(seam-1) || !fenced(seam) ||
-			paragraphs[seam-1].Style.CodeAlternate != paragraphs[seam].Style.CodeAlternate {
+			paragraphs[seam-1].Style.CodeAlternate != paragraphs[seam].Style.CodeAlternate ||
+			!sameDepth(paragraphs[seam-1].Style, paragraphs[seam].Style) {
 			continue
 		}
-		for i := seam; i < len(paragraphs) && fenced(i); i++ {
+		for i := seam; i < len(paragraphs) && fenced(i) && sameDepth(paragraphs[i].Style, paragraphs[seam].Style); i++ {
 			at := paragraphStart(e.Text(), i)
 			e.FormatParagraphs(at, at, func(st *richtext.ParagraphStyle) { st.CodeAlternate = !st.CodeAlternate })
 		}
