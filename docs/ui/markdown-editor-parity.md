@@ -66,6 +66,9 @@ meanwhile wait their turn.
 
 The app stores files (`Options.ImageStore`, `Options.FileStore`) and reads the
 pictures in view (`Options.LoadImage`), so it decides what a document may name.
+An animated GIF read with `ui.DecodeAnimatedGIF` plays in the text, enlarged and
+in the lists of pictures, and is resized and aligned like any picture. It rests
+out of view, and stands still while the system asks for less motion.
 The dialog asks whether to copy files into the document's folder or link them
 where they are, and the settings remember it. Files in that folder already are
 only named. A store returns what it stored along with the error of what it did
@@ -85,6 +88,7 @@ of the same name with other contents is never overwritten: the new one is
 | While copying | Type, drop more files, then stop. | `TestFilesFollowEditsAndQueue`, `TestStoppingFiles` |
 | Copy or link | Choose each, and not to be asked again. | `TestCopyOrLink`, `TestSettingsAreKept` |
 | What fails | Drop a folder, a file that is gone and one that is fine. The last is added, and no part of a copy stays. | `TestSomeFilesFail`, `TestPartialCopiesGo` |
+| Animated GIF | Open a document with one, scroll it out of view and back, enlarge it, and turn on less motion. | `TestAnimatedGIFPlays`, `TestDecodeAnimatedGIF` |
 | Saving | Paste pictures in a new document and save it, in a folder that has the name too. | `TestSavingTakesFilesAlong` |
 
 ## Links to notes, mentions and commands

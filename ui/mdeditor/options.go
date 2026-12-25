@@ -237,7 +237,8 @@ type Options struct {
 	// document can name any file or server. The pictures are not part of the
 	// document, which showing them does not edit; those out of view are let go
 	// of past a number of bytes, and read again. One that cannot be read shows
-	// its name. Nil shows only images with an Image.Source.
+	// its name. An animated GIF plays when it is read with
+	// ui.DecodeAnimatedGIF. Nil shows only images with an Image.Source.
 	LoadImage func(src string) (ui.ImageSource, error)
 	// ImageStore enables dropping image files on the editor and pasting
 	// pictures from the clipboard: a dialog asks where to put them, and

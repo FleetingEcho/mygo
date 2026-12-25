@@ -1196,6 +1196,7 @@ func videoDuration(d time.Duration) time.Duration {
 // thread.
 func (b *Bitmap) Update(img image.Image) {
 	s := scene.NewImage(img)
+	b.animate, b.frames = nil, 0
 	b.keepPixels() // its pixels are its own from now on
 	if s.W == b.img.W && s.H == b.img.H && b.img.Surface == nil && b.img.Scene == nil {
 		b.img.Pix = s.Pix

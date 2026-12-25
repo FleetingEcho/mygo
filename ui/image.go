@@ -59,6 +59,12 @@ type Bitmap struct {
 	// nothing, for ReleasePixels to convert it again from. nil for an
 	// image of a type of its own, and other bitmaps.
 	source func() image.Image
+	// animate shows the frame that is due as the bitmap paints, and asks
+	// for the next; frames are the bytes the others take. Both are of
+	// DecodeAnimatedGIF, and nil and 0 for other bitmaps. A function, so
+	// that apps without animated bitmaps do not link their decoder.
+	animate func(p *Painter)
+	frames  int64
 }
 
 // NewBitmap converts img. The bitmap keeps no reference to img, unless
@@ -81,6 +87,10 @@ func DecodeBitmap(data []byte) (*Bitmap, error) {
 
 // Size returns the bitmap's size in pixels, which Image shows as DIPs.
 func (b *Bitmap) Size() (w, h int) { return b.w, b.h }
+
+// Bytes returns how much memory the bitmap's pixels take, an animation's
+// frames with them, for a cache of pictures that keeps to a budget.
+func (b *Bitmap) Bytes() int64 { return 4*int64(b.w)*int64(b.h) + b.frames }
 
 // Pixelated draws the bitmap's pixels as squares where it shows larger
 // than its size, as pixel art draws. Where it shows smaller, it is as
@@ -714,6 +724,9 @@ func (p *Painter) Image(src ImageSource, box Rect, fit Fit) {
 	case *Bitmap:
 		if s == nil || s.w == 0 || s.h == 0 {
 			return
+		}
+		if s.animate != nil && !p.outOfView(p.snap(box)) {
+			s.animate(p)
 		}
 		iw, ih := float32(s.w), float32(s.h)
 		size := s.displaySize()

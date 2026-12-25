@@ -182,8 +182,8 @@ func (state *editorState) imageRead(url string, source ui.ImageSource, err error
 		img.status, img.source = imageShown, source
 		img.width, img.height = ui.ImageSize(source)
 		img.bytes = 64 << 10 // a drawing's
-		if _, ok := source.(*ui.Bitmap); ok {
-			img.bytes = int64(img.width) * int64(img.height) * 4
+		if b, ok := source.(*ui.Bitmap); ok && b != nil {
+			img.bytes = b.Bytes()
 		}
 		l.bytes += img.bytes
 		state.dropImages()

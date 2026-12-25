@@ -65,6 +65,19 @@ go func() {
 (`ui.NewGIFDecoder`) and animated PNGs (`ui.NewAPNGDecoder`) out of the
 box, and video files and streams through `ui/video`.
 
+A GIF that only has to move, as a picture of a document, is a bitmap:
+`ui.DecodeAnimatedGIF(data)` returns one that plays over and over wherever
+it shows. It rests out of view, and stands still while the desktop asks for
+less motion. It returns false for a GIF of one frame or too large to keep
+its frames, and for other data, which `ui.DecodeBitmap` decodes:
+
+```go
+b, ok := ui.DecodeAnimatedGIF(data)
+if !ok {
+	b, err = ui.DecodeBitmap(data)
+}
+```
+
 `Pixelated` draws a bitmap shown larger than its pixels as crisp squares
 of their colors, as pixel art and game sprites are drawn, where it would
 otherwise blend neighbors smoothly:

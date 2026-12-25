@@ -41,6 +41,15 @@ go func() {
 
 `ui.Video` 提前播放视频的帧，开箱即支持动画 GIF（`ui.NewGIFDecoder`）和动画 PNG（`ui.NewAPNGDecoder`），视频文件和流则通过 `ui/video` 播放。
 
+如果 GIF 只需要自己动起来（例如文档里的图片），可以把它当作位图：`ui.DecodeAnimatedGIF(data)` 返回的位图在任何显示它的地方循环播放。它不在视野内时会停下，系统要求减少动态效果时保持静止。只有一帧的 GIF、大到无法保留所有帧的 GIF，以及其他数据会返回 false，请改用 `ui.DecodeBitmap` 解码：
+
+```go
+b, ok := ui.DecodeAnimatedGIF(data)
+if !ok {
+	b, err = ui.DecodeBitmap(data)
+}
+```
+
 位图显示得比其像素大时，默认会平滑混合相邻像素；`Pixelated` 则把每个像素绘制为清晰的色块，就像绘制像素画和游戏精灵那样：
 
 ```go

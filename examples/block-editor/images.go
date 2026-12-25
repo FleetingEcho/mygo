@@ -52,6 +52,9 @@ func decodePhoto(f *os.File) (ui.ImageSource, error) {
 	if svg {
 		return ui.ParseSVG(data)
 	}
+	if moving, ok := ui.DecodeAnimatedGIF(data); ok {
+		return moving, nil
+	}
 	return ui.DecodeBitmapScaled(data, 2048)
 }
 

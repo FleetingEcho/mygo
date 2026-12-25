@@ -7,6 +7,8 @@ import (
 	"image/gif"
 	"io"
 	"time"
+
+	"github.com/egoist/mygo/internal/scene"
 )
 
 // gifDecoder decodes an animated GIF's frames, each drawn over what the
@@ -224,4 +226,145 @@ func (d *gifDecoder) draw(f *image.Paletted) {
 			copy(dst[4*x:4*x+4], c[:])
 		}
 	}
+}
+
+const (
+	// maxAnimatedPixels bounds the picture of an animated bitmap, which
+	// each frame draws on the main thread, and maxAnimatedFrames the
+	// bytes of all its frames, a byte a pixel.
+	maxAnimatedPixels = 4 << 20
+	maxAnimatedFrames = 64 << 20
+)
+
+// DecodeAnimatedGIF decodes an animated GIF to a bitmap that plays by
+// itself, over and over, wherever it shows: with Image, or painted with
+// Painter.Image, as a document's pictures are. ok is false for what does
+// not play, which DecodeBitmap shows: a GIF of one frame, one too large
+// to keep its frames (a picture of more than 4 Mi pixels, or frames of
+// more than 64 Mi in all), and any other data.
+//
+//	b, ok := ui.DecodeAnimatedGIF(data)
+//	if !ok {
+//		b, err = ui.DecodeBitmap(data)
+//	}
+//
+// A frame that comes due paints the elements showing the bitmap, running
+// no binding and laying nothing out. Out of view it rests, and goes on
+// from the same frame; while the desktop asks for less motion it stands
+// still. For a video's controls, use NewGIFDecoder with a VideoPlayer. It
+// may be called from any goroutine.
+func DecodeAnimatedGIF(data []byte) (b *Bitmap, ok bool) {
+	// Counted before any frame is decoded: a small file can hold many.
+	if frames, pixels := gifFrames(data); frames < 2 || pixels > maxAnimatedFrames {
+		return nil, false
+	}
+	w, h := int(data[6])|int(data[7])<<8, int(data[8])|int(data[9])<<8
+	if w == 0 || h == 0 || w*h > maxAnimatedPixels {
+		return nil, false
+	}
+	dec, err := NewGIFDecoder(data)
+	if err != nil {
+		return nil, false
+	}
+	d, isGIF := dec.(*gifDecoder)
+	if !isGIF || len(d.g.Image) < 2 {
+		return nil, false
+	}
+	first, err := d.Next()
+	if err != nil {
+		return nil, false
+	}
+	a := &gifAnimation{d: d, delay: first.Duration}
+	b = &Bitmap{img: scene.NewImageRGBA(w, h, bytes.Clone(d.pic.Pix)), w: w, h: h, kept: true, frames: 4 * int64(w) * int64(h) * 2}
+	for _, f := range d.g.Image {
+		b.frames += int64(len(f.Pix))
+	}
+	b.animate = func(p *Painter) { a.paint(p, b) }
+	return b, true
+}
+
+// gifAnimation plays a GIF in a bitmap, a frame at a time as it paints.
+type gifAnimation struct {
+	d *gifDecoder
+	// due is when the frame shown goes, zero before it first shows, and
+	// delay how long it stays.
+	due   time.Time
+	delay time.Duration
+	// spare is what the frame before was drawn from, which a renderer may
+	// still read while the next is made.
+	spare []byte
+}
+
+// paint shows the next frame once it is due, one at a time however late,
+// so that a bitmap back in view goes on where it was.
+func (a *gifAnimation) paint(p *Painter, b *Bitmap) {
+	if p.ReduceMotion() {
+		a.due = time.Time{}
+		return
+	}
+	now := p.Now()
+	switch {
+	case a.due.IsZero(), a.due.Sub(now) > a.delay: // or the clock went back
+		a.due = now.Add(a.delay)
+	case !now.Before(a.due):
+		if a.d.next == len(a.d.g.Image) {
+			_ = a.d.Rewind()
+		}
+		f, err := a.d.Next()
+		if err != nil {
+			b.animate = nil
+			return
+		}
+		a.delay = f.Duration
+		if a.due = a.due.Add(a.delay); !now.Before(a.due) {
+			a.due = now.Add(a.delay)
+		}
+		pix := append(a.spare[:0], a.d.pic.Pix...)
+		b.keepPixels()
+		a.spare, b.img.Pix = b.img.Pix, pix
+		b.img.Changed()
+	}
+	p.RepaintAfter(a.due.Sub(now))
+}
+
+// gifFrames returns how many whole frames a GIF holds and the pixels of
+// all of them, reading none of them. It is 0 for other data.
+func gifFrames(data []byte) (frames int, pixels int64) {
+	if len(data) < 13 || !bytes.HasPrefix(data, []byte("GIF8")) {
+		return 0, 0
+	}
+	table := func(flags byte) int {
+		if flags&0x80 == 0 {
+			return 0
+		}
+		return 3 << (flags&7 + 1)
+	}
+	i := 13 + table(data[10])
+	for i < len(data) {
+		var w, h int64
+		switch data[i] {
+		case 0x21: // an extension: its label, then sub-blocks
+			i += 2
+		case 0x2c: // a frame: its descriptor, color table, LZW code size, then sub-blocks
+			if i+10 > len(data) {
+				return frames, pixels
+			}
+			w, h = int64(data[i+5])|int64(data[i+6])<<8, int64(data[i+7])|int64(data[i+8])<<8
+			i += 11 + table(data[i+9])
+		default:
+			return frames, pixels
+		}
+		for i < len(data) && data[i] != 0 {
+			i += 1 + int(data[i])
+		}
+		if i >= len(data) {
+			return frames, pixels
+		}
+		i++
+		if w > 0 && h > 0 {
+			frames++
+			pixels += w * h
+		}
+	}
+	return frames, pixels
 }
