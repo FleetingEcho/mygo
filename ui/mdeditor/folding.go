@@ -15,14 +15,9 @@ type foldButton struct {
 
 // buildFoldButtons puts a triangle left of each folded heading, and of the
 // one under the pointer or with the caret, which folds its section.
-func buildFoldButtons(doc *Document, state *editorState, host ui.Element) func(y float32) {
+func buildFoldButtons(doc *Document, state *editorState) func(y float32) {
 	g := &state.geometry
 	pointer := ui.NewSignal(float32(-1)).OwnedWrite()
-	host.OnHover(func(in bool) {
-		if !in {
-			pointer.Set(-1)
-		}
-	})
 	shown := ui.NewMemoFunc(func() []foldButton {
 		g.follow()
 		state.follow()

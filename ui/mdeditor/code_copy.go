@@ -56,17 +56,12 @@ func codeText(text richtext.Text, start int) string {
 
 // buildCodeCopy puts a copy button on the code block under the pointer and on
 // the one the caret is in, which the keyboard and touch reach. It returns what
-// follows the pointer over host, with its height in it.
-func buildCodeCopy(doc *Document, state *editorState, host ui.Element) func(y float32) {
+// follows the height of the pointer in the text, less than zero elsewhere.
+func buildCodeCopy(doc *Document, state *editorState) func(y float32) {
 	g := &state.geometry
 	// pointer is the height of the pointer in the text, less than zero when
 	// it is elsewhere.
 	pointer := ui.NewSignal(float32(-1)).OwnedWrite()
-	host.OnHover(func(in bool) {
-		if !in {
-			pointer.Set(-1)
-		}
-	})
 	hovered := ui.NewMemo(func() codeCopy {
 		g.follow()
 		state.follow()

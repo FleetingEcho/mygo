@@ -91,10 +91,13 @@ type Messages struct {
 
 	// The link popover.
 	LinkURL string
-	Apply   string
-	Open    string
-	Remove  string
-	Cancel  string
+	// LinkPreview names the card of the link under the pointer, and
+	// NoSuchHeading is what it says of a "#link" that leads nowhere.
+	LinkPreview, CopyLink, EditLink, RemoveLink, NoSuchHeading string
+	Apply                                                      string
+	Open                                                       string
+	Remove                                                     string
+	Cancel                                                     string
 
 	// The bubble menu and the color menus.
 	TurnInto            string
@@ -250,6 +253,7 @@ func DefaultMessages() Messages {
 		ContentWidth: "Text width", ContentWidthDefault: "Auto", ResetContentWidth: "Default text width",
 
 		LinkURL: "URL", Apply: "Apply", Open: "Open", Remove: "Remove", Cancel: "Cancel",
+		LinkPreview: "Link preview", CopyLink: "Copy link", EditLink: "Edit link", RemoveLink: "Remove link", NoSuchHeading: "No heading has this address",
 
 		TurnInto: "Turn into", CodeInline: "Code", TextAndHighlight: "Text and highlight color",
 		SelectionFormatting: "Selection formatting",

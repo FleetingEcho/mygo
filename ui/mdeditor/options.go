@@ -183,6 +183,11 @@ type Options struct {
 	// the next, and ⌘⌥F (Ctrl+H) adding replacing, one match or all of them as
 	// one step of undo. The source of SourceMode has the code editor's own.
 	NoFind bool
+	// NoLinkPreview turns off the card a link shows once the pointer rests on
+	// it: its address and host, the start of the section a "#link" leads to,
+	// or a footnote's text, with buttons to open, copy, edit and remove it.
+	// Nothing is fetched for it.
+	NoLinkPreview bool
 	// NoEmoji turns off the completion of emoji: ":smi" listing the emoji
 	// named so under the caret, and ":smile:" typed whole becoming one.
 	NoEmoji bool

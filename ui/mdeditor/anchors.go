@@ -9,15 +9,23 @@ import (
 )
 
 // followAnchor goes to the heading a link within the document names, as an
-// item of a hand-written table of contents does: by the heading's ID, else by
-// its slug as GitHub makes it, numbered where headings share one.
+// item of a hand-written table of contents does.
 func followAnchor(doc *Document, state *editorState, link string) {
+	if p := findAnchor(doc, state, link); p >= 0 {
+		state.jumpTo(p)
+	}
+}
+
+// findAnchor returns the paragraph a link within the document names, or -1:
+// by its ID, else by the heading's slug as GitHub makes it, numbered where
+// headings share one.
+func findAnchor(doc *Document, state *editorState, link string) int {
 	name := strings.TrimPrefix(link, "#")
 	if decoded, err := url.PathUnescape(name); err == nil {
 		name = decoded
 	}
 	if name == "" {
-		return
+		return -1
 	}
 	found := -1
 	i := 0
@@ -44,7 +52,5 @@ func followAnchor(doc *Document, state *editorState, link string) {
 			}
 		}
 	}
-	if found >= 0 {
-		state.jumpTo(found)
-	}
+	return found
 }

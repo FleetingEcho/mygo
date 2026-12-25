@@ -13,6 +13,9 @@ func editorKeymap(doc *Document, state *editorState, readOnly bool) func(ui.Key,
 	emoji := emojiKey(doc, state)
 	completion := completionKey(doc, state)
 	return func(key ui.Key, mods ui.Modifiers) bool {
+		if key == ui.KeyEscape && mods == 0 && state.linkCard.dismiss() {
+			return true
+		}
 		if key == ui.KeyO && mods == ui.Cmd|ui.Shift {
 			state.jumpOpen.Set(true)
 			return true

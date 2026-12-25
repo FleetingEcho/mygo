@@ -104,6 +104,7 @@ type editorState struct {
 	// linkAnchored says the toolbar holds the link field; else the caret or
 	// the formats over the selection do.
 	linkAnchored  bool
+	linkCard      linkCard
 	savedVersion  uint64
 	sourceChanged bool
 	zoom          float32
@@ -515,21 +516,33 @@ func buildText(state *editorState, key textKey) {
 						buildBubbleMenu(doc, state)
 					}
 					buildCodeLanguageMenu(doc, state, opts.ReadOnly)
-					copyMove := buildCodeCopy(doc, state, host)
+					copyMove := buildCodeCopy(doc, state)
 					buildContentsLinks(doc, state)
 					buildImageInspector(doc, state)
 					buildObjectPanel(doc, state, opts.ReadOnly)
+					if !opts.NoLinkPreview {
+						buildLinkCard(doc, state)
+					}
 					var handlesMove func(x, y float32)
 					if handles {
 						handlesMove = buildHandles(doc, state, opts, host)
 					}
 					// Over the handles' gutter, to take its press.
-					foldMove := buildFoldButtons(doc, state, host)
-					// An element has one handler of the pointer's moves, so
-					// what follows them over the text shares it.
+					foldMove := buildFoldButtons(doc, state)
+					// An element has one handler of the pointer's moves, and
+					// one of its leaving, so what follows them over the text
+					// shares them.
+					host.OnHover(func(in bool) {
+						if !in {
+							copyMove(-1)
+							foldMove(-1)
+							state.linkCard.leave(state.c)
+						}
+					})
 					host.OnPointerMove(func(x, y float32) {
 						copyMove(y)
 						foldMove(y)
+						state.linkCardMove(x, y)
 						if handlesMove != nil {
 							handlesMove(x, y)
 						}
