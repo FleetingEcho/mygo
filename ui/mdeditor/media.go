@@ -99,21 +99,24 @@ func (state *editorState) remoteStand(src string, video bool) richtext.Stand {
 			host = u.Host
 		}
 		label := fmt.Sprintf(state.m().PlayRemoteMedia, host)
-		card := ui.ButtonBase().KeepFocus().Label(label).Tooltip(src).
-			Style(style.Width(style.Fill), style.Gap(8), style.Radius(8), style.Align(style.Center), style.Justify(style.Center),
-				style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
-				style.Cursor(style.CursorPointer), style.Hover(style.Background(style.Palette.SurfaceHover))).
-			OnClick(func() { state.playRemote(src) })
-		if video {
-			card.Style(style.AspectRatio(16.0/9), style.NoShrink(true), style.Direction(style.Vertical))
-		} else {
-			card.Style(style.Height(56), style.Direction(style.Horizontal))
-		}
-		card.Children(func() {
-			ui.Icon(toolbarIcons().play).Style(style.Width(28), style.Height(28))
-			ui.Text(label).Style(style.FontSize(13), style.SingleLine(true), style.TextColor(style.Palette.TextMuted))
+		box := ui.Column().Style(style.Width(style.Fill), style.Padding(4, 0))
+		box.Children(func() {
+			card := ui.ButtonBase().KeepFocus().Label(label).Tooltip(src).
+				Style(style.Width(style.Fill), style.Gap(8), style.Radius(8), style.Align(style.Center), style.Justify(style.Center),
+					style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+					style.Cursor(style.CursorPointer), style.Hover(style.Background(style.Palette.SurfaceHover))).
+				OnClick(func() { state.playRemote(src) })
+			if video {
+				card.Style(style.AspectRatio(16.0/9), style.NoShrink(true), style.Direction(style.Vertical))
+			} else {
+				card.Style(style.Height(56), style.Direction(style.Horizontal))
+			}
+			card.Children(func() {
+				ui.Icon(toolbarIcons().play).Style(style.Width(28), style.Height(28))
+				ui.Text(label).Style(style.FontSize(13), style.SingleLine(true), style.TextColor(style.Palette.TextMuted))
+			})
 		})
-		return card
+		return box
 	}}
 }
 

@@ -90,6 +90,9 @@ type mdReader struct {
 	// spans are the <span>s open: the color of one with a style's color,
 	// none for another, which is kept as its source.
 	spans []spanColor
+	// links are the addresses of the <a>s open, empty for one kept as its
+	// source.
+	links []string
 }
 
 // spanColor is an open <span>: its text color, when it has one.
@@ -393,7 +396,7 @@ func (m *mdReader) block(i int, st ParagraphStyle, depth int) {
 					m.b.add(string(CellSeparator), Attributes{})
 				}
 				k++
-				m.html, m.marks, m.spans = [6]int{}, nil, nil
+				m.html, m.marks, m.spans, m.links = [6]int{}, nil, nil, nil
 				in := m.d.Inlines(c)
 				m.inlines(in, 0, len(in), Attributes{}, " ", cell)
 			}
@@ -474,9 +477,11 @@ var shownTags = map[string]bool{
 var plainTags = map[string]bool{"abbr": true, "bdi": true, "bdo": true, "data": true, "q": true, "time": true}
 
 // needsSource reports whether reading the block of HTML s as text would lose
-// some of it altogether: a comment, an element the text does not show, or a
-// block that shows nothing.
+// some of it altogether: a comment, an element the text does not show, a
+// container that goes on after the block or ends in it, or a block that shows
+// nothing.
 func needsSource(s string) bool {
+	containers := 0
 	for rest := s; ; {
 		_, after, found := strings.Cut(rest, "<")
 		if !found {
@@ -494,11 +499,22 @@ func needsSource(s string) bool {
 		for n < len(name) && (isASCIIAlnum(name[n]) || n > 0 && name[n] == '-') {
 			n++
 		}
-		if tag := strings.ToLower(name[:n]); n > 0 && !shownTags[tag] {
+		tag := strings.ToLower(name[:n])
+		if n > 0 && !shownTags[tag] {
 			if !plainTags[tag] || !bareTag(name[n:]) {
 				return true
 			}
 		}
+		if tag == "div" || tag == "center" {
+			if after[0] != '/' {
+				containers++
+			} else if containers--; containers < 0 {
+				return true
+			}
+		}
+	}
+	if containers != 0 {
+		return true
 	}
 	// <p></p> is how the live source writes an empty paragraph.
 	if t := strings.ToLower(strings.TrimSpace(s)); (strings.HasPrefix(t, "<p>") || strings.HasPrefix(t, "<p ")) &&
@@ -655,7 +671,7 @@ const softLine = "\x00soft"
 // own.
 func (m *mdReader) inlinePara(st ParagraphStyle, in []parser.Inline, sourceOffset int) {
 	m.start(st, sourceOffset)
-	m.html, m.marks, m.spans = [6]int{}, nil, nil
+	m.html, m.marks, m.spans, m.links = [6]int{}, nil, nil, nil
 	m.lineBreak = ""
 	if m.extended {
 		m.lineBreak = string(CellLineBreak)
@@ -713,6 +729,9 @@ func (m *mdReader) inlines(in []parser.Inline, from, to int, a Attributes, softB
 				break
 			}
 		}
+		if n := len(m.links); n > 0 && a.Link == "" {
+			a.Link = m.links[n-1]
+		}
 		emit(s, a)
 	}
 	for k := from; k < to; k = in[k].Next {
@@ -748,7 +767,7 @@ func (m *mdReader) inlines(in []parser.Inline, from, to int, a Attributes, softB
 			m.inlines(in, k+1, n.Next, x, softBreak, emit)
 		case parser.Image:
 			x = a.extending()
-			x.Link = a.Link // a picture within a link keeps it
+			x.Link = m.linkOf(a) // a picture within a link keeps it
 			x.Attachment = &Attachment{Name: parser.PlainText(in[k+1 : n.Next]), URL: safeLink(n.Dest), Title: n.Title}
 			emit(string(ObjectReplacement), x)
 		case parser.HTML:
@@ -838,7 +857,7 @@ func (m *mdReader) tag(s string, a Attributes, emit func(string, Attributes)) bo
 	}
 	if at, ok := inlineImage(source); ok {
 		x := a.extending()
-		x.Link, x.Attachment = a.Link, at
+		x.Link, x.Attachment = m.linkOf(a), at
 		emit(string(ObjectReplacement), x)
 		return true
 	}
@@ -877,6 +896,23 @@ func (m *mdReader) tag(s string, a Attributes, emit func(string, Attributes)) bo
 			return keep()
 		}
 		return true
+	}
+	if m.extended && equalFoldASCII(name, "a") {
+		// A link of an address alone is one of the text; another is kept as
+		// its source, its closing tag too.
+		if closing {
+			if n := len(m.links); n > 0 {
+				link := m.links[n-1]
+				m.links = m.links[:n-1]
+				if link != "" {
+					return true
+				}
+			}
+			return keep()
+		}
+		link := onlyAddress(source)
+		m.links = append(m.links, link)
+		return link != "" || keep()
 	}
 	if equalFoldASCII(name, "mark") {
 		if closing {
@@ -928,6 +964,28 @@ func (m *mdReader) tag(s string, a Attributes, emit func(string, Attributes)) bo
 		m.html[which]++
 	}
 	return true
+}
+
+// linkOf returns the link of text in attributes a: theirs, or that of the <a>
+// it is in.
+func (m *mdReader) linkOf(a Attributes) string {
+	if n := len(m.links); n > 0 && a.Link == "" {
+		return m.links[n-1]
+	}
+	return a.Link
+}
+
+// onlyAddress returns the address of the opening tag of an <a> that has
+// nothing else, or "".
+func onlyAddress(tag string) string {
+	z := xhtml.NewTokenizer(strings.NewReader(tag))
+	if z.Next() != xhtml.StartTagToken {
+		return ""
+	}
+	if attrs := z.Token().Attr; len(attrs) == 1 && attrs[0].Key == "href" {
+		return safeLink(attrs[0].Val)
+	}
+	return ""
 }
 
 // spanTextColor is the color a span's style gives its text: the value of

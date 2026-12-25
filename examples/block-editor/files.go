@@ -326,6 +326,9 @@ func findByName(folder, name string) (found string) {
 
 // load is the editor's LoadImage.
 func (h *home) load(src string) (ui.ImageSource, error) {
+	if strings.HasPrefix(src, "https://") {
+		return fetchPhoto(src)
+	}
 	file, err := h.find(src)
 	if err != nil {
 		return nil, err

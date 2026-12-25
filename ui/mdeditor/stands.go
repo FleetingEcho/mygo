@@ -26,6 +26,10 @@ const (
 	standDiagram standKind = iota
 	standDetails
 	standMedia
+	// standMarkup is HTML that shows nothing, and standPage HTML drawn
+	// (markup.go).
+	standMarkup
+	standPage
 )
 
 // standGroup is the paragraphs one thing stands for.
@@ -38,7 +42,14 @@ type standGroup struct {
 	source string // a diagram's source, a player's address
 	title  string // a <details>'s summary
 	video  bool
-	open   bool // as a <details> says it opens
+	// bare says a player is of an address alone on its line, which shows as
+	// text while it is edited.
+	bare bool
+	// tags are the containers the HTML opens and closes, and align how those
+	// around it align it.
+	tags  []alignTag
+	align richtext.Alignment
+	open  bool // as a <details> says it opens
 }
 
 // fold is a heading whose section is folded, or a <details> opened or closed
@@ -82,6 +93,11 @@ type standsState struct {
 	// joined the folded sections with their headings and the <details>, open
 	// or not, each of which is one block: apart, in order.
 	hidden, joined []paraSpan
+	// aligns are the paragraphs that containers of HTML align, and onlyMarkup
+	// says the document is nothing but HTML that shows nothing, which then
+	// shows as its source.
+	aligns     []alignSpan
+	onlyMarkup bool
 
 	folded  []fold
 	toggled []fold
@@ -123,6 +139,9 @@ func mediaOf(p richtext.Paragraph) (src string, video, ok bool) {
 	if p.Style.CodeBlock || p.Style.Row != richtext.NoRow || p.Style.Heading > 0 || len(p.Runs) == 0 {
 		return "", false, false
 	}
+	if bareVideo(p) {
+		return p.Runs[0].Text, true, true
+	}
 	if a := p.Runs[0].Attributes.Attachment; a != nil && a.Kind == richtext.ImageObject {
 		if len(p.Runs) != 1 || p.Runs[0].Text != string(richtext.ObjectReplacement) {
 			return "", false, false
@@ -143,6 +162,12 @@ func mediaOf(p richtext.Paragraph) (src string, video, ok bool) {
 		tags.WriteString(a.Source)
 	}
 	return mediaTag(tags.String())
+}
+
+// bareVideo reports whether p is the address of a video attached on GitHub.
+func bareVideo(p richtext.Paragraph) bool {
+	return len(p.Runs) == 1 && p.Style.List == richtext.NoList && githubVideo.MatchString(p.Runs[0].Text) &&
+		p.Runs[0].Attributes.Link == p.Runs[0].Text
 }
 
 func mediaTag(source string) (src string, video, ok bool) {
@@ -197,10 +222,10 @@ func (state *editorState) indexStands() *standsState {
 func (state *editorState) reindex(first, oldEnd, end int, old richtext.Text, incremental bool) {
 	s := &state.stands
 	delta := end - oldEnd
-	// A diagram the change touches or is next to is read whole.
+	// A diagram or HTML the change touches or is next to is read whole.
 	lo, hi := first, oldEnd
 	for k := s.groupFrom(first - 1); k < len(s.groups) && s.groups[k].first <= oldEnd+1; k++ {
-		if g := s.groups[k]; g.kind == standDiagram {
+		if g := s.groups[k]; g.kind == standDiagram || g.kind == standMarkup || g.kind == standPage {
 			lo, hi = min(lo, g.first), max(hi, g.last)
 		}
 	}
@@ -260,6 +285,12 @@ func (state *editorState) reindex(first, oldEnd, end int, old richtext.Text, inc
 			s.closes[g.close] = g
 		}
 	}
+	if !incremental || delta != 0 || read.verbatim || len(read.groups) > 0 || groups[0] < groups[1] {
+		if s.readAligns() && incremental {
+			// Paragraphs the change is not in are aligned otherwise.
+			state.post(state.respan)
+		}
+	}
 	if folds := state.matchFolds(); folds || sections || details {
 		state.hideFolded()
 	}
@@ -300,11 +331,20 @@ func (s *standsState) read(first, last int) (out standsRead) {
 	var diagram *standGroup
 	var of richtext.ParagraphStyle
 	var lines []string
+	// page is the HTML the lines read are of.
+	var page *standGroup
 	finish := func() {
 		if diagram != nil {
 			diagram.source = strings.Join(lines, "\n")
-			diagram, lines = nil, nil
 		}
+		if page != nil {
+			page.source = strings.Join(lines, "\n")
+			if kind, tags, ok := readMarkup(page.source); ok {
+				page.kind, page.tags = kind, tags
+				out.groups = append(out.groups, page)
+			}
+		}
+		diagram, page, lines = nil, nil, nil
 	}
 	for _, p := range s.text.SliceParagraphs(first, last+1).Paragraphs() {
 		i++
@@ -315,12 +355,21 @@ func (s *standsState) read(first, last int) (out standsRead) {
 			lines = append(lines, plainText(p))
 			continue
 		}
-		finish()
+		if page == nil || !sameCodeBlock(of, st) {
+			finish()
+		}
 		switch {
 		case st.Heading > 0 && !st.Quote:
 			out.headings = append(out.headings, fold{i, st.Heading, plainText(p)})
 		case st.Verbatim != richtext.NoVerbatim:
 			out.verbatim = true
+			if st.Verbatim == richtext.RawHTML {
+				if page == nil {
+					page, of = &standGroup{first: i}, st
+				}
+				page.last = i
+				lines = append(lines, plainText(p))
+			}
 			line := strings.ToLower(plainText(p))
 			opened, closed := strings.Count(line, "<details"), strings.Count(line, "</details>")
 			if opened+closed > 0 {
@@ -330,8 +379,10 @@ func (s *standsState) read(first, last int) (out standsRead) {
 			diagram, of, lines = &standGroup{kind: standDiagram, first: i, last: i}, st, []string{plainText(p)}
 			out.groups = append(out.groups, diagram)
 		default:
-			if src, video, ok := mediaOf(p); ok {
-				out.groups = append(out.groups, &standGroup{kind: standMedia, first: i, last: i, source: src, video: video})
+			if onlyTags(p) {
+				out.groups = append(out.groups, &standGroup{kind: standMarkup, first: i, last: i})
+			} else if src, video, ok := mediaOf(p); ok {
+				out.groups = append(out.groups, &standGroup{kind: standMedia, first: i, last: i, source: src, video: video, bare: bareVideo(p)})
 			}
 		}
 	}
@@ -689,7 +740,20 @@ func (state *editorState) stand(p int, width float32) (richtext.Stand, bool) {
 			return richtext.Stand{}, true
 		}
 		return state.summaryStand(g, s.isOpen(g)), true
+	case standMarkup:
+		return richtext.Stand{}, !s.onlyMarkup
+	case standPage:
+		if state.editing(g.first, g.last) {
+			return richtext.Stand{}, false
+		}
+		if p != g.first {
+			return richtext.Stand{}, true
+		}
+		return state.pageStand(g), true
 	default:
+		if g.bare && state.editing(g.first, g.last) {
+			return richtext.Stand{}, false
+		}
 		if remoteMedia(g.source) && !s.allowed[g.source] {
 			if !state.opts.RemoteMedia || state.opts.Media == nil {
 				return richtext.Stand{}, false

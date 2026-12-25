@@ -86,6 +86,12 @@ type EditorOptions struct {
 	// what it keeps. Change SpansVersion when its answer changes for a
 	// reason other than the text.
 	Stand func(p int, width float32) (s Stand, ok bool)
+	// Align gives the alignment of paragraph p, from 0, where its own style
+	// says none and it is a line of text or a heading, as a container of HTML
+	// around it aligns what it holds. It is asked often, so it answers from
+	// what it keeps. Change SpansVersion when its answer changes for a reason
+	// other than the text.
+	Align func(p int) Alignment
 	// OnChange runs after each edit the user makes in the editor, not
 	// those the app makes through the document: the time to save it.
 	OnChange func()

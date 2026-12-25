@@ -73,6 +73,10 @@ func objectRenderer(doc *Document, state *editorState) func(*richtext.Attachment
 			state.objects.contentsShown = true
 			headings := state.objects.headings.Update(doc.Rich())
 			return contentsBox(headings, ctx, msg, t.Text, muted), true
+		case richtext.HTMLObject:
+			if hiddenTag(at.Source) {
+				return richtext.ObjectBox{Ascent: 1, Draw: func(*ui.Painter, float32, float32, style.Color) {}}, true
+			}
 		}
 		return richtext.ObjectBox{}, false
 	}

@@ -91,6 +91,8 @@ type layKey struct {
 	// stood says something stands for the text, standHeight as high.
 	stood       bool
 	standHeight float32
+	// align is EditorOptions.Align's answer.
+	align Alignment
 }
 
 // paraContext is what a paragraph's neighbors make of it.
@@ -309,6 +311,14 @@ func body(st ParagraphStyle) bool {
 	return st.Heading == 0 && st.List == NoList && !st.CodeBlock && !st.Rule && st.Callout == "" && st.Row == NoRow
 }
 
+// startsWithTag reports whether para starts with a tag kept as its source.
+func startsWithTag(para *richPara) bool {
+	for r := range eachRun(para.runs) {
+		return r.a.Attachment != nil && r.a.Attachment.Kind == HTMLObject
+	}
+	return false
+}
+
 // quoteIndent is how far a level of quotation goes, in DIPs.
 func (lk *look) quoteIndent() float32 {
 	if lk.QuoteIndent > 0 {
@@ -357,11 +367,25 @@ func (ed *editor) context(t Text, p int, para *richPara) paraContext {
 	st := para.style
 	n := t.ParagraphCount()
 	var prev, next *richPara
-	if p > 0 {
-		prev = seqAt(t.seq(), p-1)
+	// HTML that shows nothing leaves those around it next to each other.
+	passed := func(i int, q *richPara) bool {
+		if ed.opts.Stand == nil || q.style.Verbatim != RawHTML && !startsWithTag(q) {
+			return false
+		}
+		s, ok := ed.standFor(i, ed.width)
+		return ok && s.hidden()
 	}
-	if p+1 < n {
-		next = seqAt(t.seq(), p+1)
+	for i := p - 1; i >= 0; i-- {
+		if q := seqAt(t.seq(), i); !passed(i, q) {
+			prev = q
+			break
+		}
+	}
+	for i := p + 1; i < n; i++ {
+		if q := seqAt(t.seq(), i); !passed(i, q) {
+			next = q
+			break
+		}
 	}
 	var c paraContext
 	switch {
@@ -681,6 +705,9 @@ func (ed *editor) keyOf(p int, para *richPara, width float32) layKey {
 	if ed.opts.Spans != nil || ed.opts.Object != nil || ed.opts.Stand != nil {
 		k.spans = ed.spansVer
 	}
+	if st := para.style; ed.opts.Align != nil && st.Align == AlignStart && !st.Justify && st.List == NoList && st.Row == NoRow && !st.CodeBlock {
+		k.align = ed.opts.Align(p)
+	}
 	if ed.compose != "" && ed.caretPara() == p {
 		k.compose, k.composeAt = ed.composeShown, ed.caret-ed.text.paraStart(p)
 	}
@@ -790,7 +817,14 @@ func (ed *editor) layout(pv *paraView, p int, para *richPara, width float32) {
 		}
 	} else {
 		params := text.Params{Text: b.String(), Style: ts, Width: w, KeepSpaces: true, Indent: k.ctx.indent}
-		switch st.Align {
+		align := st.Align
+		if align == AlignStart {
+			align = k.align
+		}
+		if align != AlignStart {
+			params.Indent = 0 // a first line's, of text at the start
+		}
+		switch align {
 		case AlignCenter:
 			params.Align = text.Center
 		case AlignEnd:

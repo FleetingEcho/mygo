@@ -300,7 +300,8 @@ and Right step 5 seconds, J and L 10, and Right held plays at 3×; Up and Down
 change the volume and M mutes; < and > change the speed; 0 to 9, Home and End
 jump; F or a double click fills the window. Loop has a
 button. With `Options.RemoteMedia`, one at an `http` or `https` address is a card
-naming its host, fetched only once pressed. The block editor opens only files under the document's folder:
+naming its host, fetched only once pressed. The address of a video attached on
+GitHub, alone on its line, is one too. The block editor opens only files under the document's folder:
 
 ```go
 // Open a sound with video.OpenAudio, as the block editor does by extension.
@@ -312,6 +313,16 @@ options.Media = func(src string) (*ui.VideoPlayer, error) {
     return video.Open(filepath.Join(folder, name))
 }
 ```
+
+## HTML in a document
+
+HTML shows as it would on GitHub. Comments, anchors and the tags of a container
+take no room, and what a `<div align="center">` is around is centered, Markdown
+included. A block of HTML the text cannot hold, as a row of linked pictures
+with a comment in it, is drawn, with an Edit button to its source while the
+pointer is on it; it is drawn again as the caret leaves. Forms, scripts, SVG and
+the like stay source. The Markdown itself does not change, and the source mode
+shows all of it. `Options.LoadImage` reads the pictures.
 
 ## Selecting blocks
 

@@ -202,6 +202,7 @@ func (state *editorState) dropImages() {
 	inView := map[string]bool{}
 	text := ui.Untrack(state.doc.Text)
 	for _, box := range state.doc.VisibleParagraphs() {
+		state.pagePictures(box.Index, func(url string) { inView[url] = true })
 		start, end := text.ParagraphRange(box.Start)
 		for _, run := range text.Runs(start, end) {
 			if a := run.Attributes.Attachment; a != nil {

@@ -68,7 +68,7 @@ func buildCodeCopy(doc *Document, state *editorState) func(y float32) {
 		y, boxes, text := pointer.Get(), g.boxes.Get(), doc.Text()
 		for i, box := range boxes {
 			if y >= 0 && y >= box.Top-5 && y <= box.Top+box.Height+5 {
-				if at := codeCopyAt(text, boxes, i); at.shown && !state.showsDiagram(box.Index) {
+				if at := codeCopyAt(text, boxes, i); at.shown && !state.showsDiagram(box.Index) && !state.showsPage(box.Index) {
 					return at
 				}
 			}
@@ -86,7 +86,7 @@ func buildCodeCopy(doc *Document, state *editorState) func(y float32) {
 				continue
 			}
 			// The pointer's button is enough for a block with both.
-			if at := codeCopyAt(text, boxes, i); !state.showsDiagram(box.Index) && (at.start != hovered.Get().start || !hovered.Get().shown) {
+			if at := codeCopyAt(text, boxes, i); !state.showsDiagram(box.Index) && !state.showsPage(box.Index) && (at.start != hovered.Get().start || !hovered.Get().shown) {
 				return at
 			}
 		}

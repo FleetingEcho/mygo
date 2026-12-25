@@ -495,6 +495,7 @@ func buildText(state *editorState, key textKey) {
 					MarksVersion: state.spelling.rev.Get,
 					MenuItems:    state.spellingMenu,
 					Stand:        state.stand,
+					Align:        state.align,
 					Picture:      state.picture, PictureVersion: state.loader.version.Get,
 					NoScrollbar: true,
 				}
