@@ -131,6 +131,9 @@ func buildSettings(doc *Document, state *editorState, opts Options) {
 						ui.Switch(doc.typewriterMode, msg.TypewriterMode)
 					}
 				})
+				if state.spelling.checker != nil {
+					ui.Switch(doc.spelling, msg.CheckSpelling)
+				}
 				rule()
 			}
 			if (state.imageStore != nil || state.fileStore != nil) && !opts.ReadOnly {

@@ -24,6 +24,8 @@ type Document struct {
 	// the document however its editor is rebuilt. The UI thread's.
 	images                    imageChoice
 	focusMode, typewriterMode *ui.Signal[bool]
+	// spelling is whether the spelling is checked (Options.Spelling).
+	spelling *ui.Signal[bool]
 	// lineHeight is what the user chose in the toolbar, zero for none. The
 	// UI thread's.
 	lineHeight float32

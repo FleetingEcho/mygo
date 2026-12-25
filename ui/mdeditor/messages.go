@@ -99,6 +99,9 @@ type Messages struct {
 	Remove                                                     string
 	Cancel                                                     string
 
+	// Spelling, in the settings and above the context menu.
+	CheckSpelling, IgnoreWord, LearnWord, NoSuggestions string
+
 	// The bubble menu and the color menus.
 	TurnInto            string
 	CodeInline          string
@@ -254,6 +257,7 @@ func DefaultMessages() Messages {
 
 		LinkURL: "URL", Apply: "Apply", Open: "Open", Remove: "Remove", Cancel: "Cancel",
 		LinkPreview: "Link preview", CopyLink: "Copy link", EditLink: "Edit link", RemoveLink: "Remove link", NoSuchHeading: "No heading has this address",
+		CheckSpelling: "Check spelling", IgnoreWord: "Ignore", LearnWord: "Add to dictionary", NoSuggestions: "No suggestions",
 
 		TurnInto: "Turn into", CodeInline: "Code", TextAndHighlight: "Text and highlight color",
 		SelectionFormatting: "Selection formatting",

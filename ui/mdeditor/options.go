@@ -183,6 +183,16 @@ type Options struct {
 	// the next, and ⌘⌥F (Ctrl+H) adding replacing, one match or all of them as
 	// one step of undo. The source of SourceMode has the code editor's own.
 	NoFind bool
+	// Spelling marks misspelled words with a wave, but for the one being
+	// typed, and puts what they may mean above the context menu, with ignoring
+	// them and adding them to the dictionary: spellcheck.New of
+	// plugins/spellcheck is the system's checker. Code, addresses, math, HTML
+	// and Chinese, Japanese and Korean text are not checked. The settings turn
+	// it off for the document. Nil, and a read-only editor, check nothing.
+	Spelling Spelling
+	// SpellingLanguages are the languages of the document, as "en-US": a word
+	// right in one of them is right. Empty is the user's own.
+	SpellingLanguages []string
 	// NoLinkPreview turns off the card a link shows once the pointer rests on
 	// it: its address and host, the start of the section a "#link" leads to,
 	// or a footnote's text, with buttons to open, copy, edit and remove it.

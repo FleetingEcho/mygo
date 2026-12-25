@@ -105,6 +105,7 @@ type editorState struct {
 	// the formats over the selection do.
 	linkAnchored  bool
 	linkCard      linkCard
+	spelling      spellingState
 	savedVersion  uint64
 	sourceChanged bool
 	zoom          float32
@@ -197,6 +198,7 @@ func newState(doc *Document, opts Options) *editorState {
 		optionContentWidth: opts.ContentWidth, onContentWidth: opts.OnContentWidth,
 		onError: opts.OnError, readOnly: opts.ReadOnly, onImageSettings: opts.OnImageSettings,
 	}
+	s.spelling.init(opts)
 	s.jumpOpen = ui.NewSignal(false).OwnedWrite()
 	s.previewOpen = ui.NewSignal(false).OwnedWrite()
 	s.fullOpen = ui.NewSignal(false).OwnedWrite()
@@ -283,6 +285,9 @@ func Editor(doc *Document, options ...Options) View {
 		if doc.focusMode == nil {
 			doc.focusMode = ui.NewSignal(false)
 			doc.typewriterMode = ui.NewSignal(false)
+		}
+		if doc.spelling == nil {
+			doc.spelling = ui.NewSignal(true)
 		}
 		state = newState(doc, opts)
 		state.settingsEnabled = true
@@ -478,6 +483,9 @@ func buildText(state *editorState, key textKey) {
 						return spans
 					},
 					SpansVersion: state.spansRev.Get,
+					Marks:        state.spellingMarks,
+					MarksVersion: state.spelling.rev.Get,
+					MenuItems:    state.spellingMenu,
 					Stand:        state.stand,
 					NoScrollbar:  true,
 				}
@@ -520,6 +528,7 @@ func buildText(state *editorState, key textKey) {
 					buildContentsLinks(doc, state)
 					buildImageInspector(doc, state)
 					buildObjectPanel(doc, state, opts.ReadOnly)
+					buildSpelling(doc, state)
 					if !opts.NoLinkPreview {
 						buildLinkCard(doc, state)
 					}
