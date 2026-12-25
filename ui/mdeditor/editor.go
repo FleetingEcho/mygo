@@ -122,6 +122,7 @@ type editorState struct {
 	// been laid out.
 	restore      *ui.TextScrollViewport
 	restoreFocus bool
+	goTo         *Position // what SetPosition is to go to
 
 	slashOpen       bool
 	slashAnchor     int
@@ -149,6 +150,7 @@ type editorState struct {
 	openLocal            func(string)
 	msg                  *Messages
 	imageDrop            imageDropDialog
+	loader               imageLoader
 	settings             settingsDialog
 	settingsEnabled      bool
 	onImageSettings      func(ImageSettings)
@@ -204,6 +206,7 @@ func newState(doc *Document, opts Options) *editorState {
 	s.codeLanguage.init()
 	s.settings.init()
 	s.imageDrop.init()
+	s.loader.init()
 	s.find.init()
 	s.geometry.init()
 	if doc != nil {
@@ -372,6 +375,7 @@ func (state *editorState) documentChanged() {
 	}
 	state.updateCompletions()
 	text := doc.Text()
+	state.imageDrop.follow(text)
 	_, caret := doc.Selection()
 	if state.find.open.Peek() || text.ParagraphStyleAt(caret).CodeBlock || state.objects.contentsShown {
 		state.respan()
@@ -478,7 +482,8 @@ func buildText(state *editorState, key textKey) {
 					},
 					SpansVersion: state.spansRev.Get,
 					Stand:        state.stand,
-					NoScrollbar:  true,
+					Picture:      state.picture, PictureVersion: state.loader.version.Get,
+					NoScrollbar: true,
 				}
 				richOptions.TableLayout = richtext.TableLayout{Mode: richtext.TableWidthFill, Resizable: true, Reorderable: true, Selectable: true}
 				if opts.TableLayout != nil {
@@ -516,6 +521,7 @@ func buildText(state *editorState, key textKey) {
 					}
 					buildCodeLanguageMenu(doc, state, opts.ReadOnly)
 					copyMove := buildCodeCopy(doc, state, host)
+					buildFileDropLine(state, host)
 					buildContentsLinks(doc, state)
 					buildImageInspector(doc, state)
 					buildObjectPanel(doc, state, opts.ReadOnly)
@@ -541,6 +547,9 @@ func buildText(state *editorState, key textKey) {
 			buildOutlineRail(doc, state)
 		}
 	})
+	if state.imageDrop.held != nil {
+		state.post(state.addHeld)
+	}
 	if state.restore != nil || state.restoreFocus {
 		restore, focus := state.restore, state.restoreFocus
 		state.restore, state.restoreFocus = nil, false
@@ -668,6 +677,7 @@ func (state *editorState) measure() {
 	}
 	b := state.text.Bounds()
 	g.view.Set(ui.Size{Width: b.W, Height: b.H})
+	state.goToPosition()
 	g.boxes.Set(state.doc.VisibleParagraphs())
 	caret, ok := state.doc.CaretRect()
 	if !ok {

@@ -8,12 +8,16 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 )
 
-func previewable(a *richtext.Attachment) bool {
+func (state *editorState) previewable(a *richtext.Attachment) bool {
+	if state.loads(a) {
+		img := state.loader.images[a.URL]
+		return img == nil || img.status != imageUnreadable
+	}
 	return a != nil && a.Kind == richtext.ImageObject && (a.Image != nil || a.Draw != nil)
 }
 
 func (state *editorState) openPreview(at int) bool {
-	if !previewable(state.doc.Text().AttributesAt(at).Attachment) {
+	if !state.previewable(state.doc.Text().AttributesAt(at).Attachment) {
 		return false
 	}
 	state.previewAt = at
@@ -29,7 +33,7 @@ func buildLightbox(state *editorState) {
 		var images []documentImage
 		index := 0
 		for _, img := range documentImages(ui.Untrack(state.doc.Text)) {
-			if previewable(img.attachment) {
+			if state.previewable(img.attachment) {
 				if img.at == state.previewAt {
 					index = len(images)
 				}
@@ -50,7 +54,7 @@ func buildLightbox(state *editorState) {
 		step := func(delta int) { active.Set((active.Peek() + delta + len(images)) % len(images)); reset() }
 		zoom := func(f float32) { scale.Set(min(8, max(1, scale.Peek()*f))); canvas.Repaint() }
 		canvas.Draw(func(p *ui.Painter, r ui.Rect) {
-			a := images[active.Peek()].attachment
+			a := state.withPicture(images[active.Peek()].attachment)
 			w, h := a.Width, a.Height
 			if a.Image != nil {
 				w, h = ui.ImageSize(a.Image)
@@ -69,11 +73,12 @@ func buildLightbox(state *editorState) {
 			p.Clip(r, 0, func() {
 				if a.Draw != nil {
 					a.Draw(p, box)
-				} else {
+				} else if a.Image != nil {
 					p.Image(a.Image, box, ui.Contain)
 				}
 			})
 		})
+		ui.Watch(state.loader.version.Get, func(int, int) { canvas.Repaint() })
 		var last ui.Point
 		dragging := false
 		canvas.OnPointer(func(ev ui.PointerEvent) {

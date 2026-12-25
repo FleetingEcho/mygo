@@ -63,7 +63,7 @@ func TestSettingsListAndChangeImages(t *testing.T) {
 		t.Fatal("no switch")
 	}
 	tt.ClickAt(ui.Point{X: label.X + label.W + 16, Y: label.Y + label.H/2})
-	if got := doc.images; got != (imageChoice{answered: true, folder: "pictures", byContent: true, remember: true}) {
+	if got := doc.images; got != (imageChoice{answered: true, folder: "pictures", byContent: true, remember: true, copy: true}) {
 		t.Fatalf("settings gave %+v", got)
 	}
 	// The app is told once, when the dialog closes.
@@ -98,7 +98,7 @@ func TestSettingsListAndChangeImages(t *testing.T) {
 	if view.state.settings.open.Peek() {
 		t.Fatal("the settings stayed over the image")
 	}
-	if want := (ImageSettings{Folder: "pictures", NameByContent: true, AddWithoutAsking: true}); len(saved) != 1 || saved[0] != want {
+	if want := (ImageSettings{CopyDropped: true, Folder: "pictures", NameByContent: true, AddWithoutAsking: true}); len(saved) != 1 || saved[0] != want {
 		t.Fatalf("the app was told %+v", saved)
 	}
 	a, b := doc.Selection()

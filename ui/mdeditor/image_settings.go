@@ -8,7 +8,8 @@ import "github.com/egoist/mygo/ui"
 // back to the documents of that project.
 type ImageSettings struct {
 	// CopyDropped copies the files dropped on the editor into Folder, as pasted
-	// pictures are. Otherwise the document names them where they are.
+	// pictures are, unless they are in the document's folder already. Otherwise
+	// the document names them where they are.
 	CopyDropped bool `json:"copyDropped"`
 	// Folder is where pasted pictures and copied files go, as the user typed it:
 	// relative to the document's folder unless absolute. Empty is the usual
@@ -19,6 +20,9 @@ type ImageSettings struct {
 	NameByContent bool `json:"nameByContent"`
 	// AddWithoutAsking sends dropped and pasted images to Folder at once.
 	AddWithoutAsking bool `json:"addWithoutAsking"`
+	// PasteWithoutAsking sends pasted pictures alone to Folder at once: the
+	// dialog still asks whether to copy dropped files.
+	PasteWithoutAsking bool `json:"pasteWithoutAsking,omitempty"`
 }
 
 // ImageSettings returns the document's settings of images: false until the
@@ -28,7 +32,7 @@ func (d *Document) ImageSettings() (ImageSettings, bool) {
 	if choice.cleared {
 		choice.folder = ""
 	}
-	return ImageSettings{CopyDropped: choice.copy, Folder: choice.folder, NameByContent: choice.byContent, AddWithoutAsking: choice.remember}, choice.answered
+	return ImageSettings{CopyDropped: choice.copy, Folder: choice.folder, NameByContent: choice.byContent, AddWithoutAsking: choice.remember, PasteWithoutAsking: choice.pasteAtOnce}, choice.answered
 }
 
 // OpenSettings asks the document's editor to open its settings, for an app
@@ -62,7 +66,7 @@ func (d *Document) followAsked(open func()) {
 // SetImageSettings gives the document the settings of images the app kept. It
 // does not call Options.OnImageSettings. Call it on the UI thread.
 func (d *Document) SetImageSettings(s ImageSettings) {
-	d.images = imageChoice{answered: true, copy: s.CopyDropped, cleared: s.Folder == "", folder: s.Folder, byContent: s.NameByContent, remember: s.AddWithoutAsking}
+	d.images = imageChoice{answered: true, copy: s.CopyDropped, cleared: s.Folder == "", folder: s.Folder, byContent: s.NameByContent, remember: s.AddWithoutAsking, pasteAtOnce: s.PasteWithoutAsking}
 }
 
 // imageSettingsChanged tells the app when the document's settings of images
