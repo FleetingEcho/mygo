@@ -235,6 +235,49 @@ func TestUndoBringsBackSpelling(t *testing.T) {
 	}
 }
 
+// A link to a page keeps its brackets when its paragraph is edited, and one
+// typed is a link.
+func TestWikiLinksAreKept(t *testing.T) {
+	for _, source := range []string{
+		"see [[Note One]] now\n", "see [[a|b]] c\n", "x **[[a]]** ![[p.png]] y\n", "- [[a#b|c]] d\n",
+		"see [[b]](http://c.d) e\n", "| a | b |\n|---|---|\n| q [[a\\|b]] | [[c]] |\n", "see \\[\\[a\\]\\] b\n",
+		"see `[[a]]` b\n", "see [[中文 笔记]]，好\n",
+	} {
+		d, b, _ := boundEditor(t, source)
+		at := strings.Index(d.Text().String(), " ")
+		d.SetSelection(at, at)
+		d.InsertText("k")
+		want := strings.Replace(source, " ", "k ", 1)
+		if source[0] == '|' {
+			want = strings.Replace(source, "q ", "qk ", 1)
+		} else if source[0] == '-' {
+			want = strings.Replace(source, " d", "k d", 1)
+		}
+		if source[:5] == "see [" && strings.Contains(source, "](") {
+			want = "seek [\\[b\\]](http://c.d) e\n"
+		}
+		if got := savedSource(t, b); got != want {
+			t.Errorf("%q edited: %q, want %q", source, got, want)
+		}
+	}
+	for _, c := range []struct{ typed, text, want string }{
+		{"see [[Note]] x", "see Note x", "see [[Note]] x"},
+		{"see [[Note|it]].", "see it.", "see [[Note|it]]."},
+		{"`[[a]]", "`[[a]]`", ""},
+		{"a[[]]", "a[[]]", ""},
+	} {
+		d := NewDocument("")
+		tt, _ := emojiTester(d)
+		typeEach(tt, c.typed)
+		if got := d.Text().String(); got != c.text {
+			t.Errorf("typed %q: %q", c.typed, got)
+		}
+		if got := strings.TrimSpace(d.Markdown()); c.want != "" && got != c.want {
+			t.Errorf("typed %q: Markdown %q", c.typed, got)
+		}
+	}
+}
+
 // Blank lines and spaces the caret waits in are not written as HTML.
 func TestSnapshotLeavesOutWaitingBlanks(t *testing.T) {
 	const source = "* a\n\none\ntwo\n\nb\n"

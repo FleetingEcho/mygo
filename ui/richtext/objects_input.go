@@ -79,7 +79,7 @@ func (ed *editor) mathShortcut(ps int, before []rune) {
 // footnoteShortcut turns [^label] typed into a reference to the footnote.
 func (ed *editor) footnoteShortcut(ps int, before []rune) {
 	n := len(before)
-	if !ed.typesObjects() || n < 4 || before[n-1] != ']' {
+	if !ed.typesObjects() || n < 4 || before[n-1] != ']' || ed.wikiShortcut(ps, before) {
 		return
 	}
 	for i := n - 2; i > 0; i-- {

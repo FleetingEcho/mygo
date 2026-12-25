@@ -371,6 +371,9 @@ func (ip *inlineParser) parseInline() {
 			ip.pos++
 		}
 	case '[':
+		if ip.ext&ExtWikiLinks != 0 && ip.parseWikiLink(ip.pos, false) {
+			return
+		}
 		text := "["
 		if ip.pos == ip.hide {
 			text = ""
@@ -380,6 +383,9 @@ func (ip *inlineParser) parseInline() {
 		ip.pos++
 	case '!':
 		if ip.pos+1 < len(s) && s[ip.pos+1] == '[' {
+			if ip.ext&ExtWikiLinks != 0 && ip.parseWikiLink(ip.pos+1, true) {
+				return
+			}
 			text := "!["
 			if ip.pos == ip.hide {
 				text = ""
@@ -452,6 +458,43 @@ func (ip *inlineParser) parseString() {
 	ip.d.steps += j - ip.pos
 	ip.addText(ip.pos, j)
 	ip.pos = j
+}
+
+// parseWikiLink reads [[name]] or [[name|text]], whose brackets open at from,
+// and reports whether there is one. [[text]](address) is CommonMark's link.
+func (ip *inlineParser) parseWikiLink(from int, image bool) bool {
+	s := ip.s
+	if !strings.HasPrefix(s[from:], "[[") || from <= ip.hide && ip.hide < from+2 {
+		return false
+	}
+	end := from + 2
+	for end < len(s) && s[end] != '[' && s[end] != ']' && s[end] != '\n' {
+		end++
+	}
+	ip.d.steps += end - from
+	inside := s[from+2 : end]
+	if !strings.HasPrefix(s[end:], "]]") || strings.HasPrefix(s[end+2:], "(") {
+		return false
+	}
+	name, text, aliased := strings.Cut(inside, "|")
+	if strings.TrimSpace(name) == "" || aliased && !image && strings.TrimSpace(text) == "" {
+		return false
+	}
+	kind, dest := Link, name
+	if image {
+		kind, dest = Image, inside
+	} else if !aliased {
+		text = name
+	}
+	n := ip.newNode(kind, "", ip.pos, end+2)
+	ip.nodes[n].dest = WikiScheme + dest
+	ip.appendChild(0, n)
+	if !image {
+		at := end - len(text)
+		ip.appendChild(n, ip.newNode(Text, text, at, end))
+	}
+	ip.pos = end + 2
+	return true
 }
 
 func (ip *inlineParser) parseNewline() {

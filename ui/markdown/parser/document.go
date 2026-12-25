@@ -12,6 +12,9 @@ import (
 // Extensions are the syntax a Document reads beyond CommonMark.
 type Extensions uint32
 
+// WikiScheme starts the destination of a link that ExtWikiLinks reads.
+const WikiScheme = "wiki:"
+
 const (
 	// ExtTables are GitHub's tables, of cells between pipes.
 	ExtTables Extensions = 1 << iota
@@ -72,6 +75,11 @@ const (
 	// expressions on lines of their own are MDXBlocks, what is between the
 	// tags is Markdown, and indented lines are not code.
 	ExtMDX
+	// ExtWikiLinks are links to a page by its name, as [[Page]] and
+	// [[Page|text]], as wikis and note apps write them: a Link whose Dest is
+	// WikiScheme and the name. ![[picture.png]] is an Image of such a
+	// destination, with all that is between the brackets.
+	ExtWikiLinks
 
 	// GFM is GitHub Flavored Markdown, as its spec has it.
 	GFM = ExtTables | ExtTaskLists | ExtStrikethrough | ExtAutolinks | ExtTagFilter
