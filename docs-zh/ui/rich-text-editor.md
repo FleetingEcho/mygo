@@ -126,17 +126,20 @@ doc.Edit(func(e *richtext.Edit) {
 - `HideMarker func(style richtext.ParagraphStyle) bool`：不绘制列表标记，但保留其空间和单击目标；
 - `Spans func(p int, style richtext.ParagraphStyle, spans []ui.Span) []ui.Span`：以另一种方式绘制段落 `p`：它得到段落绘制所用的文本段，返回拆分、着色或调整字距后的文本段，文本保持不变（如按语言高亮代码块，或标出拼写检查发现的单词）。段落布局时会询问它，段落变化时再次询问；`SpansVersion func() int`（例如信号的 `Get`）的值变化时，所有段落重新布局；
 - `Space func(p int) float32`：在段落 `p` 上方留出更多空间，为负数时减少空间（最少为零），例如列表在拖动项将要放下的位置打开一个空隙。在代码块上方，更多的空间是其背景之外的外边距。编辑器会跟随它读取的信号；
+- `Marks func(start, end int) []richtext.Mark`：在段落的部分文字下画波浪线，例如拼错的单词：它得到段落在文档中的 rune 范围，返回从段落开头计数的范围。段落绘制时会调用它，因此要足够快。`MarksVersion func() int` 的值变化时会重新询问，但不会重新布局；
+- `MenuItems func(m *ui.Menu)`：在上下文菜单的自带项目上方添加项目。右键点击时，光标已经移到点击处；
 - `NoScrollbar`：不绘制编辑器自己的滚动条，用于在可滚动页面中与文本等高的编辑器；在滚动条所在位置按下会作用于文本。
 
 ```go
 spell := ui.NewSignal(0) // bumped as the spell checker finds more
 richtext.Editor(doc, richtext.EditorOptions{
-	SpansVersion: spell.Get,
+	MarksVersion: spell.Get,
+	Marks:        func(start, end int) []richtext.Mark { return misspelled(start, end) },
 	Spans: func(p int, st richtext.ParagraphStyle, spans []ui.Span) []ui.Span {
 		if st.CodeBlock {
 			return highlight(spans) // split by token, each colored
 		}
-		return markMisspelled(p, spans)
+		return spans
 	},
 	Space: func(p int) float32 {
 		if p == dropAt.Get() {

@@ -179,6 +179,8 @@ components, from buttons to tables.
   of Lottie JSON that MyGo draws and plays.
 - [SF Symbols](plugins/sfsymbols.md): Apple's SF Symbols for native UI on
   macOS, drawn by the system.
+- [Spelling](plugins/spellcheck.md): the system's spelling checker, for the
+  block editor or any text.
 - [Automation](plugins/automation.md): drive a running app from another
   process, as end-to-end test runners and agents do: its windows,
   elements, input, menus and screenshots, and `mygo-automation`, its

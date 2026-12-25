@@ -65,6 +65,54 @@ The slash menu also opens with `、` and `／`, which the slash key types in a
 Chinese input method. Put readings in pinyin among an item's `Keywords`, as the
 block editor does, to find it by them.
 
+## Link previews
+
+Resting the pointer on a link shows a card with its host and its whole address,
+whatever the text of the link says. A host in other letters shows in its ASCII
+form (`xn--…`). A link to a heading shows the start of its section, `[[Page]]`
+the page's name, and a footnote its text. Nothing is fetched. Its buttons open,
+copy, edit and remove the link; a read-only editor has the first two.
+`Options.NoLinkPreview` turns the card off.
+
+| Interaction | Check | Coverage |
+| --- | --- | --- |
+| Address | Rest on `[https://google.com](https://google.com@evil.example/)`. The card says `evil.example`. | `TestLinkCardShowsTheRealAddress`, `TestLinkHostIsNotDisguised` |
+| Staying | Move from the link into the card, then away. | `TestLinkCardStaysForThePointerAndGoesWithIt` |
+| Closing | Type, scroll, press Escape or open a dialog. | `TestLinkCardCloses` |
+| Several links | Rest on each link of a paragraph, and on both lines of one that wraps. | `TestLinkCardOfSeveralLinks` |
+| Buttons | Open, copy, edit and remove, then undo once. | `TestLinkCardButtons` |
+
+## Spelling
+
+`Options.Spelling` takes a checker, such as the system's of
+[plugins/spellcheck](../plugins/spellcheck.md), and `Options.SpellingLanguages`
+the languages of the document, if they are not the user's:
+
+```go
+if checker, err := spellcheck.New(); err == nil {
+    options.Spelling = checker
+}
+```
+
+The paragraphs in view are checked in the background once they rest. The word
+being typed is marked after the caret leaves it. Code, addresses, file names,
+math, HTML, front matter, `[[pages]]`, words with digits and Chinese, Japanese
+and Korean text are not checked, nor is a paragraph over 20,000 characters.
+
+Right-click a marked word, or put the caret in it and press the menu key or
+Shift+F10, for up to five suggestions, Ignore and Add to dictionary. A
+suggestion keeps the word's formatting and is one step of undo. Check spelling
+in Settings turns it off for the open document.
+
+| Interaction | Check | Coverage |
+| --- | --- | --- |
+| Marks | Misspell words in bold, a table and after an emoji. | `TestSpellingMarksWords`, `TestSpellingText` |
+| Typing | Type a wrong word: it is marked after the space. | `TestSpellingLeavesTheWordBeingTyped` |
+| Long documents | Type and scroll: only what is in view and new is checked. | `TestSpellingChecksWhatIsInView` |
+| Suggestions | Choose one from the menu, undo once. | `TestSpellingMenuReplaces`, `TestReplaceWordKeepsFormats` |
+| Ignoring and learning | Ignore a word, add another. | `TestSpellingIgnoreAndLearn` |
+| The system's checker | Windows: `TestWindowsChecks`. macOS and Linux. | **Manual** |
+
 ## Table sizing
 
 `mdeditor.Options.TableLayout` defaults to filling the reading column with

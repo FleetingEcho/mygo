@@ -175,6 +175,13 @@ omits those for custom framing.
   less (down to none) when negative, as a list opens a gap where a dragged
   item would go. Above a block of code, more room is a margin outside its
   background. The editor follows the signals it reads;
+- `Marks func(start, end int) []richtext.Mark` — waves under parts of a
+  paragraph, such as misspelled words: it gets the paragraph's runes in the
+  document and returns ranges counted from its start. It is asked as the
+  paragraph is painted, so keep it quick. When the value of `MarksVersion func()
+  int` changes, the marks are asked for again, and nothing is laid out.
+- `MenuItems func(m *ui.Menu)` — adds items above those of the context menu.
+  A right click has moved the caret by then.
 - `NoScrollbar` — draws no scroll bar of the editor's own, for an editor
   as tall as its text in a page that scrolls; a press where the bar would
   be goes to the text.
@@ -182,12 +189,13 @@ omits those for custom framing.
 ```go
 spell := ui.NewSignal(0) // bumped as the spell checker finds more
 richtext.Editor(doc, richtext.EditorOptions{
-	SpansVersion: spell.Get,
+	MarksVersion: spell.Get,
+	Marks:        func(start, end int) []richtext.Mark { return misspelled(start, end) },
 	Spans: func(p int, st richtext.ParagraphStyle, spans []ui.Span) []ui.Span {
 		if st.CodeBlock {
 			return highlight(spans) // split by token, each colored
 		}
-		return markMisspelled(p, spans)
+		return spans
 	},
 	Space: func(p int) float32 {
 		if p == dropAt.Get() {
