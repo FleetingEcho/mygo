@@ -130,6 +130,10 @@ func buildTableActions(doc *Document, state *editorState, opts Options) {
 				m.Item(item.label).Checked(align == item.align).OnClick(func() { doc.SetAlign(item.align) })
 			}
 			m.Separator()
+			fixed := !doc.CanSortTable()
+			m.Item(msg.SortAscending).Disabled(fixed).OnClick(func() { doc.SortTable(false, opts.CompareText) })
+			m.Item(msg.SortDescending).Disabled(fixed).OnClick(func() { doc.SortTable(true, opts.CompareText) })
+			m.Separator()
 			m.Item(msg.DeleteRow).OnClick(doc.DeleteTableRow)
 			m.Item(msg.DeleteColumn).OnClick(doc.DeleteTableColumn)
 			m.Item(msg.DeleteTable).Danger().OnClick(doc.DeleteTable)

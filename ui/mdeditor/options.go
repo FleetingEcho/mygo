@@ -132,6 +132,9 @@ type Options struct {
 	// TableLayout controls the width and resizing of tables. Nil fills
 	// the reading column and enables resizing and reordering.
 	TableLayout *richtext.TableLayout
+	// CompareText orders two texts, as a collator of the reader's language
+	// does, when a table is sorted. Nil compares code points.
+	CompareText func(a, b string) int
 	Preset      Preset
 	Toolbar     *ToolbarOptions
 	Bubble      bool

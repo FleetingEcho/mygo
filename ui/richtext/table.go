@@ -29,7 +29,18 @@ const (
 	HTMLCells
 	// HTMLHeaderCells is a <table> whose first row has <th> cells.
 	HTMLHeaderCells
+	// HTMLMergedCells and HTMLMergedHeaderCells are the two with cells that
+	// span rows or columns (colspan, rowspan), which the text has once, in
+	// the first of their places. Such a table cannot be sorted.
+	HTMLMergedCells
+	HTMLMergedHeaderCells
 )
+
+// merged reports whether cells of the table span others.
+func (k HTMLTableKind) merged() bool { return k == HTMLMergedCells || k == HTMLMergedHeaderCells }
+
+// headed reports whether the table's first row has <th> cells.
+func (k HTMLTableKind) headed() bool { return k == HTMLHeaderCells || k == HTMLMergedHeaderCells }
 
 const (
 	// CellSeparator parts a row's cells.
@@ -131,7 +142,7 @@ func writeHTMLTable(b *strings.Builder, rows []Paragraph, quote string) {
 	b.WriteString(quote + "<table>")
 	for i, row := range cells {
 		tag := "td"
-		if i == 0 && rows[0].Style.HTMLTable == HTMLHeaderCells {
+		if i == 0 && rows[0].Style.HTMLTable.headed() {
 			tag = "th"
 		}
 		b.WriteString("\n" + quote + "  <tr>")
