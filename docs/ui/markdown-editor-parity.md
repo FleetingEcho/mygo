@@ -15,6 +15,7 @@ A test name identifies automated coverage. Items marked **manual** or
 | Minimal file changes | Edit the last paragraph of a file with a BOM and CRLF. Undo and compare bytes. | `TestVisualEditAndUndo` |
 | Find and replace | Navigate matches and replace a selection. | `TestFindHighlightsAndNavigates`, `TestFindReplace` |
 | Long documents | Jump between headings and scroll past an image with both panes open. | `TestOutlineFollowsScrollAndShowsAllHeadingsOnHover`, `TestBindingFollowsScrollInEitherPaneAcrossAnImage` |
+| Saving | Edit at random, save after each edit and read the file back. Undo everything and compare bytes. | `TestRandomEditsSaveTheDocument`, `TestEmptyLastBlockIsSaved` |
 | Input methods | Compose Chinese text in a narrow cell, cancel, then commit and undo. Check candidate placement after zooming. | **Manual** |
 | External edits | Change a dirty file in another application, then save, cancel and close. Check both versions before overwriting. | **Manual** |
 | Reading position | Reopen a file after changing the window size. Restore the visible paragraph and caret. | **Planned** |
@@ -26,6 +27,8 @@ A test name identifies automated coverage. Items marked **manual** or
 | Interaction | Check | Coverage |
 | --- | --- | --- |
 | Slash menu | Filter with the keyboard, insert a block and undo once. | `TestSlashKeyboardChoiceAndUndo` |
+| Slash menu in Chinese | Type `、标题` or `/bt`, press Enter. | `TestSlashInChinese`, `TestChineseBlocksKeepTheirKinds` |
+| Completions | Type `[[` or `@` and part of a name, choose one, undo once. | `TestCompletions`, `TestCompletionIsOneUndoStep` |
 | Block handles | Drag a block up and down, retaining selection and viewport. | `TestGripDragMovesBlockDownAndUp`, `TestGripDragKeepsScrolledViewport` |
 | Image handles | Resize and undo. Replace and delete through the inspector. | `TestImageResizeBySideHandleAndUndo`, `TestImageReplaceAndDelete` |
 | Table editing | Insert a table and navigate cells. Delete a column and undo. | `TestTableDialogAndCellNavigation`, `TestTableDeletionFromActions` |
@@ -36,6 +39,31 @@ A test name identifies automated coverage. Items marked **manual** or
 | Multi-block selection | Select several adjacent blocks and duplicate, move or delete them together. | `TestSelectBlocks` |
 | Diagrams | Edit a Mermaid diagram with its button, then Render it. | `TestDiagramStandsForItsSource` |
 | Video and audio | Open a document with a local video. It stays paused until played. | `TestMediaPlayers`; decoding by the system **manual** |
+
+## Links to notes, mentions and commands
+
+`[[Note]]` and `[[Note|text]]` are links to a page by its name, and keep their
+brackets in the file. Clicking one calls `Options.OpenWikiLink`; `[[#Heading]]`
+goes to a heading of the document. `Options.Completers` list names as they are
+typed, and an item of the slash menu with an `Action` runs a command:
+
+```go
+options.Completers = []mdeditor.Completer{{
+    Triggers: []string{"[[", "【【"}, Label: "Notes",
+    Find: func(query string) []mdeditor.Completion {
+        // Search what is in memory: this runs at every key.
+        return []mdeditor.Completion{{Title: "Plan", Link: richtext.WikiLink("Plan")}}
+    },
+}}
+options.Slash = append(mdeditor.DefaultSlashItems(), mdeditor.SlashItem{
+    Title: "Today's date", Keywords: "date",
+    Action: func(d *mdeditor.Document) { d.InsertText(time.Now().Format(time.DateOnly)) },
+})
+```
+
+The slash menu also opens with `、` and `／`, which the slash key types in a
+Chinese input method. Put readings in pinyin among an item's `Keywords`, as the
+block editor does, to find it by them.
 
 ## Table sizing
 
