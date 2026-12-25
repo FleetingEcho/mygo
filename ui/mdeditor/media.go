@@ -66,8 +66,7 @@ func (state *editorState) dropPlayers() {
 // at, which then is no picture to frame, resize or align.
 func (state *editorState) showsPlayer(at int) bool {
 	s := state.indexStands()
-	i := strings.Count(state.doc.Text().Slice(0, at).String(), "\n")
-	g := s.groups[i]
+	g := s.group(s.at(at))
 	return g != nil && g.kind == standMedia && s.players[g.source] != nil
 }
 

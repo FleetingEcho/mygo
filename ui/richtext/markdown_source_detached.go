@@ -42,7 +42,13 @@ func (s *MarkdownSource) mergeExport(source, before, after string) string {
 	if merged, ok := s.mergeBlocks(source, after, linkDefinitions(source)); ok && linesKept(source, merged) > linesKept(source, written) {
 		written = merged
 	}
-	return matchBullets(source, written)
+	written = matchBullets(source, written)
+	// Lines kept of a block whose level changed would put it back.
+	o := s.options.markdown()
+	if plain := keepDefinitions(source, after); written != plain && !sameNesting(readMarkdown(written, o), readMarkdown(plain, o)) {
+		return plain
+	}
+	return written
 }
 
 // mergeLineSpelling is after with the lines of source where they are still

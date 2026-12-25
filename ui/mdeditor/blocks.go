@@ -2,14 +2,15 @@ package mdeditor
 
 import (
 	"strings"
-	"unicode/utf8"
+	"unicode"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 )
 
 // block is a run of consecutive table/code/quote paragraphs, or one item or
-// ordinary paragraph. Only visible boxes enter grouping; handles never scan
-// hidden paragraphs to lay themselves out.
+// ordinary paragraph; or several blocks an operation acts on as one, with what
+// they hold. Top and Height are of one in view.
 type block struct {
 	Index, End   int // paragraph indices, End exclusive
 	Start, EndAt int // rune offsets, EndAt before the optional newline
@@ -19,39 +20,18 @@ type block struct {
 
 type blockDrag struct {
 	Block block
+	// Level is that of its outermost paragraphs, and Height how much deeper
+	// its deepest are.
+	Level, Height int
 }
 
-func visibleBlocks(boxes []richtext.ParagraphBox, text richtext.Text) []block {
-	out := make([]block, 0, len(boxes))
-	for _, box := range boxes {
-		_, end := text.ParagraphRange(box.Start)
-		// A paragraph hidden, of a folded section or a diagram's source,
-		// is of the block before it, which moves and goes with it.
-		if box.Height <= 0 && len(out) > 0 {
-			previous := &out[len(out)-1]
-			previous.End, previous.EndAt = box.Index+1, end
-			continue
-		}
-		style := text.ParagraphStyleAt(box.Start)
-		item := block{Index: box.Index, End: box.Index + 1, Start: box.Start, EndAt: end, Top: box.Top, Height: box.Height, Style: style}
-		if len(out) > 0 && sameBlock(out[len(out)-1], item, text) {
-			previous := &out[len(out)-1]
-			previous.End = item.End
-			previous.EndAt = item.EndAt
-			previous.Height = item.Top + item.Height - previous.Top
-			continue
-		}
-		out = append(out, item)
-	}
-	return out
-}
-
-func sameBlock(previous, next block, text richtext.Text) bool {
-	a, b := previous.Style, next.Style
+// sameBlock reports whether paragraphs of styles a and b, next to each other,
+// are of one block.
+func sameBlock(a, b richtext.ParagraphStyle) bool {
 	if sameCodeBlock(a, b) {
 		return true
 	}
-	if a.Row != richtext.NoRow && b.Row != richtext.NoRow && a.Indent == b.Indent && a.Columns == b.Columns && a.QuoteDepth == b.QuoteDepth {
+	if a.Row != richtext.NoRow && b.Row == richtext.BodyRow && a.Indent == b.Indent && a.Columns == b.Columns && a.QuoteDepth == b.QuoteDepth {
 		return true
 	}
 	if a.Callout != "" && a.Callout == b.Callout && a.Indent == b.Indent && a.QuoteDepth == b.QuoteDepth {
@@ -84,118 +64,165 @@ func blockGap(blocks []block, y float32) int {
 	return 0
 }
 
-func paragraphList(text richtext.Text) []richtext.Paragraph {
-	var out []richtext.Paragraph
-	for _, p := range text.Paragraphs() {
-		out = append(out, p)
+// moveBlockTo moves source before paragraph target, its outermost paragraphs
+// at level or the nearest they may have there, as one step of undo. Within
+// itself it does nothing, and at its ends it only takes the level. It returns
+// where the block then starts.
+func moveBlockTo(doc *Document, source block, target, level int) int {
+	p := paras{text: ui.Untrack(doc.Text)}
+	if source.Index < 0 || source.Index >= source.End || source.End > p.count() || target < 0 || target > p.count() ||
+		target > source.Index && target < source.End {
+		return source.Index
 	}
-	return out
-}
-
-func paragraphPlainLen(p richtext.Paragraph) int {
-	n := 0
-	for _, r := range p.Runs {
-		n += utf8.RuneCountInString(r.Text)
+	n := source.End - source.Index
+	least, height := p.branches(source.Index, source.End)
+	by := 0
+	fits := p.fits(source.Index)
+	if fits {
+		// One indented where Markdown has no level is as the reader put it.
+		by = p.level(target, p.style(source.Index), paraSpan{source.Index, source.End - 1}, level, height) - least
 	}
-	return n
-}
-
-func paragraphStart(text richtext.Text, index int) int {
-	i := 0
-	for start := range text.Paragraphs() {
-		if i == index {
-			return start
-		}
-		i++
+	at := target
+	if target >= source.End {
+		at = target - n
 	}
-	return max(0, text.Len())
-}
-
-// rewriteParagraphs applies a structural block operation as one undo step.
-// richtext.Replace deliberately strips inserted IDs to prevent collisions;
-// restoring the IDs of existing blocks is part of this operation's contract.
-func rewriteParagraphs(doc *Document, paragraphs []richtext.Paragraph, selected int, seams ...int) {
-	updated := richtext.TextOf(paragraphs...)
-	oldLen := doc.Text().Len()
-	caret := paragraphStart(updated, max(0, min(selected, len(paragraphs)-1)))
+	stays := at == source.Index
+	if stays && by == 0 {
+		return at
+	}
+	left, after := p.fits(source.End), p.fits(target)
 	doc.Edit(func(e *richtext.Edit) {
-		e.Replace(0, oldLen, updated)
-		for start, p := range updated.Paragraphs() {
-			style := p.Style
-			e.FormatParagraphs(start, start, func(current *richtext.ParagraphStyle) { *current = style })
+		if !stays {
+			e.MoveParagraphs(source.Index, source.End, target)
 		}
-		keepCodeApart(e, seams...)
-		e.Select(caret, caret)
-	})
-}
-
-func moveBlock(doc *Document, source block, target int) {
-	doc.Edit(func(e *richtext.Edit) {
-		n := source.End - source.Index
-		e.MoveParagraphs(source.Index, source.End, target)
+		indent(e, at, at+n, by)
+		if fits {
+			fit(e, at, at+n)
+		}
+		if after {
+			fitAfter(e, at+n)
+		}
+		if left && !stays {
+			// Those after where it was, which it may have held.
+			if at < source.Index {
+				fitAfter(e, source.End)
+			} else {
+				fitAfter(e, source.Index)
+			}
+		}
 		// Where the blocks now meet others.
-		if target < source.Index {
-			keepCodeApart(e, target, target+n, source.End)
-		} else if target > source.End {
-			keepCodeApart(e, source.Index, target-n, target)
+		switch {
+		case stays:
+			keepCodeApart(e, at, at+n)
+		case target < source.Index:
+			keepCodeApart(e, at, at+n, source.End)
+		default:
+			keepCodeApart(e, source.Index, at, target)
 		}
 	})
+	return at
 }
 
 // keepCodeApart marks the blocks of code that whole blocks, rearranged, brought
 // next to each other at the paragraphs seams, ascending, so that they don't run
 // into one (see richtext.ParagraphStyle.CodeAlternate).
 func keepCodeApart(e *richtext.Edit, seams ...int) {
+	fenced := func(st richtext.ParagraphStyle) bool {
+		return st.CodeBlock && st.Verbatim == richtext.NoVerbatim
+	}
 	for _, seam := range seams {
-		paragraphs := paragraphList(e.Text())
-		fenced := func(i int) bool {
-			st := paragraphs[i].Style
-			return st.CodeBlock && st.Verbatim == richtext.NoVerbatim
-		}
-		if seam <= 0 || seam >= len(paragraphs) || !fenced(seam-1) || !fenced(seam) ||
-			paragraphs[seam-1].Style.CodeAlternate != paragraphs[seam].Style.CodeAlternate ||
-			!sameDepth(paragraphs[seam-1].Style, paragraphs[seam].Style) {
+		p := paras{text: e.Text()}
+		if seam <= 0 || seam >= p.count() {
 			continue
 		}
-		for i := seam; i < len(paragraphs) && fenced(i) && sameDepth(paragraphs[i].Style, paragraphs[seam].Style); i++ {
-			at := paragraphStart(e.Text(), i)
-			e.FormatParagraphs(at, at, func(st *richtext.ParagraphStyle) { st.CodeAlternate = !st.CodeAlternate })
+		above, st := p.style(seam-1), p.style(seam)
+		if !fenced(above) || !fenced(st) || above.CodeAlternate != st.CodeAlternate || !sameDepth(above, st) {
+			continue
 		}
+		end := seam + 1
+		for end < p.count() {
+			if next := p.style(end); !fenced(next) || !sameDepth(next, st) {
+				break
+			}
+			end++
+		}
+		e.FormatParagraphRange(seam, end, func(st *richtext.ParagraphStyle) { st.CodeAlternate = !st.CodeAlternate })
 	}
 }
 
 func deleteBlock(doc *Document, source block) {
-	paragraphs := paragraphList(doc.Text())
-	if source.Index < 0 || source.End > len(paragraphs) || source.Index >= source.End {
-		return
-	}
-	paragraphs = append(paragraphs[:source.Index], paragraphs[source.End:]...)
-	if len(paragraphs) == 0 {
-		paragraphs = []richtext.Paragraph{{}}
-	}
-	rewriteParagraphs(doc, paragraphs, min(source.Index, len(paragraphs)-1), source.Index)
+	replaceBlock(doc, source, richtext.Text{})
 }
 
-func duplicateBlock(doc *Document, source block) {
-	paragraphs := paragraphList(doc.Text())
-	if source.Index < 0 || source.End > len(paragraphs) || source.Index >= source.End {
-		return
+// replaceBlock puts the paragraphs of with, whole, in place of source, or takes
+// source away for the zero Text, as one step of undo. It returns how many
+// there are.
+func replaceBlock(doc *Document, source block, with richtext.Text) int {
+	p := paras{text: ui.Untrack(doc.Text)}
+	if source.Index < 0 || source.End > p.count() || source.Index > source.End {
+		return 0
 	}
-	duplicates := append([]richtext.Paragraph(nil), paragraphs[source.Index:source.End]...)
-	for i := range duplicates {
-		duplicates[i].Style.ID = ""
+	n := 0
+	if !with.Same(richtext.Text{}) {
+		n = with.ParagraphCount()
 	}
+	at := source.Index
+	after := p.fits(source.End)
+	doc.Edit(func(e *richtext.Edit) {
+		e.ReplaceParagraphs(at, source.End, with)
+		if n > 0 {
+			fit(e, at, at+n)
+		}
+		if after {
+			fitAfter(e, at+n)
+		}
+		keepCodeApart(e, at)
+		if n > 0 {
+			keepCodeApart(e, at+n)
+		}
+		now := paras{text: e.Text()}
+		caret := now.start(min(at, now.count()-1))
+		e.Select(caret, caret)
+	})
+	return n
+}
+
+// duplicateBlock puts a copy of source after it, and returns where the copy
+// starts.
+func duplicateBlock(doc *Document, source block) int {
+	p := paras{text: ui.Untrack(doc.Text)}
+	if source.Index < 0 || source.End > p.count() || source.Index >= source.End {
+		return source.Index
+	}
+	copied := p.text.SliceParagraphs(source.Index, source.End)
+	at := source.End
 	// A quotation or a callout runs on into a like one right after it, as
 	// front matter does: an empty paragraph keeps the copy a block of its own.
-	a, b := paragraphs[source.End-1].Style, duplicates[0].Style
-	if a.CodeBlock && b.CodeBlock && a.Verbatim != richtext.NoVerbatim || a.Callout != "" && a.Callout == b.Callout ||
-		a.Quote && b.Quote && a.List == richtext.NoList && b.List == richtext.NoList {
-		duplicates = append([]richtext.Paragraph{{}}, duplicates...)
-	}
-	paragraphs = append(paragraphs, duplicates...)
-	copy(paragraphs[source.End+len(duplicates):], paragraphs[source.End:])
-	copy(paragraphs[source.End:], duplicates)
-	rewriteParagraphs(doc, paragraphs, source.End, source.End, source.End+len(duplicates))
+	a, b := p.style(source.End-1), p.style(source.Index)
+	apart := a.CodeBlock && b.CodeBlock && a.Verbatim != richtext.NoVerbatim || a.Callout != "" && a.Callout == b.Callout ||
+		a.Quote && b.Quote && a.List == richtext.NoList && b.List == richtext.NoList
+	fits := p.fits(source.Index)
+	doc.Edit(func(e *richtext.Edit) {
+		if apart {
+			// In one piece, for what is after it to stay as it was written.
+			paragraphs := []richtext.Paragraph{{Style: contextOf(b)}}
+			for _, p := range copied.Paragraphs() {
+				paragraphs = append(paragraphs, p)
+			}
+			e.ReplaceParagraphs(at, at, richtext.TextOf(paragraphs...))
+			at++
+		} else {
+			e.ReplaceParagraphs(at, at, copied)
+		}
+		end := at + source.End - source.Index
+		if fits {
+			fit(e, at, end)
+		}
+		keepCodeApart(e, source.End, end)
+		now := paras{text: e.Text()}
+		e.Select(now.start(at), now.start(at))
+	})
+	return at
 }
 
 func insertBlockBelow(doc *Document, source block, item SlashItem, snapshot richtext.Text) bool {
@@ -211,25 +238,80 @@ func insertBlockBelow(doc *Document, source block, item SlashItem, snapshot rich
 	return inserted
 }
 
+// insertBlankAfter puts an empty paragraph after source, in the item and the
+// quotation source is in, and returns where it is.
 func insertBlankAfter(e *richtext.Edit, source block) int {
-	snapshot := e.Text()
-	at := source.EndAt + 1
-	if source.EndAt < snapshot.Len() {
-		// Split at the next paragraph's start so its ID stays with it.
-		e.ReplaceString(at, at, "\n", richtext.Attributes{})
-	} else {
-		start, _ := snapshot.ParagraphRange(source.EndAt)
-		previous := snapshot.ParagraphStyleAt(start)
-		e.ReplaceString(source.EndAt, source.EndAt, "\n", richtext.Attributes{})
-		if start == source.EndAt {
-			// Splitting an empty last paragraph moves its ID to the new
-			// line. Keep the original ID on the existing line.
-			freshID := e.Text().ParagraphStyleAt(start).ID
-			e.FormatParagraphs(at, at, func(p *richtext.ParagraphStyle) { p.ID = freshID })
-			e.FormatParagraphs(start, start, func(p *richtext.ParagraphStyle) { *p = previous })
+	p := paras{text: e.Text()}
+	blank := richtext.TextOf(richtext.Paragraph{Style: contextOf(p.style(source.Index))})
+	e.ReplaceParagraphs(source.End, source.End, blank)
+	return e.Text().ParagraphStart(source.End)
+}
+
+// contextOf returns the style of plain text where a paragraph of style st is:
+// under the same item and in the same quotation, but for the quotation that st
+// itself is.
+func contextOf(st richtext.ParagraphStyle) richtext.ParagraphStyle {
+	out := richtext.ParagraphStyle{Indent: st.Indent, Quote: st.Quote, QuoteDepth: st.QuoteDepth, Callout: st.Callout}
+	if st.Quote && st.List == richtext.NoList && st.Heading == 0 && !st.CodeBlock && !st.Rule && st.Row == richtext.NoRow {
+		depth := quoteDepth(st) - 1
+		out.Quote, out.QuoteDepth, out.Callout = depth > 0, 0, ""
+		if depth > 1 {
+			out.QuoteDepth = depth
 		}
 	}
-	return at
+	return out
+}
+
+// turnInto makes paragraphs first to end of e blocks of item's kind, where they
+// are: under the same item and in the same quotation, where Markdown keeps the
+// kind there. What they hold stays as it is, but for the level of what an item
+// held that is one no more.
+func turnInto(e *richtext.Edit, first, end int, item SlashItem) {
+	p := paras{text: e.Text()}
+	after := p.fits(end)
+	for i := end - 1; i >= first; i-- {
+		if p.style(i).Row != richtext.NoRow {
+			unrow(e, p.start(i), []rune(p.line(i)), item.Kind == SlashCode)
+			p.text = e.Text()
+		}
+	}
+	e.FormatParagraphRange(first, end, func(st *richtext.ParagraphStyle) { setSlashStyle(item, st) })
+	fit(e, first, end)
+	if after {
+		fitAfter(e, end)
+	}
+	keepCodeApart(e, first, end)
+}
+
+// cellGap is what is between the cells of a row that is one no more.
+const cellGap = " | "
+
+// unrow makes the text of a table's row, which starts at rune start, a line to
+// read: its cells apart by cellGap, the empty ones left out. Code keeps the
+// tabs, on one line.
+func unrow(e *richtext.Edit, start int, line []rune, code bool) {
+	if code {
+		for i, r := range line {
+			if r == richtext.CellLineBreak {
+				e.ReplaceString(start+i, start+i+1, " ", richtext.Attributes{})
+			}
+		}
+		return
+	}
+	// Backwards, for the runes before to stay where they are.
+	filled := false // the cell after the tab
+	for i := len(line) - 1; i >= 0; i-- {
+		if line[i] != richtext.CellSeparator {
+			filled = filled || !unicode.IsSpace(line[i])
+			continue
+		}
+		gap := ""
+		if filled && strings.TrimSpace(string(line[:i])) != "" {
+			gap = cellGap
+		}
+		e.ReplaceString(start+i, start+i+1, gap, richtext.Attributes{})
+		filled = false
+	}
 }
 
 func blockTitle(text richtext.Text, start int) string {

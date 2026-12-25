@@ -145,7 +145,7 @@ func TestSpellingText(t *testing.T) {
 		"a <kbd>Ctrl</kbd> b":               "a  Ctrl  b",
 		"[teh](https://a.b) link":           "teh link",
 		"[[teh note]] page":                 "         page",
-		"👩‍🚀 don’t e\u0301te\u0301":          "👩‍🚀 don’t e\u0301te\u0301",
+		"👩‍🚀 don’t e\u0301te\u0301":         "👩‍🚀 don’t e\u0301te\u0301",
 		"123 456":                           "",
 		"只有中文。":                             "",
 	} {

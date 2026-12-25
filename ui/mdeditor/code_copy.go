@@ -152,7 +152,7 @@ func buildCodeCopy(doc *Document, state *editorState) func(y float32) {
 		boxes, _ := g.boxes.Get(), doc.Text()
 		s := state.indexStands()
 		for i, box := range boxes {
-			group := s.groups[box.Index]
+			group := s.group(box.Index)
 			if group != nil && group.kind == standDiagram && group.first == box.Index && hasFold(s.opened, box.Index) && out.n < len(out.at) {
 				out.at[out.n] = codeCopy{shown: true, top: codeBlockTop(doc.Text(), boxes, i), start: box.Index}
 				out.n++

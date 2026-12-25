@@ -62,7 +62,10 @@ func word(p uintptr, i int) uintptr {
 	return (*[1 << 16]uintptr)(*(*unsafe.Pointer)(unsafe.Pointer(&p)))[i]
 }
 
-// call calls the i-th method of a COM object.
+// call calls the i-th method of a COM object. Pointers converted to uintptr in
+// the call stay valid until it returns (go:uintptrescapes).
+//
+//go:uintptrescapes
 func call(obj uintptr, i int, args ...uintptr) uintptr {
 	r, _, _ := syscall.SyscallN(word(word(obj, 0), i), append([]uintptr{obj}, args...)...)
 	return r

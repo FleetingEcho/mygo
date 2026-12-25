@@ -56,6 +56,16 @@ func blockShapes(text richtext.Text) (shapes []string) {
 	return shapes
 }
 
+// blockLevels is how deep each paragraph that says something is nested.
+func blockLevels(markdown string) (levels []string) {
+	for _, p := range NewDocument(markdown).Text().Paragraphs() {
+		if len(p.Runs) > 0 && strings.TrimSpace(p.Runs[0].Text+p.Runs[len(p.Runs)-1].Text) != "" {
+			levels = append(levels, fmt.Sprintf("%d/%d", p.Style.Indent, p.Style.QuoteDepth))
+		}
+	}
+	return levels
+}
+
 type randomEdit struct{ kind, at, length, to int }
 
 var randomEdits = []struct {
@@ -111,6 +121,12 @@ func playEdits(t testing.TB, edits []randomEdit) string {
 		}
 		if n := d.Text().Len(); n > 0 {
 			d.SetSelection(0, n)
+			// Markdown cannot hold every level: those of the export are as
+			// near as it gets. It writes no blanks, so not all can be compared.
+			got, want := blockLevels(savedSource(t, b)), blockLevels(d.Markdown())
+			if len(got) == len(want) && !slices.Equal(got, want) {
+				return fmt.Sprintf("saved %q at levels %q, exported %q at %q", savedSource(t, b), got, d.Markdown(), want)
+			}
 			if got, want := blockShapes(NewDocument(savedSource(t, b)).Text()), blockShapes(d.Text()); !slices.Equal(got, want) {
 				return fmt.Sprintf("the caret gone, saved %q\nread back %q\nthe document %q", savedSource(t, b), got, want)
 			}

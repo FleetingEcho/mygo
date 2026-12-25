@@ -111,7 +111,7 @@ func TestBlockCommandsKeepTheSource(t *testing.T) {
 						boxes = append(boxes, richtext.ParagraphBox{Index: len(boxes), Start: start, Height: 20})
 					}
 					p := at(target)
-					blocks := visibleBlocks(boxes, doc.Text())
+					blocks := (&editorState{doc: doc}).shownBlocks(boxes)
 					b, ok := blockAt(blocks, strings.Count(doc.Text().Slice(0, p).String(), "\n"))
 					if !ok {
 						t.Fatal("no block")

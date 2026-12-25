@@ -84,7 +84,9 @@ func insertTable(e *richtext.Edit, anchor, caret, rows, columns int) {
 			if r == 0 {
 				kind = richtext.HeaderRow
 			}
-			*p = richtext.ParagraphStyle{Row: kind, Columns: alignments, ID: p.ID}
+			id := p.ID
+			*p = contextOf(*p)
+			p.Row, p.Columns, p.Callout, p.ID = kind, alignments, "", id
 		})
 	}
 	e.Select(anchor, anchor)

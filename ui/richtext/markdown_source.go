@@ -1083,7 +1083,9 @@ func (s *MarkdownSource) decodeLazyChunks(chunks []parser.LazyChunkSnapshot, cur
 	}
 	if preserve {
 		actual := current.Slice(start, start+joined.Len())
-		if actual.ParagraphCount() != joined.ParagraphCount() || actual.String() != joined.String() {
+		// The words may all be there, yet a block spelled with spaces before it
+		// be under an item now that what was between them is gone.
+		if actual.ParagraphCount() != joined.ParagraphCount() || actual.String() != joined.String() || !sameNesting(actual, joined) {
 			return Text{}, fmt.Errorf("%w at rich offset %d: got %q, want %q", ErrMarkdownSourceMismatch, base, actual.String(), joined.String())
 		}
 	}
@@ -1139,7 +1141,24 @@ func (s *MarkdownSource) representable(rich Text, markdown string) bool {
 	}
 	got, gotParas := trim(back)
 	want, wantParas := trim(rich)
-	return got == want && gotParas == wantParas
+	return got == want && gotParas == wantParas && sameNesting(back, rich)
+}
+
+// sameNesting reports whether the paragraphs of a and b that say something are
+// of the same kinds, at the same levels.
+func sameNesting(a, b Text) bool {
+	return slices.Equal(nesting(a), nesting(b))
+}
+
+func nesting(t Text) (levels []ParagraphStyle) {
+	for _, p := range t.Paragraphs() {
+		if len(p.Runs) == 0 {
+			continue
+		}
+		st := p.Style
+		levels = append(levels, ParagraphStyle{Indent: st.Indent, List: st.List, Quote: st.Quote, QuoteDepth: st.QuoteDepth, Heading: st.Heading, CodeBlock: st.CodeBlock, Row: st.Row})
+	}
+	return levels
 }
 
 // onlyBlank reports whether rich, the document's text from start, reads as

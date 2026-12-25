@@ -271,7 +271,7 @@ func linkCardContent(doc *Document, state *editorState, t linkTarget) {
 	if anchor != "" {
 		p := findAnchor(doc, state, anchor)
 		if opens = p >= 0; opens {
-			if title := paragraphTitle(text, p); title != "" {
+			if title := blockTitle(text, text.ParagraphStart(p)); title != "" {
 				strong(title)
 			}
 			if preview := sectionPreview(text, p); preview != "" {
@@ -317,18 +317,6 @@ func linkCardContent(doc *Document, state *editorState, t linkTarget) {
 			})
 		})
 	})
-}
-
-// paragraphTitle returns the text of paragraph p as a line.
-func paragraphTitle(text richtext.Text, p int) string {
-	i := 0
-	for start := range text.Paragraphs() {
-		if i == p {
-			return blockTitle(text, start)
-		}
-		i++
-	}
-	return ""
 }
 
 // linkHost returns the host a web address leads to, as the network looks it

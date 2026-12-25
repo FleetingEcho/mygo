@@ -28,11 +28,14 @@ type Document struct {
 	text Text
 	// step is what the edits being made name their step of undo, as
 	// l10n's undoStep selects it (naming), "" for none: an app's Edit.
-	step    string
-	anchor  int
-	caret   int
-	typing  *Attributes // nil: derived from the text at the caret
-	version uint64
+	step   string
+	anchor int
+	caret  int
+	typing *Attributes // nil: derived from the text at the caret
+	// typingPara is the style of the paragraphs that replace the selection
+	// (SetTypingParagraph), nil for the text's own.
+	typingPara *ParagraphStyle
+	version    uint64
 	// highlightOverride is the color Markdown's ==marks== take.
 	highlightOverride style.Color
 	// selVersion counts changes of the selection made by the document's
@@ -189,7 +192,7 @@ func (d *Document) SetSelection(anchor, caret int) {
 func (d *Document) setSelection(anchor, caret int) {
 	n := d.text.Len()
 	d.anchor, d.caret = max(0, min(anchor, n)), max(0, min(caret, n))
-	d.typing = nil
+	d.typing, d.typingPara = nil, nil
 	d.coalesce = false
 	d.selVersion++
 }
@@ -382,6 +385,10 @@ func (e *Edit) MoveParagraphs(first, end, before int) {
 	left, right := remaining.splitParagraphs(before)
 	moved := joinParagraphs(joinParagraphs(left, moving), right)
 	size := t.Len() - remaining.Len()
+	moved.blocks = t.blocks
+	if t.blocks > 0 {
+		remaining.blocks = t.blocks - countBlocksIn(t.seq(), first, end-1)
+	}
 	// Two changes let the view follow its scroll anchor through the move.
 	e.d.apply(e.step, cut, size, 0, remaining)
 	e.d.apply(e.step, insert, 0, size, moved)
@@ -456,7 +463,7 @@ func (d *Document) apply(step *undoStep, start, removed, inserted int, t Text) {
 	} else {
 		d.anchor, d.caret = z, a
 	}
-	d.typing = nil
+	d.typing, d.typingPara = nil, nil
 }
 
 // replaceImported applies an external, localized edit without adding a

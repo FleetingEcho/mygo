@@ -13,7 +13,7 @@ import (
 // AutoPair: the selection becomes code, or stops being code when all of it
 // is, rather than being typed over.
 func (ed *editor) wrapCode(s string) bool {
-	if s != "`" || !ed.opts.AutoPair || ed.opts.ReadOnly || ed.compose != "" {
+	if s != "`" || !ed.opts.AutoPair || ed.opts.ReadOnly || ed.compose != "" || ed.doc.typingPara != nil {
 		return false
 	}
 	a, z := ed.selection()
