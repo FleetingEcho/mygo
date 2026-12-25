@@ -45,6 +45,11 @@ func keepTableCells(old, was, now []string) []string {
 	switch {
 	case rows == len(w.cells) && columns == len(w.cells[0]):
 		rowOf, columnOf = counting(rows), counting(columns)
+		if moved := movedKeys(w.rowKeys(), n.rowKeys()); moved != nil && moved[1] == 1 {
+			rowOf = moved // sorted, or a row dragged
+		} else if moved := movedKeys(w.columnKeys(), n.columnKeys()); moved != nil {
+			columnOf = moved
+		}
 	case rows == len(w.cells):
 		rowOf = counting(rows)
 		columnOf = matchKeys(w.columnKeys(), n.columnKeys())
@@ -153,6 +158,23 @@ func (t sourceTable) rowKeys() []string {
 		}
 	}
 	return keys
+}
+
+// movedKeys gives, for each of now, where it was, when now has the keys of was
+// in another order, those of the same key in turn. It returns nil otherwise.
+func movedKeys(was, now []string) []int {
+	at := map[string][]int{}
+	for i, key := range was {
+		at[key] = append(at[key], i)
+	}
+	of := make([]int, len(now))
+	for i, key := range now {
+		if len(at[key]) == 0 {
+			return nil
+		}
+		of[i], at[key] = at[key][0], at[key][1:]
+	}
+	return of
 }
 
 // matchKeys pairs the items of now with those of was along their longest common

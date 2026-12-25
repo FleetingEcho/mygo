@@ -865,9 +865,12 @@ func (b *htmlBuilder) table(n *xhtml.Node, a Attributes) bool {
 	if len(rows) == 0 {
 		return false
 	}
-	columns := 0
+	columns, merged := 0, false
 	for _, cells := range rows {
 		columns = max(columns, len(cells))
+		for _, c := range cells {
+			merged = merged || spansCells(c)
+		}
 	}
 	b.flush()
 	saved := b.style
@@ -880,6 +883,9 @@ func (b *htmlBuilder) table(n *xhtml.Node, a Attributes) bool {
 			if th[0] {
 				st.HTMLTable = HTMLHeaderCells
 			}
+		}
+		if merged {
+			st.HTMLTable += HTMLMergedCells - HTMLCells
 		}
 		b.style = st
 		b.begin()
@@ -911,6 +917,16 @@ func (b *htmlBuilder) table(n *xhtml.Node, a Attributes) bool {
 	}
 	b.style = saved
 	return true
+}
+
+// spansCells reports whether a cell spans more rows or columns than its own.
+func spansCells(cell *xhtml.Node) bool {
+	for _, key := range []string{"colspan", "rowspan"} {
+		if v, ok := hasAttr(cell, key); ok && strings.TrimSpace(v) != "1" {
+			return true
+		}
+	}
+	return false
 }
 
 // flush ends the paragraph being built.

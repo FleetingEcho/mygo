@@ -170,6 +170,8 @@ type Messages struct {
 	AlignColumnRight  string
 	DeleteColumn      string
 	DeleteTable       string
+	SortAscending     string
+	SortDescending    string
 
 	// Images.
 	AlignImageLeft   string
@@ -279,7 +281,7 @@ func DefaultMessages() Messages {
 		NumberOfRows: "Number of rows", NumberOfColumns: "Number of columns", InsertTable: "Insert table",
 		TableActions: "Table actions", AddRowAbove: "Add row above", AddRowBelow: "Add row below",
 		AddColumnLeft: "Add column to the left", AddColumnRight: "Add column to the right", AlignColumnLeft: "Align column left", AlignColumnCenter: "Center column", AlignColumnRight: "Align column right", DeleteRow: "Delete row", DeleteColumn: "Delete column",
-		DeleteTable: "Delete table",
+		DeleteTable: "Delete table", SortAscending: "Sort ascending", SortDescending: "Sort descending",
 
 		AlignImageLeft: "Align image left", AlignImageCenter: "Align image center", AlignImageRight: "Align image right",
 		OriginalSize: "Original size", ReplaceImage: "Replace image", DownloadImage: "Download image", DeleteImage: "Delete image",

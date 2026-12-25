@@ -314,6 +314,10 @@ func (d *Diagram) arrow(k headKind, from, tip point, color colorRole) {
 
 // Draw draws the diagram with its top left corner at (x, y).
 func (d *Diagram) Draw(p *ui.Painter, x, y float32, t Theme) {
+	d.draw(&canvas{p: p}, x, y, t)
+}
+
+func (d *Diagram) draw(p *canvas, x, y float32, t Theme) {
 	colors := [...]style.Color{colorText: t.Text, colorMuted: t.Muted, colorLine: t.Line, colorBorder: t.Border,
 		colorFill: t.Fill, colorPanel: t.Panel, colorBackground: t.Background}
 	for i := range d.items {
@@ -324,7 +328,7 @@ func (d *Diagram) Draw(p *ui.Painter, x, y float32, t Theme) {
 		case itemText:
 			p.Text(it.text, x+it.r.X, y+it.r.Y, colors[it.fill])
 		case itemLine:
-			path := new(ui.Path)
+			path := p.newPath()
 			trace(path, it.points, x, y, it.curved)
 			if it.dashed {
 				path.Dash(0, 4, 3)
@@ -341,7 +345,7 @@ func (d *Diagram) Draw(p *ui.Painter, x, y float32, t Theme) {
 }
 
 // trace follows points, rounding the corners between them when curved.
-func trace(path *ui.Path, pts []point, x, y float32, curved bool) {
+func trace(path *path, pts []point, x, y float32, curved bool) {
 	path.MoveTo(x+pts[0].x, y+pts[0].y)
 	for i := 1; i < len(pts); i++ {
 		if !curved || i == len(pts)-1 {
@@ -367,7 +371,7 @@ func toward(a, b point, r float32) point {
 	return point{a.x + dx*k, a.y + dy*k}
 }
 
-func drawHead(p *ui.Painter, it *item, x, y float32, back, color style.Color) {
+func drawHead(p *canvas, it *item, x, y float32, back, color style.Color) {
 	from, tip := it.points[0], it.points[1]
 	dx, dy := tip.x-from.x, tip.y-from.y
 	n := float32(math.Hypot(float64(dx), float64(dy)))
@@ -379,14 +383,14 @@ func drawHead(p *ui.Painter, it *item, x, y float32, back, color style.Color) {
 	at := func(back, side float32) (float32, float32) {
 		return x + tip.x - ux*back - uy*side, y + tip.y - uy*back + ux*side
 	}
-	path := new(ui.Path)
+	path := p.newPath()
 	// outline fills a shape with the background, hiding the line under it.
 	outline := func() {
 		p.FillPath(path, back)
 		p.StrokePath(path, it.width, color)
 	}
 	bar := func(back float32) {
-		q := new(ui.Path)
+		q := p.newPath()
 		q.MoveTo(at(back, 6)).LineTo(at(back, -6))
 		p.StrokePath(q, it.width, color)
 	}
@@ -396,7 +400,7 @@ func drawHead(p *ui.Painter, it *item, x, y float32, back, color style.Color) {
 		outline()
 	}
 	foot := func() {
-		q := new(ui.Path)
+		q := p.newPath()
 		q.MoveTo(at(0, 6)).LineTo(at(10, 0)).LineTo(at(0, -6))
 		p.StrokePath(q, it.width, color)
 	}
@@ -439,7 +443,7 @@ func drawHead(p *ui.Painter, it *item, x, y float32, back, color style.Color) {
 	}
 }
 
-func drawShape(p *ui.Painter, it *item, x, y float32, fill, stroke style.Color, filled, stroked bool) {
+func drawShape(p *canvas, it *item, x, y float32, fill, stroke style.Color, filled, stroked bool) {
 	r := ui.Rect{X: x + it.r.X, Y: y + it.r.Y, W: it.r.W, H: it.r.H}
 	rounded := func(radius float32) {
 		if filled {
@@ -449,7 +453,7 @@ func drawShape(p *ui.Painter, it *item, x, y float32, fill, stroke style.Color, 
 			p.Border(r, stroke, it.width, radius)
 		}
 	}
-	path := new(ui.Path)
+	path := p.newPath()
 	paint := func() {
 		if filled {
 			p.FillPath(path, fill)
@@ -492,7 +496,7 @@ func drawShape(p *ui.Painter, it *item, x, y float32, fill, stroke style.Color, 
 		e := min(r.H/6, 9)
 		path.MoveTo(l, t+e).CubeTo(l, t-e/3, rt, t-e/3, rt, t+e).LineTo(rt, b-e).CubeTo(rt, b+e/3, l, b+e/3, l, b-e).Close()
 		paint()
-		rim := new(ui.Path)
+		rim := p.newPath()
 		rim.MoveTo(l, t+e).CubeTo(l, t+e*2.3, rt, t+e*2.3, rt, t+e)
 		p.StrokePath(rim, it.width, stroke)
 	case shapeDiamond:
