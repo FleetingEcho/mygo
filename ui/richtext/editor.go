@@ -72,6 +72,15 @@ type EditorOptions struct {
 	// also makes them as they are typed ($x^2$, [^1], [TOC]) unless
 	// NoMarkdown. Change SpansVersion when what it draws changes.
 	Object func(at *Attachment, c ObjectContext) (ObjectBox, bool)
+	// Picture gives the picture of an image that has none of its own
+	// (Attachment.Image), as an app that loads the pictures in view and lets
+	// go of the others does, without editing the document: src, nil until it
+	// is there, and its size in DIPs, whose room the image takes meanwhile,
+	// its name in it. A size of zero leaves the image as it is. It is asked
+	// often, as paragraphs are laid out and painted, so it answers from what
+	// it keeps. Change PictureVersion when its answer changes.
+	Picture        func(at *Attachment) (src ui.ImageSource, width, height float32)
+	PictureVersion func() int
 	// Stand is asked what shows in place of the text of paragraph p, at
 	// width: ok false shows the text. It is asked often, so it answers from
 	// what it keeps. Change SpansVersion when its answer changes for a
@@ -435,6 +444,13 @@ func build(c *ui.Context, doc *Document, options []EditorOptions, styled bool) u
 			ed.refresh()
 		})
 	}
+	if ed.opts.PictureVersion != nil {
+		// A picture's size is part of its row, and of its table's columns.
+		ui.Watch(ed.opts.PictureVersion, func(int, int) {
+			ed.lookGen++
+			ed.refresh()
+		})
+	}
 	if ed.opts.Space != nil {
 		// The room asked of the rows made, read in a binding: as what
 		// Space reads changes, the rows lay out again.
@@ -489,7 +505,7 @@ func (ed *editor) setLook() bool {
 	}
 	def := defaultTheme()
 	th := resolve(ed.opts.Theme, &def)
-	lk := look{Theme: th, family: family, size: size, lineH: ed.opts.LineHeight, indent: size * th.Indent, tags: ed.opts.TagStyle}
+	lk := look{Theme: th, family: family, size: size, lineH: ed.opts.LineHeight, indent: size * th.Indent, tags: ed.opts.TagStyle, picture: ed.opts.Picture}
 	if ed.lookGen != 0 && lk.family == ed.look.family && lk.size == ed.look.size {
 		return false
 	}

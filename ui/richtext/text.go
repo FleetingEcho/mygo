@@ -157,9 +157,23 @@ type Attachment struct {
 
 // size returns the size of the box of the attachment.
 func (a *Attachment) size() (w, h float32) {
+	if a.Image != nil {
+		return a.boxOf(imageSize(a.Image))
+	}
+	return a.boxOf(0, 0)
+}
+
+// wantsPicture reports whether the attachment is an image with no picture.
+func (a *Attachment) wantsPicture() bool {
+	return a.Kind == ImageObject && a.Image == nil && a.Draw == nil && a.URL != ""
+}
+
+// boxOf returns the size of the box of the attachment, whose picture is iw by
+// ih, zero for none.
+func (a *Attachment) boxOf(iw, ih float32) (w, h float32) {
 	w, h = a.Width, a.Height
-	if a.Image != nil && (w <= 0 || h <= 0) {
-		iw, ih := imageSize(a.Image)
+	picture := a.Image != nil || iw > 0 && ih > 0
+	if picture && (w <= 0 || h <= 0) {
 		switch {
 		case w <= 0 && h <= 0:
 			w, h = iw, ih
@@ -173,7 +187,7 @@ func (a *Attachment) size() (w, h float32) {
 		}
 	}
 	// One side alone of a picture not there is taken for both.
-	if a.Image == nil && a.Sized {
+	if !picture && a.Sized {
 		if w <= 0 {
 			w = h
 		} else if h <= 0 {

@@ -29,6 +29,19 @@ type look struct {
 	lineH  float32
 	indent float32 // DIPs a level of indentation takes
 	tags   func(tag string) style.Attr
+	// picture is EditorOptions.Picture.
+	picture func(*Attachment) (ui.ImageSource, float32, float32)
+}
+
+// sizeOf returns the size of the box of the attachment at, of the picture the
+// app has for it when it has none.
+func (lk *look) sizeOf(at *Attachment) (w, h float32) {
+	if at.wantsPicture() && lk.picture != nil {
+		if _, w, h := lk.picture(at); w > 0 && h > 0 {
+			return at.boxOf(w, h)
+		}
+	}
+	return at.size()
 }
 
 // paraView is what the editor keeps of a paragraph while its row shows,
@@ -626,7 +639,7 @@ func (lk *look) runLookOf(a Attributes, st ParagraphStyle) (runLook, text.Span) 
 	}
 	if at := a.Attachment; at != nil {
 		r.attachment = at
-		r.ow, r.oh = at.size()
+		r.ow, r.oh = lk.sizeOf(at)
 	}
 	return r, sp
 }
