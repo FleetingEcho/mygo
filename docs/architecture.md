@@ -3128,7 +3128,10 @@ equivalents; Windows' skips the app's accelerators and gives
 `DefWindowProc` no key (Alt, F10, Alt+Space); Linux's capture-phase
 shortcut controller and Alt/F10 reveal let the key go on; the web backend
 prevents the browser's defaults and its clipboard shortcuts; phones' hosts
-already give hardware keys to the content first. The recorder refuses a
+already give hardware keys to the content first. The recorder stops
+capturing within the press it records, so Windows' and the web's surfaces
+remember that press: its repeats, and on Windows its release, go nowhere
+else either. The recorder refuses a
 shortcut of the window's or the app's menu, which it reads as snapshots
 through `surface.Conn.Menus` (a `surface.MenuShortcuts` held as an `any`,
 so other apps link no method of it).
@@ -4414,6 +4417,11 @@ closed window is retained.
   and a `float64` offset rather than a `float32` content offset, track
   measured heights in `rowHeights`, and isolate scroll and row updates under
   `dirtyWindow` so scrolling or editing a row never lays out ancestors.
+- **Component theme values** (`ui/theme_key.go`). Each `ThemeKey[T]`
+  has a distinct address even for two keys of the same type. A theme
+  holds a pointer to an immutable table so its copies remain comparable
+  even when a stored value is a slice. Only `With` copies the table.
+  Deriving a theme for preferences or an inactive window shares it.
 - **Paint reuse, translated replay, and layers** (`ui/paint.go`,
   `ui/layer.go`). `engine.paint` builds `cur` from `prev` (swapping them
   afterward). Each node records its slice offsets and lengths relative to its
@@ -4913,6 +4921,11 @@ closed window is retained.
   packages can call, since effects are internal types. An effect's shape
   has continuous corners where its op does, which the renderer covers as
   such, while the effect gets positive radii and takes them as circular.
+  An attached material may implement `UpdateMaterial(el Element, next
+  Material) bool`. A true result keeps the instance and schedules a fresh
+  paint. A false result follows the normal attachment path. The glass
+  plugin keeps press and hover state on each element when its tint
+  changes. Native glass updates the placement for that node and generation.
 - **Shaders** (`ui/shader`) are effects an app writes, in Go's syntax:
   `internal/shader` (Ebitengine's Kage compiler, forked, with uint and
   loops that need no constant bounds) compiles one to the IR of
@@ -7256,7 +7269,7 @@ fails the publish job with a 404, and the packages after it still go out.
 | auto-hide menu bar | ignored | the bar widget hides; `can-activate-accel` keeps its shortcuts; Alt alone or F10 show it and open its first menu until it deactivates | the menu is attached only for the `SC_KEYMENU` menu loop that Alt alone or F10 start; shortcuts come from the webview |
 | tray | NSStatusItem, click events (a Control-click a right-click) | StatusNotifierItem and dbusmenu over D-Bus, served by MyGo: a menu, and activation (`Activate`) for an icon with an `OnClick` listener | notification area icon, click events |
 | global shortcuts | Carbon hot keys | X11: `XGrabKey` on the root window (with Caps/Num Lock variants), key presses from a GDK filter. Wayland, and XWayland where the desktop offers it: the XDG `GlobalShortcuts` portal (see [Linux](#linux-internallinux)) | `RegisterHotKey` |
-| notifications | UserNotifications, packaged apps only; `Group` is the `threadIdentifier`; `Image` a `UNNotificationAttachment` of a temporary file named for its format, which the system moves into its store; optional `Sender` uses communication notifications with the signed capability; `Level` is the `interruptionLevel` (macOS 12+), and the delegate presents a passive one in the list alone in the foreground; `Actions` are the actions of a `UNNotificationCategory` per set of them, `mygo.actions.<hash>`, which the content's `categoryIdentifier` names: before adding the first notification with a set, MyGo reads the app's categories, sets them with its own of the run (`setNotificationCategories:` replaces all), and reads them again, which waits until they are registered; the delegate reports a response whose `actionIdentifier` is not the default one as the action and removes the notification; the delegate is attached at launch, for the click or action that launched the app | org.freedesktop.Notifications over D-Bus; `Image` is the `image-data` hint, decoded by GdkPixbuf and fit to 256 pixels; `Actions` follow the click's `default` in `Notify`'s actions, keyed `mygo-action:<ID>`: `ActionInvoked` with one closes the notification and reports the action, with the activation token for a `Foreground` one; ignores `Group`, `Sender` and `Level` | notification-area balloons (toasts); `Image` is the balloon's large icon (`hBalloonIcon`, `NIIF_LARGE_ICON`), decoded by WIC, twice `SM_CXICON`; a passive `Level` only adds `NIIF_NOSOUND`, as balloons have no history-only mode (that would take toasts, with an AppUserModelID of their own); ignores `Group`, `Sender` and `Actions`, as balloons have no buttons |
+| notifications | UserNotifications, packaged apps only; `Group` is the `threadIdentifier`; `Image` a `UNNotificationAttachment` of a temporary file named for its format, which the system moves into its store; optional `Sender` uses communication notifications with the signed capability; `Level` is the `interruptionLevel` (macOS 12+), and the delegate presents a passive one in the list alone in the foreground; `Actions` are the actions of a `UNNotificationCategory` per set of them, `mygo.actions.<hash>`, which the content's `categoryIdentifier` names: before adding the first notification with a set, MyGo reads the app's categories, sets them with its own of the run (`setNotificationCategories:` replaces all), and reads them again, which waits until they are registered; the delegate reports a response whose `actionIdentifier` is not the default one as the action and removes the notification; the delegate is attached at launch, for the click or action that launched the app | org.freedesktop.Notifications over D-Bus; `&`, `<` and `>` in the subtitle and body, which are plain text, are escaped for a server whose `GetCapabilities` has `body-markup`; `Image` is the `image-data` hint, decoded by GdkPixbuf and fit to 256 pixels; `Actions` follow the click's `default` in `Notify`'s actions, keyed `mygo-action:<ID>`: `ActionInvoked` with one closes the notification and reports the action, with the activation token for a `Foreground` one; ignores `Group`, `Sender` and `Level` | notification-area balloons (toasts); `Image` is the balloon's large icon (`hBalloonIcon`, `NIIF_LARGE_ICON`), decoded by WIC, twice `SM_CXICON`; a passive `Level` only adds `NIIF_NOSOUND`, as balloons have no history-only mode (that would take toasts, with an AppUserModelID of their own); ignores `Group`, `Sender` and `Actions`, as balloons have no buttons |
 | notification removal | `removeDeliveredNotificationsWithIdentifiers:`; `ClearNotifications` removes all, earlier runs' too | `CloseNotification` on the bus, for those of this run | hides the balloon, which goes away by itself anyway |
 | a web view scaled and rounded with native UI (`WebViewPlacement`) | the pane's bounds scale it, its layer's corners cut it | WebKitGTK zooms the page to its view's size, which `resize`s it at the same width; `draw` clipped to the corners on whole pixels | the visual's transform scales it, a rectangle clip cuts it |
 | WebViewAvailable (any goroutine, before `Run` too) | `WKWebView` is there, which macOS always has | WebKitGTK 6.0, JavaScriptCore 6.0 and libsoup 3 load, as `webKit` loads them for a window showing a page | `internal/webview2` finds a runtime, or a `WebView2Loader.dll` next to the executable exports what `createEnvironment` calls; once an environment was made, whether that worked. A runtime whose files are there but whose browser is not passes, and fails later, making the web view |

@@ -196,6 +196,11 @@ func (t *Tester) SetPreferences(pr Preferences) {
 // A material that keeps state for each element it fills, as glass that
 // grows while pressed, has a method AttachMaterial(el Element) Material,
 // which Element.Material calls, painting the material it returns.
+// To keep that state when the parameters change, the attached material
+// may implement UpdateMaterial(el Element, next Material) bool. Return
+// true after applying next in place, or false to attach next as usual.
+// The element marks its contents for painting on either path. Clearing
+// the material with Material(nil) discards the attached instance.
 type Material interface {
 	// PaintMaterial paints the material over box, rounded by radii (from
 	// the top-left corner clockwise), in DIPs, under the element's border
@@ -206,6 +211,11 @@ type Material interface {
 // materialAttacher is a Material with state for each element.
 type materialAttacher interface {
 	AttachMaterial(el Element) Material
+}
+
+// materialUpdater updates an attached material without losing its state.
+type materialUpdater interface {
+	UpdateMaterial(el Element, next Material) bool
 }
 
 // Material fills the element with m in place of a background, shaped by
@@ -240,6 +250,11 @@ func (el Element) MaterialFunc(fn func() Material) Element {
 }
 
 func (el Element) attach(m Material) Material {
+	if x := el.c.e.ext[el.id]; x != nil && m != nil {
+		if u, ok := x.material.(materialUpdater); ok && u.UpdateMaterial(el, m) {
+			return x.material
+		}
+	}
 	if a, ok := m.(materialAttacher); ok {
 		return a.AttachMaterial(el)
 	}

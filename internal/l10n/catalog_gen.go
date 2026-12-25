@@ -1501,7 +1501,7 @@ func (msgs Messages) GoToLine() string {
 //
 // Labels the bar that goes to a symbol of the text.
 func GoToSymbol() string {
-	return i18n.Say(func(l string) string { return In(l).GoToSymbol() })
+	return Catalog.Say("goToSymbol", nil)
 }
 
 // GoToSymbol says "Go to symbol"
@@ -1566,7 +1566,7 @@ func (msgs Messages) Completions() string {
 // Labels the code editor's bar that runs a command chosen from all of its
 // commands.
 func CommandPalette() string {
-	return i18n.Say(func(l string) string { return In(l).CommandPalette() })
+	return Catalog.Say("commandPalette", nil)
 }
 
 // CommandPalette says "Command palette"
@@ -1583,7 +1583,7 @@ func (msgs Messages) CommandPalette() string {
 //
 // Labels the code editor's menu of what can be done to the text.
 func CodeActions() string {
-	return i18n.Say(func(l string) string { return In(l).CodeActions() })
+	return Catalog.Say("codeActions", nil)
 }
 
 // CodeActions says "Code actions"

@@ -683,6 +683,9 @@ func (e *engine) pointerMoved(p Point, mods Modifiers) {
 		return
 	}
 	if e.pressed != 0 {
+		if e.dragAround != nil && !e.pressSettled {
+			e.dragAround(p)
+		}
 		// The moves of a press tell the button pressing, as a slider
 		// moves for the primary button's alone.
 		e.pointerTo(e.pressed, PointerMove, p, e.pressButton, 0)
@@ -1069,7 +1072,7 @@ func (e *engine) pointerDown(p Point, button, clicks int, mods Modifiers) {
 	if e.byFinger {
 		e.pressBy = PointerTouch
 	}
-	e.pressTaken = false
+	e.pressTaken, e.pressSettled = false, false
 	if e.pressChain != nil {
 		e.pressBuf = e.pressChain[:0]
 	}
