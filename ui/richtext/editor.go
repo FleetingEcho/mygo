@@ -986,7 +986,7 @@ func (ed *editor) selectRange(anchor, caret int, affinity text.Affinity, reveal 
 	d.lock()
 	if d.anchor != anchor || d.caret != caret {
 		d.anchor, d.caret = anchor, caret
-		d.typing = nil
+		d.typing, d.typingPara = nil, nil
 		d.coalesce = false
 	}
 	d.unlock()

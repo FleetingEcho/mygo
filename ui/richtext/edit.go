@@ -38,7 +38,8 @@ func (ed *editor) replace(start, end int, s string, typing bool) {
 		code = attrs.Code && s != "" && s != "\n"
 	}
 	caret := start + utf8.RuneCountInString(s)
-	if spans, ins, plain, ok := keepCells(d.text, start, end, s); ok {
+	block := d.typingPara
+	if spans, ins, plain, ok := keepCells(d.text, start, end, s); ok && block == nil {
 		// A table keeps its cells: what's between its tabs goes, they stay.
 		if len(spans) == 0 && ins == "" {
 			d.unlock()
@@ -59,6 +60,13 @@ func (ed *editor) replace(start, end int, s string, typing bool) {
 	} else {
 		d.edit(typing, func(e *Edit) {
 			e.ReplaceString(start, end, s, attrs)
+			if block != nil {
+				e.FormatParagraphs(start, caret, func(p *ParagraphStyle) {
+					id := p.ID
+					*p = *block
+					p.ID = id
+				})
+			}
 			d.anchor, d.caret = caret, caret
 		})
 	}
@@ -667,7 +675,7 @@ func (ed *editor) paste(matchStyle bool) {
 	d := ed.doc
 	a, z := ed.selection()
 	d.lock()
-	if spans, _, plain, ok := keepCells(d.text, a, z, ""); ok {
+	if spans, _, plain, ok := keepCells(d.text, a, z, ""); ok && d.typingPara == nil {
 		// Into a table: the cells' text goes and the cells stay, and what's
 		// pasted in a row is the text of its cell.
 		if st := d.text.ParagraphStyleAt(a); st.Row != NoRow && !plain {
