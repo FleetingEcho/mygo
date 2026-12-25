@@ -55,7 +55,7 @@ const (
 // what the dialog of dropped images would propose.
 func folderChoice(doc *Document, opts Options) imageChoice {
 	if !doc.images.answered {
-		return imageChoice{folder: defaultImageFolder(opts), byContent: true}
+		return imageChoice{cleared: true, folder: defaultImageFolder(opts), byContent: true, copy: true}
 	}
 	return doc.images
 }
@@ -64,7 +64,7 @@ func openSettings(doc *Document, state *editorState) {
 	s := &state.settings
 	choice := folderChoice(doc, state.opts)
 	folder := choice.folder
-	if choice.cleared {
+	if choice.cleared && doc.images.answered {
 		folder = ""
 	}
 	s.before = doc.images
@@ -152,17 +152,14 @@ func buildSettings(doc *Document, state *editorState, opts Options) {
 // changed at any time.
 func buildFolderSettings(doc *Document, state *editorState, opts Options) {
 	s, msg := &state.settings, state.m()
+	opts = state.opts // the document may have been saved since
 	changed := func() {
 		choice := folderChoice(doc, opts)
 		choice.answered = true
 		choice.copy, choice.byContent, choice.remember = s.copy.Peek(), s.byContent.Peek(), s.remember.Peek()
-		choice.folder = strings.TrimSpace(s.folder.Peek())
 		// An emptied field proposes the usual folder, and stays empty to be
 		// typed in.
-		choice.cleared = choice.folder == ""
-		if choice.cleared {
-			choice.folder = defaultImageFolder(opts)
-		}
+		choice.inFolder(s.folder.Peek(), opts)
 		doc.images = choice
 		state.invalidate()
 	}
@@ -272,7 +269,16 @@ func buildImageRow(doc *Document, state *editorState, image documentImage, locke
 		case a.Image != nil:
 			thumb.Draw(func(p *ui.Painter, r ui.Rect) { p.Image(a.Image, r, ui.Cover) })
 		}
-		if previewable(a) {
+		if state.loads(a) {
+			// Read as the row shows: drawn once it is there.
+			thumb.Draw(func(p *ui.Painter, r ui.Rect) {
+				if src := state.withPicture(a).Image; src != nil {
+					p.Image(src, r, ui.Cover)
+				}
+			})
+			ui.Watch(state.loader.version.Get, func(int, int) { thumb.Repaint() })
+		}
+		if state.previewable(a) {
 			thumb.Label(msg.PreviewImage).Style(style.Cursor(style.CursorPointer)).OnClick(func() { state.openPreview(image.at) })
 		}
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
@@ -315,7 +321,7 @@ func buildImageRow(doc *Document, state *editorState, image documentImage, locke
 			}
 			if state.downloadImage != nil {
 				iconButton(icons.download, msg.DownloadImage).OnClick(func() {
-					state.downloadImage(Image{Name: a.Name, URL: a.URL, Source: a.Image, Width: a.Width, Height: a.Height, Draw: a.Draw})
+					state.downloadImage(Image{Name: a.Name, URL: a.URL, Source: state.withPicture(a).Image, Width: a.Width, Height: a.Height, Draw: a.Draw})
 				})
 			}
 			if !locked {

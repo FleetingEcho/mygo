@@ -25,14 +25,14 @@ func TestDroppedMarkdownGoesToTheApp(t *testing.T) {
 				openSource(t, tt)
 			}
 			tt.DropFiles(ui.Point{X: 450, Y: 300}, "/a/picture.png", "/a/one.markdown", "/a/two.md")
-			if want := []string{"/a/one.markdown"}; !slices.Equal(opened, want) {
+			if want := []string{"/a/one.markdown", "/a/two.md"}; !slices.Equal(opened, want) {
 				t.Errorf("opened %q, want %q", opened, want)
 			}
 			if len(errors) != 0 {
 				t.Errorf("errors: %v", errors)
 			}
 			tt.DropFiles(ui.Point{X: 450, Y: 300}, "/a/archive.zip")
-			if len(opened) != 1 || len(errors) != 1 || errors[0].Error() != "archive.zip is not a Markdown file" {
+			if len(opened) != 2 || len(errors) != 1 || errors[0].Error() != "archive.zip is not a Markdown file" {
 				t.Errorf("opened %q, errors %v", opened, errors)
 			}
 			if doc.Text().String() != "text" {

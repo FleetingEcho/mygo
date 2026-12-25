@@ -46,7 +46,7 @@ func chineseBlocks() []mdeditor.SlashItem {
 
 // addCommands gives the editor its language's blocks, the app's own commands
 // and the completions of notes and mentions.
-func addCommands(o *mdeditor.Options, doc *mdeditor.Document, base string, open func(path string) error) {
+func addCommands(o *mdeditor.Options, doc *mdeditor.Document, base string, open func(path string) error) *noteIndex {
 	zh := strings.HasPrefix(ui.Current().Locale(), "zh")
 	insert := func(layout string) func(*mdeditor.Document) {
 		return func(d *mdeditor.Document) { d.InsertText(time.Now().Format(layout)) }
@@ -91,6 +91,7 @@ func addCommands(o *mdeditor.Options, doc *mdeditor.Document, base string, open 
 			report(err)
 		}
 	}
+	return notes
 }
 
 type messageError string
@@ -106,8 +107,8 @@ const (
 
 // noteIndex knows the Markdown files under the document's folder.
 type noteIndex struct {
-	base    string
 	mu      sync.Mutex
+	base    string
 	walking bool
 	files   []string // relative to base, with slashes
 }
@@ -120,12 +121,28 @@ func (n *noteIndex) refresh() {
 		return
 	}
 	n.walking = true
+	base := n.base
 	go func() {
-		files := listNotes(n.base)
+		files := listNotes(base)
 		n.mu.Lock()
-		n.files, n.walking = files, false
+		n.walking = false
+		moved := n.base != base
+		if !moved {
+			n.files = files
+		}
 		n.mu.Unlock()
+		if moved {
+			n.refresh()
+		}
 	}()
+}
+
+// moveTo has the notes be those under base, which the document is in now.
+func (n *noteIndex) moveTo(base string) {
+	n.mu.Lock()
+	n.base, n.files = base, nil
+	n.mu.Unlock()
+	n.refresh()
 }
 
 func listNotes(base string) (files []string) {

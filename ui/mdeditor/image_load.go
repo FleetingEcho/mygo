@@ -1,0 +1,259 @@
+package mdeditor
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/richtext"
+)
+
+// The pictures of a document are the app's to read (Options.LoadImage), as
+// they come into view and off the UI thread. They are kept beside the document
+// and not in it, so that showing one is no edit: the document's version, its
+// undo and its Markdown stay as they are. Beyond a budget, those not seen for
+// the longest go, and are read again when they are back in view.
+
+const (
+	// imageBudget is how many bytes of pixels are kept, but for the pictures
+	// in view, which all are.
+	imageBudget = 192 << 20
+	// imageReaders is how many pictures are read at a time, and imageQueue
+	// how many wait: past it those asked for first, scrolled out of view
+	// since, are left.
+	imageReaders = 3
+	imageQueue   = 48
+	// A picture not read yet, or that cannot be, shows its name in a box of
+	// this size.
+	imageNoteWidth, imageNoteHeight = 240, 40
+)
+
+type imageStatus uint8
+
+const (
+	imageUnread imageStatus = iota
+	imageReading
+	imageShown
+	imageUnreadable
+)
+
+type loadedImage struct {
+	status imageStatus
+	source ui.ImageSource
+	// width and height outlive the picture, so that nothing moves as it is
+	// read again.
+	width, height float32
+	bytes, used   int64
+}
+
+type imageLoader struct {
+	images     map[string]*loadedImage
+	waiting    []string
+	reading    int
+	bytes      int64
+	clock      int64
+	budget     int64 // imageBudget, less in tests
+	generation int
+	version    *ui.Signal[int]
+}
+
+func (l *imageLoader) init() {
+	l.images, l.budget = map[string]*loadedImage{}, imageBudget
+	l.version = ui.NewSignal(0).OwnedWrite()
+}
+
+// loads reports whether the picture of a is read by Options.LoadImage.
+func (state *editorState) loads(a *richtext.Attachment) bool {
+	if state.opts.LoadImage == nil || a == nil || a.Kind != richtext.ImageObject || a.URL == "" || a.Image != nil || a.Draw != nil {
+		return false
+	}
+	media, _ := mediaKind(a.URL)
+	return !media
+}
+
+// wikiWidth is the width a picture written ![[picture.png|300]] is given, and
+// zero without one.
+func wikiWidth(url string) float32 {
+	inside, ok := richtext.WikiTarget(url)
+	if !ok {
+		return 0
+	}
+	_, size, _ := strings.Cut(inside, "|")
+	size, _, _ = strings.Cut(size, "x")
+	n, err := strconv.ParseUint(strings.TrimSpace(size), 10, 13)
+	if err != nil {
+		return 0
+	}
+	return float32(n)
+}
+
+// picture is the editor's EditorOptions.Picture.
+func (state *editorState) picture(a *richtext.Attachment) (ui.ImageSource, float32, float32) {
+	if state.opts.LoadImage == nil {
+		return nil, 0, 0
+	}
+	if !state.loads(a) {
+		if a.URL != "" && a.Image == nil && a.Draw == nil {
+			return nil, imageNoteWidth, imageNoteHeight // a video no player shows
+		}
+		return nil, 0, 0
+	}
+	img := state.askImage(a.URL)
+	w, h := img.width, img.height
+	if w <= 0 || h <= 0 {
+		return nil, imageNoteWidth, imageNoteHeight
+	}
+	if want := wikiWidth(a.URL); want > 0 {
+		w, h = want, h*want/w
+	}
+	return img.source, w, h
+}
+
+// withPicture returns a with the picture read for it, asking for it when it is
+// not there: a itself when it has its own or there is none.
+func (state *editorState) withPicture(a *richtext.Attachment) *richtext.Attachment {
+	if !state.loads(a) {
+		return a
+	}
+	img := state.askImage(a.URL)
+	if img.source == nil {
+		return a
+	}
+	shown := *a
+	shown.Image = img.source
+	return &shown
+}
+
+// askImage returns what is known of the picture at url, and has it read when
+// it is not.
+func (state *editorState) askImage(url string) *loadedImage {
+	l := &state.loader
+	img := l.images[url]
+	if img == nil {
+		img = &loadedImage{}
+		l.images[url] = img
+	}
+	l.clock++
+	img.used = l.clock
+	if img.status == imageUnread {
+		img.status = imageReading
+		l.waiting = append(l.waiting, url)
+		if len(l.waiting) > imageQueue {
+			l.images[l.waiting[0]].status = imageUnread
+			l.waiting = l.waiting[1:]
+		}
+		state.readImages()
+	}
+	return img
+}
+
+// readImages starts reading the pictures asked for last, which are those in
+// view.
+func (state *editorState) readImages() {
+	l := &state.loader
+	for l.reading < imageReaders && len(l.waiting) > 0 {
+		last := len(l.waiting) - 1
+		url := l.waiting[last]
+		l.waiting = l.waiting[:last]
+		l.reading++
+		load, generation := state.opts.LoadImage, l.generation
+		c := state.c
+		go func() {
+			source, err := load(url)
+			c.Post(func() {
+				if generation == l.generation {
+					state.imageRead(url, source, err)
+				}
+			})
+		}()
+	}
+}
+
+func (state *editorState) imageRead(url string, source ui.ImageSource, err error) {
+	l := &state.loader
+	l.reading--
+	img := l.images[url]
+	if err != nil || source == nil {
+		// The box with its name says which one it is: a document of someone
+		// else's may name many that are not there.
+		img.status = imageUnreadable
+		img.width, img.height = 0, 0
+	} else {
+		img.status, img.source = imageShown, source
+		img.width, img.height = ui.ImageSize(source)
+		img.bytes = 64 << 10 // a drawing's
+		if _, ok := source.(*ui.Bitmap); ok {
+			img.bytes = int64(img.width) * int64(img.height) * 4
+		}
+		l.bytes += img.bytes
+		state.dropImages()
+	}
+	l.version.Set(l.version.Peek() + 1)
+	state.readImages()
+}
+
+// dropImages lets go of the pictures not seen for the longest, until the rest
+// is within the budget.
+func (state *editorState) dropImages() {
+	l := &state.loader
+	if l.bytes <= l.budget {
+		return
+	}
+	inView := map[string]bool{}
+	text := ui.Untrack(state.doc.Text)
+	for _, box := range state.doc.VisibleParagraphs() {
+		start, end := text.ParagraphRange(box.Start)
+		for _, run := range text.Runs(start, end) {
+			if a := run.Attributes.Attachment; a != nil {
+				inView[a.URL] = true
+			}
+		}
+	}
+	for l.bytes > l.budget {
+		var oldest *loadedImage
+		for url, img := range l.images {
+			if img.source != nil && !inView[url] && img.used != l.clock && (oldest == nil || img.used < oldest.used) {
+				oldest = img
+			}
+		}
+		if oldest == nil {
+			return
+		}
+		l.bytes -= oldest.bytes
+		oldest.source, oldest.bytes, oldest.status = nil, 0, imageUnread
+	}
+}
+
+// reloadImages has every picture read again, as where the document is changed;
+// failed alone has those that could not be, as files were added.
+func (state *editorState) reloadImages(failed bool) {
+	l := &state.loader
+	if !failed {
+		l.generation++
+		l.waiting, l.reading, l.bytes = nil, 0, 0
+	}
+	for _, img := range l.images {
+		if !failed || img.status == imageUnreadable {
+			img.source, img.bytes, img.status = nil, 0, imageUnread
+		}
+	}
+	l.version.Set(l.version.Peek() + 1)
+}
+
+// SetImageBase gives the editor another Options.ImageBase, as the document is
+// saved for the first time or in another folder: pictures, videos and sounds
+// are read again from there.
+func (v View) SetImageBase(dir string) {
+	s := v.state
+	if s == nil || s.opts.ImageBase == dir {
+		return
+	}
+	s.opts.ImageBase = dir
+	for src, p := range s.stands.players {
+		if p == nil {
+			delete(s.stands.players, src)
+		}
+	}
+	s.reloadImages(false)
+	s.respan()
+}

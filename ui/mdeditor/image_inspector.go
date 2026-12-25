@@ -131,9 +131,9 @@ func buildImageToolbar(doc *Document, state *editorState, current *ui.Memo[image
 				doc.FormatParagraphs(func(p *richtext.ParagraphStyle) { p.Align = action.align })
 			})
 		}
-		toolButton("⤢", m.PreviewImage, m.PreviewImage).Disabled(func() bool { return !previewable(current.Get().at) }).OnClick(func() { state.openPreview(current.Peek().start) })
+		toolButton("⤢", m.PreviewImage, m.PreviewImage).Disabled(func() bool { state.loader.version.Get(); return !state.previewable(current.Get().at) }).OnClick(func() { state.openPreview(current.Peek().start) })
 		toolButton(m.OriginalSize, m.OriginalSize, "").
-			Disabled(func() bool { at := current.Get().at; return at == nil || at.Image == nil }).
+			Disabled(func() bool { at := current.Get().at; return at == nil || at.Image == nil && !state.loads(at) }).
 			OnClick(func() { resizeImage(doc, current.Peek().start, ui.Point{}) })
 		icons := toolbarIcons()
 		iconButton(icons.replace, m.ReplaceImage).
@@ -146,6 +146,7 @@ func buildImageToolbar(doc *Document, state *editorState, current *ui.Memo[image
 			})
 		iconButton(icons.download, m.DownloadImage).Disabled(state.downloadImage == nil).OnClick(func() {
 			if at := current.Peek().at; at != nil {
+				at = state.withPicture(at)
 				state.downloadImage(Image{Name: at.Name, URL: at.URL, Source: at.Image, Width: at.Width, Height: at.Height, Draw: at.Draw})
 			}
 		})

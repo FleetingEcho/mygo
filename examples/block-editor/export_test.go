@@ -23,8 +23,18 @@ import (
 // With MYGO_E2E the tests run in an app, whose windows stay hidden, and
 // TestPrintPDF prints with the system's web view.
 func TestMain(m *testing.M) {
+	// What tests keep is not the user's.
+	dir, err := os.MkdirTemp("", "block-editor-test-")
+	if err != nil {
+		panic(err)
+	}
+	mygo.App.SetPath(mygo.PathUserData, dir)
+	exit := func(code int) {
+		os.RemoveAll(dir)
+		os.Exit(code)
+	}
 	if os.Getenv("MYGO_E2E") == "" {
-		os.Exit(m.Run())
+		exit(m.Run())
 	}
 	code := 1
 	mygo.App.OnWindowAllClosed(func() {})
@@ -36,9 +46,9 @@ func TestMain(m *testing.M) {
 	})
 	if err := mygo.App.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		exit(1)
 	}
-	os.Exit(code)
+	exit(code)
 }
 
 func TestPrintPDF(t *testing.T) {
@@ -48,10 +58,10 @@ func TestPrintPDF(t *testing.T) {
 	if !printsPDF() {
 		t.Skip(errNoPDF)
 	}
-	content := file{text: ui.NewTextBuffer("# Heading 标题\n\nQuietly printed text.\n\n```go\nreturn 1\n```\n\n![big](big.png)\n\n![remote](https://example.org/x.png)").Snapshot(), base: t.TempDir()}
+	content := file{text: ui.NewTextBuffer("# Heading 标题\n\nQuietly printed text.\n\n```go\nreturn 1\n```\n\n![big](big.png)\n\n![remote](https://example.org/x.png)").Snapshot(), folder: t.TempDir()}
 	// Past the two megabytes WebView2 takes of a page as a string.
 	big := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 3<<20)...)
-	if err := os.WriteFile(filepath.Join(content.base, "big.png"), big, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(content.folder, "big.png"), big, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	page := exportPage(content, "Note", true)
@@ -127,9 +137,10 @@ func TestExportPage(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	source := "![](in%20side.png) ![out](../out.png) ![abs](" + filepath.ToSlash(filepath.Join(dir, "out.png")) + ") ![[in side.png]] ![none](none.png)"
-	page := exportPage(file{text: ui.NewTextBuffer(source).Snapshot(), base: base}, "Note", false)
-	if n := strings.Count(page, "data:image/png;base64,"); n != 2 {
+	write(t, filepath.Join(base, "assets", "deep.png"), png)
+	source := "![[deep.png]] ![](in%20side.png) ![out](../out.png) ![abs](" + filepath.ToSlash(filepath.Join(dir, "out.png")) + ") ![[in side.png]] ![none](none.png)"
+	page := exportPage(file{text: ui.NewTextBuffer(source).Snapshot(), folder: base}, "Note", false)
+	if n := strings.Count(page, "data:image/png;base64,"); n != 3 {
 		t.Errorf("%d pictures in the page, want those within the folder: %s", n, page)
 	}
 	if !strings.Contains(page, "<title>Note</title>") || !strings.Contains(page, `src="none.png"`) {

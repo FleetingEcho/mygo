@@ -4,24 +4,24 @@ import (
 	"context"
 	"errors"
 	"image"
+	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/mdeditor"
-	"github.com/egoist/mygo/ui/richtext"
 )
 
-// Decode on the file reader or picker goroutine. Limit both the input
-// and the decoded dimensions before allocating a bitmap.
+// decodePhoto reads a picture, off the UI thread. It limits both the file and
+// the dimensions before allocating a bitmap.
 func decodePhoto(f *os.File) (ui.ImageSource, error) {
 	defer f.Close()
-	const limit = 24 << 20
+	const limit, drawing = 48 << 20, 8 << 20
 	info, err := f.Stat()
 	if err != nil {
 		return nil, err
@@ -29,95 +29,64 @@ func decodePhoto(f *os.File) (ui.ImageSource, error) {
 	if !info.Mode().IsRegular() || info.Size() > limit {
 		return nil, errors.New("unsupported image file")
 	}
-	cfg, format, err := image.DecodeConfig(f)
-	if err != nil {
-		return nil, err
+	svg := strings.EqualFold(filepath.Ext(f.Name()), ".svg")
+	if svg && info.Size() > drawing {
+		return nil, errors.New("unsupported drawing")
 	}
-	if format != "jpeg" && format != "png" || cfg.Height <= 0 || cfg.Width <= 0 || cfg.Width > 24000000/cfg.Height {
-		return nil, errors.New("unsupported image format or dimensions")
-	}
-	if _, err = f.Seek(0, io.SeekStart); err != nil {
-		return nil, err
+	if !svg {
+		cfg, _, err := image.DecodeConfig(f)
+		if err != nil {
+			return nil, err
+		}
+		if cfg.Height <= 0 || cfg.Width <= 0 || cfg.Width > 64000000/cfg.Height {
+			return nil, errors.New("unsupported image dimensions")
+		}
+		if _, err = f.Seek(0, io.SeekStart); err != nil {
+			return nil, err
+		}
 	}
 	data, err := io.ReadAll(io.LimitReader(f, limit))
 	if err != nil {
 		return nil, err
 	}
+	if svg {
+		return ui.ParseSVG(data)
+	}
 	return ui.DecodeBitmapScaled(data, 2048)
 }
 
-func pickPhoto(base string) mdeditor.ImagePicker {
+// pickPhoto asks for a picture, which goes where dropped ones do.
+func pickPhoto(h *home, settings func() mdeditor.ImageSettings) mdeditor.ImagePicker {
 	return func(ctx context.Context) (mdeditor.Image, error) {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Filters: []mygo.FileFilter{{Name: "PNG / JPEG", Extensions: []string{"png", "jpg", "jpeg"}}}})
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Filters: []mygo.FileFilter{{Name: localFileMessages().images, Extensions: []string{"png", "jpg", "jpeg", "gif", "svg"}}}})
 		if err != nil || len(paths) == 0 {
 			return mdeditor.Image{}, err
 		}
 		if err := ctx.Err(); err != nil {
 			return mdeditor.Image{}, err
 		}
-		path := paths[0]
-		f, err := os.Open(path)
-		if err != nil {
-			return mdeditor.Image{}, err
-		}
-		src, err := decodePhoto(f)
-		if err != nil {
-			return mdeditor.Image{}, err
-		}
-		if rel, err := filepath.Rel(base, path); base != "" && err == nil && filepath.IsLocal(rel) {
-			path = rel
-		}
-		return mdeditor.Image{Name: filepath.Base(path), URL: (&url.URL{Path: filepath.ToSlash(path)}).String(), Source: src}, nil
+		return h.picture(ctx, paths[0], settings())
 	}
 }
 
-// Only resolve relative paths beneath the opened document. Keep missing
-// images and external references in the Markdown without fetching them.
-func loadPhotos(dir, source string) *richtext.Text {
-	root, err := os.OpenRoot(dir)
+// picture adds the picture at file, copied beside the document unless it is
+// in its folder already or the user links files.
+func (h *home) picture(ctx context.Context, file string, s mdeditor.ImageSettings) (mdeditor.Image, error) {
+	f, err := os.Open(file)
 	if err != nil {
-		return nil
+		return mdeditor.Image{}, err
 	}
-	defer root.Close()
-	t := mdeditor.NewDocument(source).Text()
-	cache := map[string]ui.ImageSource{}
-	for at, run := range t.Runs(0, t.Len()) {
-		a := run.Attributes.Attachment
-		if a == nil || a.Kind != richtext.ImageObject {
-			continue
-		}
-		u, err := url.Parse(a.URL)
-		if err != nil || u.Scheme != "" || u.Host != "" {
-			continue
-		}
-		name := filepath.FromSlash(u.Path)
-		if !filepath.IsLocal(name) {
-			continue
-		}
-		src, ok := cache[name]
-		if !ok {
-			if len(cache) >= 8 {
-				continue
-			}
-			info, err := root.Stat(name)
-			if err != nil || !info.Mode().IsRegular() {
-				continue
-			}
-			f, err := root.Open(name)
-			if err != nil {
-				continue
-			}
-			src, err = decodePhoto(f)
-			if err != nil {
-				continue
-			}
-			cache[name] = src
-		}
-		clone := *a
-		clone.Image = src
-		attrs := run.Attributes
-		attrs.Attachment = &clone
-		t = t.ReplaceString(at, at+len([]rune(run.Text)), run.Text, attrs)
+	if _, err := decodePhoto(f); err != nil {
+		return mdeditor.Image{}, errors.New(localFileMessages().picture)
 	}
-	return &t
+	folder := s.Folder
+	if folder == "" {
+		folder = "assets"
+	}
+	if rel, err := filepath.Rel(h.at(), file); !s.CopyDropped || err == nil && filepath.IsLocal(rel) {
+		folder = ""
+	}
+	name := filepath.Base(file)
+	address, err := h.store(ctx, mdeditor.ImageFile{Name: name, Path: file}, folder)
+	return mdeditor.Image{Name: name, URL: address}, err
 }

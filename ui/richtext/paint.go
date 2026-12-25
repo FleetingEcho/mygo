@@ -329,11 +329,15 @@ func (ed *editor) paintObjects(p *ui.Painter, pv *paraView, l *text.Layout, x, y
 				box.Draw(p, r.X, y+line.Baseline, ed.look.Text)
 				continue
 			}
+			picture := at.Image
+			if at.wantsPicture() && ed.opts.Picture != nil {
+				picture, _, _ = ed.opts.Picture(at)
+			}
 			switch {
 			case at.Draw != nil:
 				at.Draw(p, r)
-			case at.Image != nil:
-				p.Image(at.Image, r, ui.Contain)
+			case picture != nil:
+				p.Image(picture, r, ui.Contain)
 			default:
 				// Not loaded: a box with its name.
 				p.Fill(r, ed.look.CodeBlockBackground, 4)

@@ -191,17 +191,23 @@ type Messages struct {
 	ResizeImageRight string
 
 	// The dialog for dropped images, and what goes wrong with them.
-	AddFilesDialog  string // %d is the number of files
-	CopyDropped     string
-	AddImageDialog  string
-	AddImagesDialog string // %d is how many
-	AndMore         string // %d is how many
-	CopyIntoFolder  string
-	ImageFolder     string
-	FolderHint      string
-	FolderCreated   string
-	NameByContent   string // the dialog's switch for pasted pictures
-	DontAskAgain    string
+	AddFileDialog  string
+	AddFilesDialog string // %d is the number of files
+	// CopyFiles and LinkFiles are the choice for files from elsewhere, and
+	// what each means.
+	CopyFiles, CopyFilesHint, LinkFiles, LinkFilesHint string
+	AddingFiles                                        string // while it takes a while
+	ReadOnlyFiles, FilesInSource                       string // why files dropped are not taken
+	CopyDropped                                        string
+	AddImageDialog                                     string
+	AddImagesDialog                                    string // %d is how many
+	AndMore                                            string // %d is how many
+	CopyIntoFolder                                     string
+	ImageFolder                                        string
+	FolderHint                                         string
+	FolderCreated                                      string
+	NameByContent                                      string // the dialog's switch for pasted pictures
+	DontAskAgain                                       string
 
 	// The settings dialog and its list of the document's images.
 	Settings         string // also the name of the button that opens it
@@ -295,7 +301,10 @@ func DefaultMessages() Messages {
 		OriginalSize: "Original size", ReplaceImage: "Replace image", DownloadImage: "Download image", DeleteImage: "Delete image",
 		ResizeImageLeft: "Resize image left", ResizeImageRight: "Resize image right",
 
-		AddFilesDialog: "Add %d files", CopyDropped: "Copy dropped files into the folder", AddImageDialog: "Add image", AddImagesDialog: "Add %d images", AndMore: "and %d more",
+		CopyFiles: "Copy", CopyFilesHint: "A copy goes with the document, which can be moved or sent with it.",
+		LinkFiles: "Link", LinkFilesHint: "The document points to the files. They must stay where they are.",
+		AddingFiles: "Adding files…", ReadOnlyFiles: "This document is read-only, so files cannot be added", FilesInSource: "Go back to the editor to add files",
+		AddFileDialog: "Add file", AddFilesDialog: "Add %d files", CopyDropped: "Copy dropped files into the folder", AddImageDialog: "Add image", AddImagesDialog: "Add %d images", AndMore: "and %d more",
 		CopyIntoFolder: "Copy into folder", ImageFolder: "Image folder",
 		FolderHint: "Relative to the document's folder. Created when missing.", FolderCreated: "Created when missing. Links in the document stay relative.",
 		NameByContent: "Name by content, one file per picture", DontAskAgain: "Don't ask again",

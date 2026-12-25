@@ -106,15 +106,21 @@ type ImageFile struct {
 
 // ImageStore takes the images dropped on or pasted into the editor and returns
 // each as an Image to insert, in the order of files. It runs off the main
-// thread. An empty folder, as for dropped files unless the user chose to have
-// them copied (ImageSettings.CopyDropped), leaves each file where it is: the
-// Image names it there, relative to the document's folder when under it.
-// Otherwise the images go in folder, which the user chose in the editor's
-// dialog (once for a document, unless the user asks to be asked each time), as
-// pasted pictures always do. folder is what the user typed, relative to the
-// document's folder unless absolute: the store resolves it, creates it, and
-// says why it cannot (an error is reported to OnError and inserts nothing). The editor only reads the files' names; copying,
-// naming and decoding are the app's, as with ImagePicker.
+// thread. An empty folder, as for dropped files that are in the document's
+// folder already (Options.ImageBase) or that the user chose to link
+// (ImageSettings.CopyDropped), leaves each file where it is: the Image names it
+// there, relative to the document's folder when under it. Otherwise the images
+// go in folder, which the user chose in the editor's dialog (once for a
+// document, unless the user asks to be asked each time), as pasted pictures
+// always do. folder is what the user typed, relative to the document's folder
+// unless absolute: the store resolves it, creates it, and says why it cannot.
+//
+// An error is reported to OnError. What was stored is still inserted: leave an
+// empty Image in the place of a file that was not. An error of a file rather
+// than of the folder is a FileError. Once ctx is done, as the user stopped it or
+// the window closed, nothing is inserted, and the store removes what it began.
+// The editor only reads the files' names; copying, naming and decoding are the
+// app's, as with ImagePicker. With Options.LoadImage leave Source nil.
 type ImageStore func(ctx context.Context, files []ImageFile, folder string) ([]Image, error)
 
 // File is a file other than an image, as the editor links to it: Name is the
@@ -126,7 +132,8 @@ type File struct {
 // FileStore takes the files other than images dropped on or pasted into the
 // editor, and returns a link to each, in the order of paths. folder says where
 // they go, as for ImageStore, and when empty they stay where they are. It runs
-// off the main thread.
+// off the main thread. A video or a sound becomes its player, where Media gives
+// one, and an error is as for ImageStore.
 type FileStore func(ctx context.Context, paths []string, folder string) ([]File, error)
 
 // Options configure Editor. Zero values choose a Simple editor with its
@@ -223,6 +230,15 @@ type Options struct {
 	// (ui.Context.Locale). Nil is English, and a field left empty is too. Make the
 	// editor anew for others, as the language changes.
 	Messages *Messages
+	// LoadImage reads the picture of an image the document names, as it comes
+	// into view: src is its address, as "assets/a%20b.png", or
+	// richtext.WikiLink's of ![[a.png]]. It runs off the UI thread, for a few
+	// pictures at a time, and the app decides what it reads: an address from a
+	// document can name any file or server. The pictures are not part of the
+	// document, which showing them does not edit; those out of view are let go
+	// of past a number of bytes, and read again. One that cannot be read shows
+	// its name. Nil shows only images with an Image.Source.
+	LoadImage func(src string) (ui.ImageSource, error)
 	// ImageStore enables dropping image files on the editor and pasting
 	// pictures from the clipboard: a dialog asks where to put them, and
 	// ImageStore puts them there. Nil leaves drops to the window and a paste of
@@ -264,11 +280,13 @@ type Options struct {
 	// images when the user changed them: the app keeps them, and gives them
 	// back with Document.SetImageSettings.
 	OnImageSettings func(ImageSettings)
-	// OpenMarkdown receives the path of a Markdown file (.md, .markdown,
-	// .mdown, .mkd or .mdx, which NewMDXDocument reads) dropped on the editor, on the UI thread: the app reads it,
-	// off that thread, and shows it, as in a new Document. Of several the first
-	// is given, and what else was dropped with it is left. It is called in a
-	// read-only editor too. Nil takes no Markdown files.
+	// OpenMarkdown receives the path of each Markdown file (.md, .markdown,
+	// .mdown, .mkd or .mdx, which NewMDXDocument reads) dropped on the editor,
+	// on the UI thread: the app reads it, off that thread, and shows it, as in
+	// a new window. Other files dropped with them are added to the document
+	// where it takes them. It is called in a read-only editor too. A Markdown
+	// file copied and pasted is linked instead, with FileStore. Nil takes no
+	// Markdown files but those FileStore links.
 	OpenMarkdown func(path string)
 	// ImageFolder is the folder the dialog proposes, "assets" when empty.
 	ImageFolder string

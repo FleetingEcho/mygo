@@ -3,6 +3,7 @@ package mdeditor
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/egoist/mygo/ui/richtext"
 )
@@ -56,32 +57,55 @@ type imageResult struct {
 	err        error
 }
 
-// finishImageLoad takes what a load brought into the document.
+// finishImageLoad takes what a load brought into the document. A store that
+// failed for some of the files returned the others, which are added.
 func finishImageLoad(state *editorState, result imageResult) {
-	doc := state.doc
+	doc, drop := state.doc, &state.imageDrop
 	if result.generation != state.imageGeneration {
+		return
+	}
+	if drop.adding != nil && state.mode() != modeText {
+		// The source is the document's until it is left.
+		drop.held = &result
+		drop.stopSlow()
 		return
 	}
 	state.imageLoading = false
 	state.imageCancel = nil
+	brought := drop.adding
+	drop.adding, drop.held = nil, nil
+	drop.stopSlow()
+	defer state.nextFiles()
 	defer state.invalidate()
-	if result.err != nil {
-		if !errors.Is(result.err, context.Canceled) {
-			if state.imageFailed != nil {
-				state.imageFailed()
-			}
-			state.report(result.err)
-		}
+	added := slices.DeleteFunc(result.images, func(i Image) bool { return i.Source == nil && i.URL == "" && i.Name == "" })
+	err := result.err
+	if errors.Is(err, context.Canceled) {
 		return
 	}
-	for _, image := range result.images {
-		if image.Source == nil && image.URL == "" && image.Name == "" {
-			continue
+	if err != nil {
+		if _, ofFile := errors.AsType[*FileError](err); !ofFile && len(added) == 0 && state.imageFailed != nil {
+			state.imageFailed()
 		}
-		if image.link {
-			insertFileLink(doc, image.Name, image.URL)
-			continue
+		if brought == nil {
+			state.report(err)
+			return
 		}
+	}
+	if brought != nil {
+		for i, f := range added {
+			if media, _ := mediaKind(f.URL); media && state.opts.Media != nil {
+				added[i].link = false
+			}
+		}
+		insertFiles(doc, brought.at, added)
+		// Said after the edit, at which an app takes an earlier message away.
+		if err = errors.Join(brought.note, err); err != nil {
+			state.report(err)
+		}
+		state.reloadImages(true)
+		return
+	}
+	for _, image := range added {
 		attachment := &richtext.Attachment{
 			Name: image.Name, URL: image.URL, Image: image.Source,
 			Width: image.Width, Height: image.Height, Draw: image.Draw,
@@ -92,6 +116,21 @@ func finishImageLoad(state *editorState, result imageResult) {
 		}
 		insertBlockImage(doc, attachment)
 	}
+}
+
+// addHeld adds the files that came while the source was shown.
+func (state *editorState) addHeld() {
+	if held := state.imageDrop.held; held != nil && state.mode() == modeText {
+		finishImageLoad(state, *held)
+	}
+}
+
+func (d *imageDropDialog) stopSlow() {
+	if d.cancelSlow != nil {
+		d.cancelSlow()
+		d.cancelSlow = nil
+	}
+	d.slow.Set(false)
 }
 
 func replaceAttachment(doc *Document, at int, attachment, expected *richtext.Attachment) {
@@ -143,38 +182,5 @@ func insertBlockImage(doc *Document, image *richtext.Attachment) {
 			*style = richtext.ParagraphStyle{}
 		})
 		e.Select(imageAt+2, imageAt+2)
-	})
-}
-
-// insertFileLink inserts a link to a file in its own paragraph and moves the
-// caret to a following one, as for an image.
-func insertFileLink(doc *Document, name, url string) {
-	if name == "" {
-		name = url
-	}
-	if name == "" {
-		return
-	}
-	text := doc.Text()
-	anchor, caret := doc.Selection()
-	if anchor > caret {
-		anchor, caret = caret, anchor
-	}
-	start := anchor
-	if paragraphStart, _ := text.ParagraphRange(anchor); anchor > paragraphStart {
-		start++
-	}
-	doc.Edit(func(e *richtext.Edit) {
-		prefix := ""
-		if start > anchor {
-			prefix = "\n"
-		}
-		e.ReplaceString(anchor, caret, prefix+"\n", richtext.Attributes{})
-		e.FormatParagraphs(start, start, func(style *richtext.ParagraphStyle) {
-			*style = richtext.ParagraphStyle{}
-		})
-		e.ReplaceString(start, start, name, richtext.Attributes{Link: url})
-		after := start + len([]rune(name)) + 1
-		e.Select(after, after)
 	})
 }

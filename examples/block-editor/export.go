@@ -68,7 +68,7 @@ func startExport(win *mygo.Window, format string) {
 	}
 	content, name, path := doc.Content(), doc.Name(), doc.Path()
 	if path != "" {
-		content.base = filepath.Dir(path)
+		content.folder = filepath.Dir(path)
 	}
 	locale := mygo.App.Locale()
 	size := paperSize(mygo.App.Region().Locale)
@@ -124,12 +124,18 @@ func export(ctx context.Context, win *mygo.Window, content file, name, path, for
 // it can go anywhere.
 func exportPage(content file, name string, print bool) string {
 	o := mdeditor.ExportOptions{Name: name, Print: print}
-	if content.base != "" {
-		if root, err := os.OpenRoot(content.base); err == nil {
+	if content.folder != "" {
+		if root, err := os.OpenRoot(content.folder); err == nil {
 			defer root.Close()
 			left := int64(64 << 20) // of all pictures
 			o.Image = func(name string) ([]byte, bool) {
 				data, ok := readPicture(root, name, min(left, 24<<20))
+				if !ok && filepath.Base(name) == name {
+					// ![[name]] may be anywhere in the folder, as in the editor.
+					if at := findByName(content.folder, name); at != "" {
+						data, ok = readPicture(root, at, min(left, 24<<20))
+					}
+				}
 				left -= int64(len(data))
 				return data, ok
 			}
