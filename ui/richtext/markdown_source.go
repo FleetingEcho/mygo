@@ -42,7 +42,21 @@ type MarkdownSource struct {
 	detached bool
 	// written is the document as the source last had it.
 	written Text
+	// past are the texts the source was in step with, and its spelling of
+	// them, for undo and redo to bring back both.
+	past []sourceState
+	// waiting says that all the source lacks is a blank the caret waits in.
+	waiting bool
 }
+
+// sourceState is a text of the document and the source that spelled it.
+type sourceState struct {
+	text Text
+	raw  ui.TextSnapshot
+}
+
+// maxSourceStates is a little more than the steps of undo a document keeps.
+const maxSourceStates = 256
 
 type markdownSourceChunk struct {
 	text            Text
@@ -92,6 +106,7 @@ func NewMarkdownSourceWithOptions(doc *Document, raw *ui.TextBuffer, options Mar
 	s.rawSeen = raw.Snapshot()
 	s.richVersion = doc.Version()
 	s.written = doc.Text()
+	s.remember()
 	return s, nil
 }
 
@@ -242,18 +257,80 @@ func (s *MarkdownSource) Sync() (MarkdownSync, error) {
 	changes, err := s.sync()
 	if err == nil && s.richVersion == s.doc.Version() {
 		s.written = s.doc.Text()
+		s.remember()
 	}
 	return changes, err
 }
 
-// Snapshot synchronizes the two views for saving. Unlike Sync, it also
-// commits pending spaces and empty paragraphs at the caret. The returned
-// snapshot may be written off the UI thread.
+// remember keeps the source's spelling of the document as it is.
+func (s *MarkdownSource) remember() {
+	if s.detached {
+		return
+	}
+	now := sourceState{s.written, s.rawSeen}
+	if n := len(s.past); n > 0 && s.past[n-1].text.Same(now.text) {
+		s.past[n-1] = now
+		return
+	}
+	if len(s.past) >= maxSourceStates {
+		s.past = slices.Delete(s.past, 0, len(s.past)-maxSourceStates+1)
+	}
+	s.past = append(s.past, now)
+}
+
+// comeBack takes the source back to its spelling of a text the document came
+// back to by undo or redo, which an export of the blocks would write its own
+// way. It reports false where there is none, or it does not fit.
+func (s *MarkdownSource) comeBack(version uint64) (MarkdownSync, bool) {
+	text := s.doc.Text()
+	at := -1
+	for i := len(s.past) - 1; i >= 0; i-- {
+		if s.past[i].text.Same(text) {
+			at = i
+			break
+		}
+	}
+	if at < 0 {
+		return MarkdownSync{}, false
+	}
+	edit, changed := s.past[at].raw.EditFrom(s.rawSeen)
+	if !changed {
+		return MarkdownSync{}, false
+	}
+	fits := false
+	if !s.detached {
+		s.lazy.Edit(edit.ByteStart, edit.ByteEnd, edit.Replacement)
+		if change := s.lazy.LastChange(); !change.DefinitionsChanged && !change.Reset && len(change.Before) > 0 {
+			_, err := s.decodeLazyChunks(change.After, text, change.Before[0].MeasureStart, true)
+			fits = err == nil && s.lazy.MeasureLen() == text.Len()
+		}
+	}
+	if !fits {
+		s.lazy.Set(s.past[at].raw.String())
+		if mapInitialMarkdown(s, text) != nil {
+			// Not to be: parse the source as it is again.
+			s.lazy.Set(s.raw.String())
+			mapInitialMarkdownDecoded(s)
+			s.past = slices.Delete(s.past, at, at+1)
+			return MarkdownSync{}, false
+		}
+	}
+	s.raw.Replace(edit.Start, edit.End, edit.Replacement)
+	s.rawSeen, s.richVersion, s.detached = s.raw.Snapshot(), version, false
+	return MarkdownSync{RawChanged: true}, true
+}
+
+// Snapshot synchronizes the two views for saving. Unlike Sync, it also writes
+// what Markdown spells poorly while the caret is in it. Spaces at the end of
+// the caret's paragraph, and an empty paragraph the caret waits in, are left
+// out as long as nothing else changed: no one means to save the &#32; or the
+// <p></p> that would keep them. The returned snapshot may be written off the
+// UI thread.
 func (s *MarkdownSource) Snapshot() (ui.TextSnapshot, error) {
 	if _, err := s.Sync(); err != nil {
 		return ui.TextSnapshot{}, err
 	}
-	if version := s.doc.Version(); version != s.richVersion {
+	if version := s.doc.Version(); version != s.richVersion && !s.waiting {
 		s.writeDetached(version)
 	}
 	return s.raw.Snapshot(), nil
@@ -267,6 +344,11 @@ func (s *MarkdownSource) sync() (MarkdownSync, error) {
 	s.doc.unlock()
 	rawChanged := raw.Version() != s.rawSeen.Version()
 	richChanged := richVersion != s.richVersion
+	s.waiting = false
+	if rawChanged {
+		// The spellings kept lack what the source's own editor changed.
+		s.past = nil
+	}
 
 	switch {
 	case rawChanged && (richChanged || s.detached):
@@ -290,11 +372,17 @@ func (s *MarkdownSource) sync() (MarkdownSync, error) {
 		s.richVersion = s.doc.Version()
 		return MarkdownSync{RichChanged: s.richVersion != beforeVersion}, nil
 	case richChanged && s.detached:
+		if changes, ok := s.comeBack(richVersion); ok {
+			return changes, nil
+		}
 		if s.caretInEdgeSpaces(0, s.doc.Text().Len()) && withoutSpaces(s.written) == withoutSpaces(s.doc.Text()) {
 			return MarkdownSync{}, nil
 		}
 		return s.writeDetached(richVersion), nil
 	case richChanged:
+		if changes, ok := s.comeBack(richVersion); ok {
+			return changes, nil
+		}
 		if !richOK {
 			return s.rebuildFromRich()
 		}
@@ -430,6 +518,20 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 		}
 		last = next
 	}
+	// An empty paragraph at the end is an empty range, which holds no
+	// paragraph to export: its change of style (a rule made a heading) would go
+	// unwritten. Take the paragraph before it too.
+	for {
+		start := first.MeasureStart()
+		if start == 0 || start+1 < last.MeasureStart()+last.Measure()+region.newEnd-region.oldEnd {
+			break
+		}
+		previous, exists := first.Previous()
+		if !exists {
+			break
+		}
+		first = previous
+	}
 	richStart := first.MeasureStart()
 	cleanRichStart := richStart
 	if cleanRichStart > 0 {
@@ -444,6 +546,10 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 		return MarkdownSync{}, err
 	}
 	newRich := s.doc.Text().Slice(cleanRichStart, newRichEnd)
+	if cleanRichStart == 0 && newRichEnd == s.doc.Text().Len() {
+		// The whole document, which a single empty paragraph is too.
+		newRich = s.doc.Text()
+	}
 	before, after := oldRich.markdown(true), newRich.markdown(true)
 	if s.caretInEmptyParagraph(cleanRichStart, newRichEnd) && withoutNewlines(oldRich) == withoutNewlines(newRich) {
 		// The caret waits in a paragraph that is still empty, as after Enter
@@ -453,6 +559,7 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 		// has come, writes everything that is pending at once. A picture or a
 		// link dropped in, which leaves the caret in an empty paragraph below
 		// it, is a change in its own right and is written.
+		s.waiting = s.onlyBlank(newRich, cleanRichStart, before)
 		return MarkdownSync{}, nil
 	}
 	if s.caretInEdgeSpaces(cleanRichStart, newRichEnd) && withoutSpaces(oldRich) == withoutSpaces(newRich) {
@@ -461,6 +568,7 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 		// Markdown can only spell those as entities, for a moment: leave the
 		// source as it is and write everything at once when text follows or the
 		// caret leaves, as for an empty paragraph.
+		s.waiting = s.onlyBlank(newRich, cleanRichStart, before)
 		return MarkdownSync{}, nil
 	}
 	if !s.representable(newRich, after) {
@@ -485,8 +593,11 @@ func (s *MarkdownSource) exportRichChange(region change, parts []change, version
 			fragment := chunk.Metadata().(markdownSourceChunk)
 			if fragment.text.paras != nil {
 				end := chunk.MeasureStart() + chunk.Measure()
-				fragment.text = s.doc.Text().Slice(end-fragment.text.Len(), end)
-				chunk.SetMetadata(fragment)
+				// Slice reads an empty range as no paragraph at all.
+				if sliced := s.doc.Text().Slice(end-fragment.text.Len(), end); sliced.paras != nil {
+					fragment.text = sliced
+					chunk.SetMetadata(fragment)
+				}
 			}
 			if chunk == last {
 				break
@@ -842,13 +953,18 @@ func keepListIndent(middle, rawMiddle []string) []string {
 }
 
 func (s *MarkdownSource) exportWholeWithoutFlatteningHistory(version uint64) (MarkdownSync, error) {
-	// Empty rich text maps to an empty raw document without a measurable chunk.
-	s.lazy.Edit(0, 0, s.doc.Text().markdown(true))
-	change := s.lazy.LastChange()
-	if _, err := s.decodeLazyChunks(change.After, s.doc.Text(), 0, true); err != nil {
+	// A document without text has no measurable chunk, whether its source is
+	// empty or a block that is, such as a rule: the whole of it is replaced.
+	source := s.raw.String()
+	written := s.doc.Text().markdown(true)
+	if written != "" {
+		written += source[len(strings.TrimRight(source, "\r\n")):]
+	}
+	s.lazy.Set(written)
+	if err := mapInitialMarkdown(s, s.doc.Text()); err != nil {
 		return MarkdownSync{}, err
 	}
-	s.raw.Replace(s.raw.RuneOffsetOfByte(0), s.raw.RuneOffsetOfByte(s.raw.ByteLen()), s.doc.Text().markdown(true))
+	s.raw.Replace(0, s.raw.Len(), written)
 	s.rawSeen, s.richVersion = s.raw.Snapshot(), version
 	return MarkdownSync{RawChanged: true}, nil
 }
@@ -895,7 +1011,9 @@ func mapInitialMarkdown(s *MarkdownSource, current Text) error {
 			return fmt.Errorf("%w at rich offset %d", ErrMarkdownSourceMismatch, position)
 		}
 		if fragment.text.paras != nil {
-			fragment.text = actual
+			if actual.paras != nil {
+				fragment.text = actual
+			}
 			paragraphs = true
 		}
 		chunk.SetMetadata(fragment)
@@ -1024,6 +1142,56 @@ func (s *MarkdownSource) representable(rich Text, markdown string) bool {
 	return got == want && gotParas == wantParas
 }
 
+// onlyBlank reports whether rich, the document's text from start, reads as
+// before once the blank the caret is in is taken out: the spaces beside it at
+// an end of its paragraph, or the plain empty paragraphs it stands among.
+func (s *MarkdownSource) onlyBlank(rich Text, start int, before string) bool {
+	_, caret := s.doc.Selection()
+	at := caret - start
+	if at < 0 || at > rich.Len() {
+		return false
+	}
+	from, to := lineRange(rich, at)
+	if from < to {
+		runes := []rune(rich.Slice(from, to).String())
+		space := func(r rune) bool { return r == ' ' || r == '\t' }
+		head, tail := 0, len(runes)
+		for tail > 0 && space(runes[tail-1]) {
+			tail--
+		}
+		for head < tail && space(runes[head]) {
+			head++
+		}
+		rich = rich.ReplaceString(from+tail, to, "", Attributes{})
+		rich = rich.ReplaceString(from, from+head, "", Attributes{})
+		to, at = from+tail-head, from
+	}
+	if a, z := rich.ParagraphRange(at); a == z {
+		blank := func(i int) bool {
+			a, z := rich.ParagraphRange(i)
+			st := rich.ParagraphStyleAt(i)
+			st.ID = ""
+			return a == z && st == ParagraphStyle{}
+		}
+		if !blank(at) {
+			return rich.markdown(true) == before
+		}
+		for from > 0 && blank(from-1) {
+			from--
+		}
+		for to < rich.Len() && blank(to+1) {
+			to++
+		}
+		if from > 0 {
+			from--
+		} else if to < rich.Len() {
+			to++
+		}
+		rich = rich.ReplaceString(from, to, "", Attributes{})
+	}
+	return rich.markdown(true) == before
+}
+
 // withoutSpaces is a text's content without its blanks and line breaks, to tell
 // a change that only adds or removes those from one that has content.
 func withoutSpaces(t Text) string {
@@ -1033,6 +1201,23 @@ func withoutSpaces(t Text) string {
 // withoutNewlines is a text's content without its paragraph breaks, to tell a
 // change that only adds or removes empty paragraphs from one that has content.
 func withoutNewlines(t Text) string { return strings.ReplaceAll(t.String(), "\n", "") }
+
+// lineRange returns the range of the line of its paragraph, between line
+// breaks, that i is in.
+func lineRange(t Text, i int) (start, end int) {
+	from, end := t.ParagraphRange(i)
+	start = from
+	for k, r := range []rune(t.Slice(from, end).String()) {
+		if r != CellLineBreak {
+			continue
+		}
+		if from+k >= i {
+			return start, from + k
+		}
+		start = from + k + 1
+	}
+	return start, end
+}
 
 // caretInEdgeSpaces reports whether the rich selection is a caret within [start,
 // end] that stands in the spaces at a paragraph's start or end, or in a
@@ -1047,7 +1232,7 @@ func (s *MarkdownSource) caretInEdgeSpaces(start, end int) bool {
 		// The spaces of code are written as they are.
 		return false
 	}
-	from, to := text.ParagraphRange(caret)
+	from, to := lineRange(text, caret)
 	paragraph := []rune(text.Slice(from, to).String())
 	if len(paragraph) == 0 {
 		return false

@@ -1,6 +1,7 @@
 package richtext
 
 import (
+	"github.com/egoist/mygo/internal/platform"
 	"github.com/egoist/mygo/style"
 	"testing"
 
@@ -20,6 +21,16 @@ func codeTester(t *testing.T, markdown string) (*Document, *ui.Tester) {
 	return doc, tt
 }
 
+// codeKey presses the shortcut of code within a line, which is Ctrl+Shift+E
+// where Ctrl+E centers.
+func codeKey(tt *ui.Tester) {
+	mods := ui.Cmd
+	if !platform.MacKeys {
+		mods |= ui.Shift
+	}
+	tt.Key(mods, ui.KeyE)
+}
+
 func TestTypingInlineCode(t *testing.T) {
 	keys := func(tt *ui.Tester, s string) {
 		for _, r := range s {
@@ -31,15 +42,15 @@ func TestTypingInlineCode(t *testing.T) {
 		at             int // the caret, from the end when negative
 		do             func(tt *ui.Tester)
 	}{
-		{"turned on, typed on", "say x", "say x`abc`", -1, func(tt *ui.Tester) { tt.Key(ui.Cmd, ui.KeyE); keys(tt, "abc") }},
+		{"turned on, typed on", "say x", "say x`abc`", -1, func(tt *ui.Tester) { codeKey(tt); keys(tt, "abc") }},
 		{"turned off again", "x", "x`ab`cd", -1, func(tt *ui.Tester) {
-			tt.Key(ui.Cmd, ui.KeyE)
+			codeKey(tt)
 			keys(tt, "ab")
-			tt.Key(ui.Cmd, ui.KeyE)
+			codeKey(tt)
 			keys(tt, "cd")
 		}},
 		{"deleted and typed on", "x", "x`ac`", -1, func(tt *ui.Tester) {
-			tt.Key(ui.Cmd, ui.KeyE)
+			codeKey(tt)
 			keys(tt, "ab")
 			tt.Key(0, ui.KeyBackspace)
 			keys(tt, "c")

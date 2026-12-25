@@ -455,13 +455,21 @@ func (ip *inlineParser) parseString() {
 }
 
 func (ip *inlineParser) parseNewline() {
+	// The spaces that end the line go; one written as an entity stays.
+	spaces := 0
+	for ip.pos-spaces > 0 && ip.s[ip.pos-spaces-1] == ' ' {
+		spaces++
+	}
 	ip.pos++
 	hard := false
 	if l := ip.nodes[0].last; l >= 0 {
 		n := &ip.nodes[l]
-		if n.kind == Text && strings.HasSuffix(n.text, " ") {
-			t := strings.TrimRight(n.text, " ")
-			hard = len(n.text)-len(t) >= 2
+		if n.kind == Text && spaces > 0 && strings.HasSuffix(n.text, " ") {
+			t := n.text
+			for k := 0; k < spaces && strings.HasSuffix(t, " "); k++ {
+				t = t[:len(t)-1]
+			}
+			hard = spaces >= 2
 			n.text = t
 			if n.plain {
 				n.end = n.start + len(t)

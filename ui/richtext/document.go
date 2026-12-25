@@ -566,7 +566,9 @@ func (d *Document) edit(join bool, fn func(e *Edit)) {
 		}
 		step = &d.undo[len(d.undo)-1]
 	}
-	fn(&Edit{d: d, step: step})
+	edit := &Edit{d: d, step: step}
+	fn(edit)
+	edit.headTables()
 	if step.start < 0 {
 		// Nothing changed.
 		d.undo = d.undo[:len(d.undo)-1]
@@ -581,6 +583,29 @@ func (d *Document) edit(join bool, fn func(e *Edit)) {
 	d.redo = d.redo[:0]
 	d.coalesce = join
 	d.lastEdit = now
+}
+
+// headTables makes the first row of a table its header where the edit took the
+// header away, or brought rows without it: a table of Markdown has one, and
+// the file would read back with an empty row more.
+func (e *Edit) headTables() {
+	if e.step.start < 0 {
+		return
+	}
+	t := e.d.text
+	last := t.ParagraphCount() - 1
+	p, q := t.paraAt(e.step.start), t.paraAt(min(e.step.newEnd, t.Len()))
+	for _, i := range []int{p, p + 1, q, q + 1} {
+		if i > last {
+			continue
+		}
+		st := seqAt(e.d.text.seq(), i).style
+		if st.Row != BodyRow || st.HTMLTable != NotHTMLTable || i > 0 && seqAt(e.d.text.seq(), i-1).style.Row != NoRow {
+			continue
+		}
+		at := e.d.text.paraStart(i)
+		e.FormatParagraphs(at, at, func(s *ParagraphStyle) { s.Row = HeaderRow })
+	}
 }
 
 // IdentifyParagraphs has newID give an ID (ParagraphStyle.ID) to each

@@ -929,6 +929,9 @@ func (s *markScanner) next() (rune, runMarks, bool) {
 			a := r.Attributes
 			s.cur = runMarks{bold: a.Bold(), italic: a.Italic, strike: a.Strikethrough, under: a.Underline, code: a.Code, script: a.Script, background: a.Background, color: a.Color, link: a.Link}
 			if a.Attachment != nil {
+				// A formula or a picture is written outside the marks of the
+				// text around it, which show nothing on it.
+				s.cur = runMarks{link: a.Link}
 				s.cur.atName, s.cur.atURL = a.Attachment.Name, a.Attachment.URL
 				s.cur.atKind, s.cur.atSource = a.Attachment.Kind, a.Attachment.Source
 			}

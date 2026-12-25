@@ -1,6 +1,7 @@
 package mdeditor
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -29,7 +30,8 @@ func TestToolbarSetsFontSize(t *testing.T) {
 		if doc.fontSize == 0 || height(0, 5) <= heading || height(6, 10) <= body {
 			t.Fatalf("preset %d: size %v, widths %v %v then %v %v", preset, doc.fontSize, heading, body, height(0, 5), height(6, 10))
 		}
-		choose("Aa 14") // the theme's size and one
+		// The theme's size and one, which is the system's.
+		choose(fmt.Sprintf("Aa %.0f", ui.LightTheme().FontSize+1))
 		if got := height(6, 10); doc.fontSize != 0 || got != body {
 			t.Fatalf("preset %d: reset to %v, width %v, was %v", preset, doc.fontSize, got, body)
 		}

@@ -85,7 +85,7 @@ func TestSourceSpellingSurvivesModeSwitch(t *testing.T) {
 	}
 }
 
-func TestSnapshotIncludesPendingSpace(t *testing.T) {
+func TestSnapshotLeavesOutPendingSpace(t *testing.T) {
 	doc := NewDocument("Body")
 	b, err := NewBinding(doc)
 	if err != nil {
@@ -93,7 +93,7 @@ func TestSnapshotIncludesPendingSpace(t *testing.T) {
 	}
 	doc.InsertText(" ")
 	snap, err := b.Snapshot()
-	if err != nil || NewDocument(snap.String()).Text().String() != "Body " {
+	if err != nil || snap.String() != "Body" {
 		t.Fatalf("pending space: %q, %v", snap.String(), err)
 	}
 	doc.InsertText("text")
