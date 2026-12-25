@@ -20,7 +20,8 @@ func TestVisibleBlocksGroupRuns(t *testing.T) {
 	for start := range text.Paragraphs() {
 		boxes = append(boxes, richtext.ParagraphBox{Index: len(boxes), Start: start, Top: float32(len(boxes) * 10), Height: 10})
 	}
-	blocks := visibleBlocks(boxes, text)
+	state := &editorState{doc: NewRichDocument(text)}
+	blocks := state.shownBlocks(boxes)
 	if len(blocks) != 4 {
 		t.Fatalf("%d blocks, want code, two items and callout: %#v", len(blocks), blocks)
 	}

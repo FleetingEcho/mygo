@@ -98,6 +98,7 @@ type editorState struct {
 	stands standsState
 	// blockSel is the blocks selected whole (blockselect.go).
 	blockSel *blockSelection
+	handles  *handleState // the controls beside the blocks, nil for a reader
 
 	linkOpen *ui.Signal[bool]
 	linkURL  *ui.Signal[string]
@@ -381,6 +382,9 @@ func (state *editorState) selectionChanged() {
 	if state.mode() == modeText {
 		state.unfoldAt()
 	}
+	if !state.blocksSelected() {
+		state.blockSel = nil
+	}
 	state.updateCompletions()
 	state.invalidate()
 }
@@ -453,7 +457,7 @@ func buildText(state *editorState, key textKey) {
 					HideCodeLanguageLabel:   true,
 					OnLinkCommand:           func() { openLink(doc, state) },
 					OnKey:                   editorKeymap(doc, state, opts.ReadOnly),
-					OnCommand:               func(name string) bool { return name == "selectAll" && selectCodeBlock(doc) },
+					OnCommand:               func(name string) bool { return name == "selectAll" && selectCodeBlock(doc) || state.blockCommand(name) },
 					OnPaste:                 func() bool { return pasteImage(state, opts.ReadOnly) },
 					OnLink:                  func(link string) { openClicked(doc, state, link) },
 					PictureLinksNeedCommand: true,
@@ -489,6 +493,12 @@ func buildText(state *editorState, key textKey) {
 					state.text = richtext.EditorBase(rich, richOptions).Style(style.Grow(1)).FocusRing(false)
 					text := state.text
 					text.ObserveInput(func(ev ui.InputEvent) {
+						if b := state.blockSel; b != nil && b.from == b.to && ev.Kind == ui.InputPointerDown {
+							// A press on an empty block selected leaves the
+							// selection where it is, but as a caret.
+							state.blockSel = nil
+							doc.SetSelection(b.to, b.to)
+						}
 						if ev.Kind == ui.InputPointerDown || ev.Kind == ui.InputPointerUp {
 							state.geometry.pressed.Set(ev.Kind == ui.InputPointerDown)
 							state.invalidate()

@@ -195,7 +195,7 @@ func TestFoldedSectionIsOneBlock(t *testing.T) {
 	e.tt.Key(ui.Cmd, ui.KeyEnter)
 	e.frame()
 	heading := e.paragraph("Folds")
-	b, ok := blockAt(visibleBlocks(e.doc.VisibleParagraphs(), e.doc.Text()), heading)
+	b, ok := blockAt(e.view.state.shownBlocks(e.doc.VisibleParagraphs()), heading)
 	if !ok || b.Index != heading || b.End != e.paragraph("Next") {
 		t.Fatalf("block %+v of heading %d", b, heading)
 	}

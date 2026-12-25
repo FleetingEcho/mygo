@@ -27,13 +27,18 @@ A test name identifies automated coverage. Items marked **manual** or
 | --- | --- | --- |
 | Slash menu | Filter with the keyboard, insert a block and undo once. | `TestSlashKeyboardChoiceAndUndo` |
 | Block handles | Drag a block up and down, retaining selection and viewport. | `TestGripDragMovesBlockDownAndUp`, `TestGripDragKeepsScrolledViewport` |
+| Nesting by dragging | Drag an item sideways as well as down: the line's left end shows the level it takes. Drop it in itself: nothing changes. | `TestDragChoosesTheLevel`, `TestDragSelectedBlocksNests` |
+| Items with children | Move, duplicate and delete an item that holds other items, text, code and a table: they go along. | `TestItemTakesWhatItHolds`, `TestMenuTakesChildren` |
+| Turn into | Turn an item within an item, and a table, into other kinds. The level stays, the children too, and the cells are parted by a bar. | `TestTurnInto` |
 | Image handles | Resize and undo. Replace and delete through the inspector. | `TestImageResizeBySideHandleAndUndo`, `TestImageReplaceAndDelete` |
 | Table editing | Insert a table and navigate cells. Delete a column and undo. | `TestTableDialogAndCellNavigation`, `TestTableDeletionFromActions` |
 | Column widths | Drag a separator, resize the window, then double-click the separator. Preserve the document version. | `TestTableWidthFillAndDrag` |
 | Overflow | Pan a wide table using a trackpad or Shift + wheel. Move to the last cell and back. | `TestTableHorizontalScroll` |
 | Spreadsheet paste | Paste a tab-separated grid inside a table. Preserve empty cells, extend rows and columns, then undo once. | `TestSpreadsheetPaste`, `TestPasteCellsKeepsUnselectedColumns` |
 | Row and column reordering | Drag rows or columns as units. Move alignment with each column and undo in one step. | `TestDragTableRowsAndColumns` |
-| Multi-block selection | Select several adjacent blocks and duplicate, move or delete them together. | `TestSelectBlocks` |
+| Multi-block selection | Select several adjacent blocks and duplicate, move or delete them together. | `TestSelectBlocks`, `TestSelectingWithinItems` |
+| Cut and paste of blocks | Cut a selected heading and paste it elsewhere: it stays a heading and leaves nothing behind. Each is one undo. | `TestCutCopyPasteBlocks`, `TestPasteAsText`, `TestTypingReplacesBlocks` |
+| Long documents | Type, select and move blocks in 50,000 paragraphs. The work is that of a short document. | `TestBlockWorkIsLocal` |
 | Diagrams | Edit a Mermaid diagram with its button, then Render it. | `TestDiagramStandsForItsSource` |
 | Video and audio | Open a document with a local video. It stays paused until played. | `TestMediaPlayers`; decoding by the system **manual** |
 
@@ -147,9 +152,19 @@ options.Media = func(src string) (*ui.VideoPlayer, error) {
 | Keys | With blocks selected |
 | --- | --- |
 | Escape | Select the caret's block; again to return to the text |
-| Up, Down | Select the block above or below; Shift selects more |
-| Mod+Shift+Up, Down | Move them |
+| Up, Down | Select the block above or below, an item's first child from the item; Shift selects more |
+| Mod+Shift+Up, Down | Move them past the block above or below, with what it holds |
+| Tab, Shift+Tab | Nest them a level deeper or less deep, at most one below the item above; with the caret in an item, that item |
+| Mod+C, Mod+X, Mod+V | Copy, cut and paste them as blocks |
 | Mod+D | Duplicate them |
 | Backspace | Delete them |
+| Any text | Replace them with a paragraph of it |
 
 The block handle's menu and drag act on every block a selection is in.
+
+An item holds the blocks right after it that are indented deeper: items, text,
+code, tables and quotations. Everything above acts on them too, but Turn into,
+which changes the item alone. A child moved past its item's edge goes into the
+item before or after, or out of the list, at the deepest level it may have
+there. A table right below an item doesn't go under it by Tab: drag it there
+from elsewhere.

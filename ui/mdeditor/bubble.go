@@ -32,7 +32,8 @@ func bubbleButtons(doc *Document, state *editorState) (link ui.Element) {
 		toolButton("T⌄", msg.TurnInto, "").PopoverMenuButton(func(m *ui.Menu) {
 			for _, item := range msg.Blocks[:min(len(msg.Blocks), 9)] {
 				m.Item(item.Title).OnClick(func() {
-					doc.FormatParagraphs(func(p *richtext.ParagraphStyle) { setSlashStyle(item, p) })
+					first, last := state.touched()
+					doc.Edit(func(e *richtext.Edit) { turnInto(e, first, last+1, item) })
 				})
 			}
 		})

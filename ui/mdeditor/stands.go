@@ -5,6 +5,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -47,6 +48,16 @@ type fold struct {
 	title        string
 }
 
+// detailsMark is a line of HTML with tags of <details>: how many more it opens
+// than it closes, and whether it starts with one.
+type detailsMark struct {
+	index, depth int
+	opens        bool
+}
+
+// paraSpan is paragraphs first to last.
+type paraSpan struct{ first, last int }
+
 type diagramKey struct {
 	source string
 	size   float32
@@ -54,18 +65,23 @@ type diagramKey struct {
 }
 
 type standsState struct {
-	text   richtext.Text
-	built  bool
-	starts []int
-	ends   []int
-	groups map[int]*standGroup
-	// headings is the level of each paragraph that is one, and titles its
-	// text.
-	headings map[int]int
-	titles   map[int]string
-	details  []*standGroup
-	// hidden are the paragraphs of folded sections and closed <details>.
-	hidden []bool
+	// paras is the text what follows was read from, at version.
+	paras
+	built   bool
+	version uint64
+	// headings are those outside quotations, groups the diagrams and players,
+	// and marks the lines with tags of <details>, in the text's order.
+	headings []fold
+	groups   []*standGroup
+	marks    []detailsMark
+	// details are the <details> marks make, by where they open, and closes
+	// those by where they close.
+	details []*standGroup
+	closes  map[int]*standGroup
+	// hidden are the paragraphs of folded sections and closed <details>, and
+	// joined the folded sections with their headings and the <details>, open
+	// or not, each of which is one block: apart, in order.
+	hidden, joined []paraSpan
 
 	folded  []fold
 	toggled []fold
@@ -142,90 +158,233 @@ func mediaTag(source string) (src string, video, ok bool) {
 	return html.UnescapeString(m[1]), video, true
 }
 
-// index reads what stands where in the document's text, again once it
-// changed.
+// indexStands reads what stands where in the document's text. Once it changed,
+// only the paragraphs that did are read again, and what is after them moves
+// along: a keystroke costs the same in a long document as in a short one.
 func (state *editorState) indexStands() *standsState {
 	s := &state.stands
 	text := ui.Untrack(state.doc.Text)
 	if s.built && s.text.Same(text) {
 		return s
 	}
-	s.text, s.built = text, true
-	s.starts, s.ends, s.details = s.starts[:0], s.ends[:0], s.details[:0]
-	s.groups, s.headings, s.titles = map[int]*standGroup{}, map[int]int{}, map[int]string{}
-	var paras []richtext.Paragraph
-	for start, p := range text.Paragraphs() {
-		_, end := text.ParagraphRange(start)
-		s.starts, s.ends = append(s.starts, start), append(s.ends, end)
-		paras = append(paras, p)
+	old, last := s.text, text.ParagraphCount()-1
+	first, oldEnd, end := 0, old.ParagraphCount()-1, last
+	type region struct {
+		start, oldEnd, newEnd int
+		ok                    bool
 	}
-	line := func(i int) string { return text.Slice(s.starts[i], s.ends[i]).String() }
-	verbatim := func(i int) bool { return paras[i].Style.Verbatim != richtext.NoVerbatim }
-	group := func(g *standGroup) {
-		for i := g.first; i <= g.last; i++ {
-			s.groups[i] = g
-		}
-	}
-	for i := 0; i < len(paras); i++ {
-		st := paras[i].Style
-		if st.Heading > 0 && !st.Quote {
-			s.headings[i], s.titles[i] = st.Heading, line(i)
-			continue
-		}
-		if st.CodeBlock && !verbatim(i) && st.CodeLanguage() == "mermaid" {
-			j := i
-			for j+1 < len(paras) && sameCodeBlock(st, paras[j+1].Style) {
-				j++
-			}
-			group(&standGroup{kind: standDiagram, first: i, last: j, source: text.Slice(s.starts[i], s.ends[j]).String()})
-			i = j
-			continue
-		}
-		if src, video, ok := mediaOf(paras[i]); ok {
-			group(&standGroup{kind: standMedia, first: i, last: i, source: src, video: video})
-			continue
-		}
-		if !verbatim(i) {
-			continue
-		}
-		if first := strings.ToLower(strings.TrimSpace(line(i))); strings.HasPrefix(first, "<details") {
-			if g := detailsAt(i, len(paras), line, verbatim); g != nil {
-				group(g)
-				s.details = append(s.details, g)
-				s.groups[g.close] = g
-				i = g.last
-			}
+	change := ui.Untrack(func() (r region) {
+		r.start, r.oldEnd, r.newEnd, r.ok = state.doc.Rich().ChangedSince(s.version)
+		return r
+	})
+	incremental := false
+	if s.built && change.ok {
+		a, z, n := text.ParagraphAt(change.start), old.ParagraphAt(change.oldEnd), text.ParagraphAt(change.newEnd)
+		if last-n == oldEnd-z {
+			first, oldEnd, end, incremental = a, z, n, true
 		}
 	}
-	state.matchFolds()
-	state.hideFolded()
-	state.dropPlayers()
+	s.text, s.built, s.version = text, true, ui.Untrack(state.doc.Version)
+	if !incremental {
+		s.headings, s.groups, s.marks, s.details = nil, nil, nil, nil
+	}
+	state.reindex(first, oldEnd, end, old, incremental)
 	return s
 }
 
-// detailsAt reads the <details> that paragraph i opens: its summary's
-// paragraphs, and the one that closes it, which is not the same.
-func detailsAt(i, n int, line func(int) string, verbatim func(int) bool) *standGroup {
-	depth, end := 0, -1
-	for j := i; j < n && end < 0; j++ {
-		if !verbatim(j) {
+// reindex reads paragraphs first to end again, which were first to oldEnd of
+// the text old.
+func (state *editorState) reindex(first, oldEnd, end int, old richtext.Text, incremental bool) {
+	s := &state.stands
+	delta := end - oldEnd
+	// A diagram the change touches or is next to is read whole.
+	lo, hi := first, oldEnd
+	for k := s.groupFrom(first - 1); k < len(s.groups) && s.groups[k].first <= oldEnd+1; k++ {
+		if g := s.groups[k]; g.kind == standDiagram {
+			lo, hi = min(lo, g.first), max(hi, g.last)
+		}
+	}
+	read := s.read(lo, hi+delta)
+
+	headings := within(s.headings, lo, hi, func(h fold) int { return h.index })
+	groups := within(s.groups, lo, hi, func(g *standGroup) int { return g.first })
+	marks := within(s.marks, lo, hi, func(m detailsMark) int { return m.index })
+	sections := delta != 0 || headings[0] < headings[1] || len(read.headings) > 0
+	media := !incremental
+	for _, g := range s.groups[groups[0]:groups[1]] {
+		media = media || g.kind == standMedia
+	}
+	hadMarks := len(s.marks) > 0
+	s.headings = slices.Replace(s.headings, headings[0], headings[1], read.headings...)
+	s.groups = slices.Replace(s.groups, groups[0], groups[1], read.groups...)
+	s.marks = slices.Replace(s.marks, marks[0], marks[1], read.marks...)
+	if delta != 0 {
+		for i := headings[0] + len(read.headings); i < len(s.headings); i++ {
+			s.headings[i].index += delta
+		}
+		for _, g := range s.groups[groups[0]+len(read.groups):] {
+			g.first += delta
+			g.last += delta
+		}
+		for i := marks[0] + len(read.marks); i < len(s.marks); i++ {
+			s.marks[i].index += delta
+		}
+		for _, list := range [][]fold{s.folded, s.toggled, s.opened, s.drawn} {
+			for i := range list {
+				if incremental && list[i].index > hi {
+					list[i].index += delta
+				}
+			}
+		}
+	}
+	// What a <details> holds follows from the lines of HTML alone.
+	details := false
+	switch {
+	case !hadMarks && len(s.marks) == 0:
+		s.details, s.closes = nil, nil
+	case read.verbatim || marks[0] < marks[1] || !incremental || hasVerbatim(old, first, oldEnd):
+		s.readDetails()
+		details = true
+	case delta != 0:
+		// The change is outside the tags and the summaries, but may be within
+		// what they hold.
+		s.closes = map[int]*standGroup{}
+		for _, g := range s.details {
+			if g.first > oldEnd {
+				g.first += delta
+				g.last += delta
+			}
+			if g.close > oldEnd {
+				g.close += delta
+			}
+			s.closes[g.close] = g
+		}
+	}
+	if folds := state.matchFolds(); folds || sections || details {
+		state.hideFolded()
+	}
+	if media {
+		state.dropPlayers()
+	}
+}
+
+// within returns where the items of paragraphs first to last are in list, which
+// is in the text's order.
+func within[T any](list []T, first, last int, index func(T) int) [2]int {
+	from := sort.Search(len(list), func(i int) bool { return index(list[i]) >= first })
+	return [2]int{from, from + sort.Search(len(list)-from, func(i int) bool { return index(list[from+i]) > last })}
+}
+
+func hasVerbatim(text richtext.Text, first, last int) bool {
+	for i := first; i <= last; i++ {
+		paragraphsRead++
+		if text.ParagraphStyleAt(text.ParagraphStart(i)).Verbatim != richtext.NoVerbatim {
+			return true
+		}
+	}
+	return false
+}
+
+// standsRead is what paragraphs hold that stands for something.
+type standsRead struct {
+	headings []fold
+	groups   []*standGroup
+	marks    []detailsMark
+	verbatim bool
+}
+
+// read reads paragraphs first to last.
+func (s *standsState) read(first, last int) (out standsRead) {
+	i := first - 1
+	// diagram is the one the lines read are of.
+	var diagram *standGroup
+	var of richtext.ParagraphStyle
+	var lines []string
+	finish := func() {
+		if diagram != nil {
+			diagram.source = strings.Join(lines, "\n")
+			diagram, lines = nil, nil
+		}
+	}
+	for _, p := range s.text.SliceParagraphs(first, last+1).Paragraphs() {
+		i++
+		paragraphsRead++
+		st := p.Style
+		if diagram != nil && sameCodeBlock(of, st) {
+			diagram.last = i
+			lines = append(lines, plainText(p))
 			continue
 		}
-		low := strings.ToLower(line(j))
-		depth += strings.Count(low, "<details") - strings.Count(low, "</details>")
-		if depth <= 0 {
-			end = j
+		finish()
+		switch {
+		case st.Heading > 0 && !st.Quote:
+			out.headings = append(out.headings, fold{i, st.Heading, plainText(p)})
+		case st.Verbatim != richtext.NoVerbatim:
+			out.verbatim = true
+			line := strings.ToLower(plainText(p))
+			opened, closed := strings.Count(line, "<details"), strings.Count(line, "</details>")
+			if opened+closed > 0 {
+				out.marks = append(out.marks, detailsMark{i, opened - closed, strings.HasPrefix(strings.TrimSpace(line), "<details")})
+			}
+		case st.CodeBlock && st.CodeLanguage() == "mermaid":
+			diagram, of, lines = &standGroup{kind: standDiagram, first: i, last: i}, st, []string{plainText(p)}
+			out.groups = append(out.groups, diagram)
+		default:
+			if src, video, ok := mediaOf(p); ok {
+				out.groups = append(out.groups, &standGroup{kind: standMedia, first: i, last: i, source: src, video: video})
+			}
+		}
+	}
+	finish()
+	return out
+}
+
+func plainText(p richtext.Paragraph) string {
+	if len(p.Runs) == 1 {
+		return p.Runs[0].Text
+	}
+	var b strings.Builder
+	for _, r := range p.Runs {
+		b.WriteString(r.Text)
+	}
+	return b.String()
+}
+
+// readDetails finds the <details> again from the lines with their tags.
+func (s *standsState) readDetails() {
+	s.details, s.closes = nil, map[int]*standGroup{}
+	last := -1
+	for k, m := range s.marks {
+		if !m.opens || m.index <= last {
+			continue
+		}
+		if g := s.detailsAt(k); g != nil {
+			s.details = append(s.details, g)
+			s.closes[g.close] = g
+			last = g.last
+		}
+	}
+}
+
+// detailsAt reads the <details> that the line of mark k opens: its summary's
+// paragraphs, and the one that closes it, which is not the same.
+func (s *standsState) detailsAt(k int) *standGroup {
+	i, depth, end := s.marks[k].index, 0, -1
+	for _, m := range s.marks[k:] {
+		if depth += m.depth; depth <= 0 {
+			end = m.index
+			break
 		}
 	}
 	if end <= i {
 		return nil
 	}
-	g := &standGroup{kind: standDetails, first: i, last: i, close: end, title: "Details", open: openDetails.MatchString(line(i))}
+	g := &standGroup{kind: standDetails, first: i, last: i, close: end, title: "Details", open: openDetails.MatchString(s.line(i))}
 	var head strings.Builder
-	head.WriteString(line(i))
-	for j := i; j < end && verbatim(j); j++ {
+	head.WriteString(s.line(i))
+	for j := i; j < end && s.style(j).Verbatim != richtext.NoVerbatim; j++ {
 		if j > i {
-			head.WriteString("\n" + line(j))
+			head.WriteString("\n" + s.line(j))
 		}
 		if m := summaryText.FindStringSubmatch(head.String()); m != nil {
 			g.last = j
@@ -238,125 +397,189 @@ func detailsAt(i, n int, line func(int) string, verbatim func(int) bool) *standG
 	return g
 }
 
-// matchFolds finds the folded headings and toggled <details> again: by title,
-// the nearest, else the one where it was.
-func (state *editorState) matchFolds() {
+// matchFolds finds the folded headings and toggled <details> again, and
+// reports whether some are others: one that is where it was, with its title,
+// is the same, and else that with its title, the nearest, or the one where it
+// was.
+func (state *editorState) matchFolds() (changed bool) {
 	s := &state.stands
-	match := func(list []fold, each func(yield func(index, level int, title string))) []fold {
+	match := func(list []fold, at func(index int) (fold, bool), all func(yield func(fold))) []fold {
 		out := list[:0]
 		for _, f := range list {
-			best, same := -1, false
-			title := f.title
-			each(func(index, level int, t string) {
-				if level != f.level {
+			if now, ok := at(f.index); ok && now.level == f.level && now.title == f.title {
+				if !hasFold(out, f.index) {
+					out = append(out, f)
+				}
+				continue
+			}
+			changed = true
+			best, same := fold{index: -1}, false
+			all(func(now fold) {
+				if now.level != f.level {
 					return
 				}
-				near := best < 0 || abs(index-f.index) < abs(best-f.index)
+				near := best.index < 0 || abs(now.index-f.index) < abs(best.index-f.index)
 				switch {
-				case t == f.title && (!same || near):
-					best, same, title = index, true, t
-				case !same && index == f.index:
-					best, title = index, t
+				case now.title == f.title && (!same || near):
+					best, same = now, true
+				case !same && now.index == f.index:
+					best = now
 				}
 			})
-			if best >= 0 {
-				out = append(out, fold{best, f.level, title})
+			if best.index >= 0 && !hasFold(out, best.index) {
+				out = append(out, best)
 			}
 		}
 		return out
 	}
-	s.folded = match(s.folded, func(yield func(int, int, string)) {
-		for i, level := range s.headings {
-			yield(i, level, s.titles[i])
+	if len(s.folded) > 0 {
+		s.folded = match(s.folded, s.heading, func(yield func(fold)) {
+			for _, h := range s.headings {
+				yield(h)
+			}
+		})
+	}
+	if len(s.opened)+len(s.drawn) > 0 {
+		at := func(i int) (fold, bool) {
+			g := s.group(i)
+			if g == nil || g.kind != standDiagram || g.first != i {
+				return fold{}, false
+			}
+			return fold{i, 0, g.source}, true
 		}
-	})
-	diagrams := func(yield func(int, int, string)) {
-		var at []int
-		for i, g := range s.groups {
-			if g.kind == standDiagram && g.first == i {
-				at = append(at, i)
+		all := func(yield func(fold)) {
+			for _, g := range s.groups {
+				if g.kind == standDiagram {
+					yield(fold{g.first, 0, g.source})
+				}
 			}
 		}
-		slices.Sort(at)
-		for _, i := range at {
-			yield(i, 0, s.groups[i].source)
-		}
+		s.opened = match(s.opened, at, all)
+		s.drawn = match(s.drawn, at, all)
 	}
-	s.opened = match(s.opened, diagrams)
-	s.drawn = match(s.drawn, diagrams)
-	s.toggled = match(s.toggled, func(yield func(int, int, string)) {
-		for _, g := range s.details {
-			yield(g.first, 0, g.title)
-		}
-	})
+	if len(s.toggled) > 0 {
+		s.toggled = match(s.toggled, func(i int) (fold, bool) {
+			g := s.group(i)
+			if g == nil || g.kind != standDetails || g.first != i {
+				return fold{}, false
+			}
+			return fold{i, 0, g.title}, true
+		}, func(yield func(fold)) {
+			for _, g := range s.details {
+				yield(fold{g.first, 0, g.title})
+			}
+		})
+	}
+	return changed
 }
 
 func abs(v int) int { return max(v, -v) }
 
-// paragraphAt returns the paragraph of rune i.
-func (s *standsState) paragraphAt(i int) int {
-	p, found := slices.BinarySearch(s.starts, i)
-	if found {
-		return p
+// groupFrom returns the first of the diagrams and players that ends at
+// paragraph i or after it.
+func (s *standsState) groupFrom(i int) int {
+	return sort.Search(len(s.groups), func(k int) bool { return s.groups[k].last >= i })
+}
+
+// group returns what paragraph i is of that stands for its text: a diagram, a
+// player, or the summary or the closing tag of a <details>.
+func (s *standsState) group(i int) *standGroup {
+	if k := s.groupFrom(i); k < len(s.groups) && s.groups[k].first <= i {
+		return s.groups[k]
 	}
-	return max(p-1, 0)
+	if k := sort.Search(len(s.details), func(k int) bool { return s.details[k].first > i }) - 1; k >= 0 && i <= s.details[k].last {
+		return s.details[k]
+	}
+	return s.closes[i]
+}
+
+// heading returns the heading paragraph i is.
+func (s *standsState) heading(i int) (fold, bool) {
+	k := s.headingFrom(i)
+	if k < len(s.headings) && s.headings[k].index == i {
+		return s.headings[k], true
+	}
+	return fold{}, false
+}
+
+func (s *standsState) headingFrom(i int) int {
+	return sort.Search(len(s.headings), func(k int) bool { return s.headings[k].index >= i })
 }
 
 // sectionEnd returns the last paragraph of the section of the heading at i.
 func (s *standsState) sectionEnd(i int) int {
-	j := i
-	for j+1 < len(s.starts) {
-		if level, ok := s.headings[j+1]; ok && level <= s.headings[i] {
-			break
+	k := s.headingFrom(i)
+	for j := k + 1; j < len(s.headings); j++ {
+		if s.headings[j].level <= s.headings[k].level {
+			return s.headings[j].index - 1
 		}
-		j++
 	}
-	return j
+	return s.count() - 1
 }
 
 func (s *standsState) isFolded(i int) bool {
-	for _, f := range s.folded {
-		if f.index == i && f.level > 0 {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(s.folded, func(f fold) bool { return f.index == i && f.level > 0 })
 }
 
 func (s *standsState) isOpen(g *standGroup) bool {
-	open := g.open
-	for _, f := range s.toggled {
-		if f.index == g.first {
-			return !open
-		}
+	return g.open != hasFold(s.toggled, g.first)
+}
+
+// spanAt returns which of spans, in order, holds paragraph i.
+func spanAt(spans []paraSpan, i int) (paraSpan, bool) {
+	k := sort.Search(len(spans), func(k int) bool { return spans[k].last >= i })
+	if k < len(spans) && spans[k].first <= i {
+		return spans[k], true
 	}
-	return open
+	return paraSpan{}, false
+}
+
+func (s *standsState) isHidden(i int) bool {
+	_, ok := spanAt(s.hidden, i)
+	return ok
 }
 
 func (state *editorState) hideFolded() {
 	s := &state.stands
-	s.hidden = append(s.hidden[:0], make([]bool, len(s.starts))...)
+	s.hidden, s.joined = s.hidden[:0], s.joined[:0]
 	for _, f := range s.folded {
-		for i := f.index + 1; i <= s.sectionEnd(f.index); i++ {
-			s.hidden[i] = true
+		end := s.sectionEnd(f.index)
+		s.joined = append(s.joined, paraSpan{f.index, end})
+		if end > f.index {
+			s.hidden = append(s.hidden, paraSpan{f.index + 1, end})
 		}
 	}
 	for _, g := range s.details {
+		s.joined = append(s.joined, paraSpan{g.first, g.close})
 		if !s.isOpen(g) {
-			for i := g.first + 1; i <= g.close; i++ {
-				s.hidden[i] = true
-			}
+			s.hidden = append(s.hidden, paraSpan{g.first + 1, g.close})
 		}
 	}
+	s.hidden, s.joined = mergeSpans(s.hidden), mergeSpans(s.joined)
+}
+
+// mergeSpans puts spans in order, those that overlap made one.
+func mergeSpans(spans []paraSpan) []paraSpan {
+	slices.SortFunc(spans, func(a, b paraSpan) int { return a.first - b.first })
+	out := spans[:0]
+	for _, v := range spans {
+		if n := len(out); n > 0 && v.first <= out[n-1].last {
+			out[n-1].last = max(out[n-1].last, v.last)
+			continue
+		}
+		out = append(out, v)
+	}
+	return out
 }
 
 // foldable returns whether paragraph i opens something that folds: a heading
 // with a section, or a <details>.
 func (s *standsState) foldable(i int) bool {
-	if _, ok := s.headings[i]; ok {
-		return s.sectionEnd(i) > i
+	if h, ok := s.heading(i); ok {
+		next, ok := s.heading(i + 1)
+		return i+1 < s.count() && (!ok || next.level > h.level)
 	}
-	g := s.groups[i]
+	g := s.group(i)
 	return g != nil && g.kind == standDetails && g.first == i
 }
 
@@ -376,18 +599,18 @@ func (state *editorState) toggleFold(i int) {
 		return append(list, f)
 	}
 	last := i
-	if level, ok := s.headings[i]; ok {
-		s.folded = flip(s.folded, fold{i, level, s.titles[i]})
+	if h, ok := s.heading(i); ok {
+		s.folded = flip(s.folded, h)
 		last = s.sectionEnd(i)
 	} else {
-		g := s.groups[i]
+		g := s.group(i)
 		s.toggled = flip(s.toggled, fold{i, 0, g.title})
 		last = g.close
 	}
 	state.hideFolded()
 	anchor, caret := state.doc.Selection()
-	if i+1 < len(s.hidden) && s.hidden[i+1] && max(anchor, caret) > s.ends[i] && min(anchor, caret) <= s.ends[last] {
-		state.doc.SetSelection(s.ends[i], s.ends[i])
+	if s.isHidden(i+1) && max(anchor, caret) > s.end(i) && min(anchor, caret) <= s.end(last) {
+		state.doc.SetSelection(s.end(i), s.end(i))
 	}
 	state.respan()
 	state.invalidate()
@@ -401,16 +624,16 @@ func (state *editorState) unfoldAt() {
 		return
 	}
 	s := state.indexStands()
-	p := s.paragraphAt(caret)
-	if p >= len(s.hidden) || !s.hidden[p] {
+	p := s.at(caret)
+	if !s.isHidden(p) {
 		return
 	}
-	for _, f := range append([]fold(nil), s.folded...) {
+	for _, f := range slices.Clone(s.folded) {
 		if p > f.index && p <= s.sectionEnd(f.index) {
 			state.toggleFold(f.index)
 		}
 	}
-	for _, g := range s.details {
+	for _, g := range slices.Clone(s.details) {
 		if p > g.first && p <= g.close && !s.isOpen(g) {
 			state.toggleFold(g.first)
 		}
@@ -425,19 +648,19 @@ func (state *editorState) editing(first, last int) bool {
 	}
 	anchor, caret := state.doc.Selection()
 	s := &state.stands
-	return min(anchor, caret) >= s.starts[first] && max(anchor, caret) <= s.ends[last]
+	return min(anchor, caret) >= s.start(first) && max(anchor, caret) <= s.end(last)
 }
 
 // stand is the editor's EditorOptions.Stand.
 func (state *editorState) stand(p int, width float32) (richtext.Stand, bool) {
 	s := state.indexStands()
-	if p >= len(s.hidden) {
+	if p >= s.count() {
 		return richtext.Stand{}, false
 	}
-	if s.hidden[p] {
+	if s.isHidden(p) {
 		return richtext.Stand{}, true
 	}
-	g := s.groups[p]
+	g := s.group(p)
 	if g == nil {
 		return richtext.Stand{}, false
 	}
@@ -511,7 +734,7 @@ func (state *editorState) sourceOpen(g *standGroup) bool {
 // place of its source.
 func (state *editorState) showsDiagram(p int) bool {
 	s := state.indexStands()
-	g := s.groups[p]
+	g := s.group(p)
 	return g != nil && g.kind == standDiagram && hasFold(s.drawn, g.first) &&
 		(state.readOnly || !hasFold(s.opened, g.first))
 }
@@ -520,7 +743,7 @@ func (state *editorState) showsDiagram(p int) bool {
 // at its start.
 func (state *editorState) editDiagram(first int) {
 	s := state.indexStands()
-	g := s.groups[first]
+	g := s.group(first)
 	if state.readOnly || g == nil || g.kind != standDiagram {
 		return
 	}
@@ -529,7 +752,7 @@ func (state *editorState) editDiagram(first int) {
 	}
 	state.respan()
 	state.invalidate()
-	state.doc.SetSelection(s.starts[first], s.starts[first])
+	state.doc.SetSelection(s.start(first), s.start(first))
 	state.text.Focus()
 }
 
@@ -537,7 +760,7 @@ func (state *editorState) editDiagram(first int) {
 // taken out of it. A source that cannot be drawn says why there.
 func (state *editorState) renderDiagram(first int) {
 	s := state.indexStands()
-	g := s.groups[first]
+	g := s.group(first)
 	if g == nil || g.kind != standDiagram {
 		return
 	}
@@ -546,13 +769,13 @@ func (state *editorState) renderDiagram(first int) {
 		s.drawn = append(s.drawn, fold{first, 0, g.source})
 	}
 	anchor, caret := state.doc.Selection()
-	if max(anchor, caret) >= s.starts[first] && min(anchor, caret) <= s.ends[g.last] {
-		at := s.starts[first]
+	if max(anchor, caret) >= s.start(first) && min(anchor, caret) <= s.end(g.last) {
+		at := s.start(first)
 		switch {
-		case g.last+1 < len(s.starts):
-			at = s.starts[g.last+1]
+		case g.last+1 < s.count():
+			at = s.start(g.last + 1)
 		case first > 0:
-			at = s.ends[first-1]
+			at = s.end(first - 1)
 		}
 		state.doc.SetSelection(at, at)
 	}

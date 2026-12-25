@@ -33,11 +33,11 @@ func buildFoldButtons(doc *Document, state *editorState, host ui.Element) func(y
 		var out []foldButton
 		for _, box := range boxes {
 			i := box.Index
-			if _, heading := s.headings[i]; !heading || box.Height <= 0 || !s.foldable(i) {
+			if _, heading := s.heading(i); !heading || box.Height <= 0 || !s.foldable(i) {
 				continue
 			}
 			folded := s.isFolded(i)
-			if folded || y >= box.Top && y <= box.Top+box.Height || caret >= s.starts[i] && caret <= s.ends[i] {
+			if folded || y >= box.Top && y <= box.Top+box.Height || caret >= s.start(i) && caret <= s.end(i) {
 				out = append(out, foldButton{i, box.Top + (box.Height-foldButtonSize)/2, folded})
 			}
 		}

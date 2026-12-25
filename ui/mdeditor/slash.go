@@ -183,26 +183,33 @@ func applySlashEdit(e *richtext.Edit, item SlashItem, anchor, caret int, attrs r
 			e.ReplaceString(anchor, caret, "", attrs)
 		}
 		e.FormatParagraphs(anchor, anchor, func(p *richtext.ParagraphStyle) {
-			*p = richtext.ParagraphStyle{Rule: true, ID: p.ID}
+			id := p.ID
+			*p = contextOf(*p)
+			p.Rule, p.ID = true, id
 		})
 		e.ReplaceString(anchor, anchor, "\n", attrs)
 		e.FormatParagraphs(anchor+1, anchor+1, func(p *richtext.ParagraphStyle) {
-			*p = richtext.ParagraphStyle{ID: p.ID}
+			id := p.ID
+			*p = contextOf(*p)
+			p.ID = id
 		})
 		anchor++
 	default:
 		if anchor != caret {
 			e.ReplaceString(anchor, caret, "", attrs)
 		}
-		e.FormatParagraphs(anchor, anchor, func(p *richtext.ParagraphStyle) {
-			setSlashStyle(item, p)
-		})
+		p := e.Text().ParagraphAt(anchor)
+		turnInto(e, p, p+1, item)
 	}
 	e.Select(anchor, anchor)
 }
 
+// setSlashStyle makes p of item's kind, under the same item and in the same
+// quotation as it was.
 func setSlashStyle(item SlashItem, p *richtext.ParagraphStyle) {
-	*p = richtext.ParagraphStyle{ID: p.ID}
+	old := *p
+	*p = contextOf(old)
+	p.ID = old.ID
 	switch item.Kind {
 	case SlashHeading:
 		p.Heading = max(1, min(item.Level, 6))
@@ -211,13 +218,14 @@ func setSlashStyle(item SlashItem, p *richtext.ParagraphStyle) {
 	case SlashNumbered:
 		p.List = richtext.Numbers
 	case SlashTask:
-		p.List = richtext.Tasks
+		p.List, p.Checked = richtext.Tasks, old.Checked
 	case SlashQuote:
-		p.Quote = true
+		p.Quote, p.QuoteDepth, p.Callout = true, old.QuoteDepth, ""
 	case SlashCode:
 		p.CodeBlock, p.CodeInfo = true, item.Language
 	case SlashCallout:
-		p.Quote, p.Callout = true, item.Callout
+		// GitHub has alerts at the top level alone.
+		*p = richtext.ParagraphStyle{ID: old.ID, Quote: true, Callout: item.Callout}
 	}
 }
 

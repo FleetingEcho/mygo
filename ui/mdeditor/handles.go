@@ -1,6 +1,7 @@
 package mdeditor
 
 import (
+	"math"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -38,6 +39,11 @@ type handleState struct {
 	// dropAt is where a block dragged would go, as the top of a line, or
 	// less than zero.
 	dropAt *ui.Signal[float32]
+	// dropLeft is where the line starts, which shows the level the block would
+	// take, and pressX where in the window the press of the drag was: the
+	// pointer going sideways from there nests the block.
+	dropLeft *ui.Signal[float32]
+	pressX   float32
 	// dragY is where a drag is in the editor, and scrolling stops the timer
 	// of its scroll past the top or the bottom.
 	dragY     float32
@@ -67,7 +73,9 @@ func buildHandles(doc *Document, state *editorState, opts Options, host ui.Eleme
 		blockMenu:  ui.NewSignal(false).OwnedWrite(),
 		insertMenu: ui.NewSignal(false).OwnedWrite(),
 		dropAt:     ui.NewSignal(float32(-1)).OwnedWrite(),
+		dropLeft:   ui.NewSignal(float32(0)).OwnedWrite(),
 	}
+	state.handles = h
 	blocks := func() []block { return state.shownBlocks(g.boxes.Peek()) }
 	// An open menu, a table's too, leaves the controls where they are.
 	frozen := func() bool { return h.blockMenu.Peek() || h.insertMenu.Peek() || ui.Untrack(state.c.PopoverMenuOpen) }
@@ -155,10 +163,28 @@ func buildHandles(doc *Document, state *editorState, opts Options, host ui.Eleme
 		}
 		h.scrolling = state.c.After(dragScrollEvery, step)
 	}
-	over := func(at ui.Point) {
+	// place returns where v goes, dropped at a point of the window: before
+	// which paragraph, at the level the pointer went to by whole steps.
+	place := func(v blockDrag, at ui.Point) (gap, level int, ok bool) {
+		gap = blockGap(blocks(), at.Y-host.Bounds().Y)
+		if gap > v.Block.Index && gap < v.Block.End {
+			return 0, 0, false // within itself
+		}
+		s := state.indexStands()
+		if v.Block.End > s.count() {
+			return 0, 0, false
+		}
+		want := v.Level + int(math.Round(float64((at.X-h.pressX)/state.levelWidth())))
+		return gap, s.level(gap, v.Block.Style, paraSpan{v.Block.Index, v.Block.End - 1}, max(want, 0), v.Height), true
+	}
+	over := func(v blockDrag, at ui.Point) {
 		h.dragY = at.Y - host.Bounds().Y
-		shown := blocks()
-		h.dropAt.Set(dropLine(g.boxes.Peek(), blockGap(shown, h.dragY), g.view.Peek().Height))
+		if gap, level, ok := place(v, at); ok {
+			h.dropLeft.Set(state.levelWidth() * float32(level))
+			h.dropAt.Set(dropLine(g.boxes.Peek(), gap, g.view.Peek().Height))
+		} else {
+			h.dropAt.Set(-1)
+		}
 		if h.scrolling == nil {
 			step()
 		}
@@ -169,16 +195,17 @@ func buildHandles(doc *Document, state *editorState, opts Options, host ui.Eleme
 	}
 	// A block is dropped on the text or on the gutter beside it.
 	takeDrops := func(el ui.Element) {
-		el.OnDragMove(func(_ blockDrag, at ui.Point) { over(at) }).
+		el.OnDragMove(over).
 			OnDragOver(func(_ blockDrag, in bool) {
 				if !in {
 					leave()
 				}
 			}).
 			OnDrop(func(v blockDrag, at ui.Point) {
-				y := at.Y - host.Bounds().Y
 				leave()
-				moveBlock(doc, v.Block, blockGap(blocks(), y))
+				if gap, level, ok := place(v, at); ok {
+					state.moveSpan(v.Block, gap, level)
+				}
 			})
 	}
 	takeDrops(host)
@@ -214,7 +241,7 @@ func buildHandles(doc *Document, state *editorState, opts Options, host ui.Eleme
 		})
 	})
 	ui.Show(func() bool { return h.dropAt.Get() >= 0 }, func() {
-		ui.Box().PassThrough(true).Style(style.Position(style.Absolute), style.Left(0), style.Right(0),
+		ui.Box().PassThrough(true).Style(style.Position(style.Absolute), style.Left(h.dropLeft.Get), style.Right(0),
 			style.Top(func() float32 { return h.dropAt.Get() }), style.Height(2), style.Background(style.Palette.Accent))
 	})
 	return move
@@ -223,7 +250,16 @@ func buildHandles(doc *Document, state *editorState, opts Options, host ui.Eleme
 func buildBlockMenu(doc *Document, state *editorState, h *handleState, selected *ui.Memo[handleAt]) {
 	msg := state.m()
 	grip := blockHandleButton("⋮⋮", msg.BlockMenu, msg.BlockMenuTip)
-	grip.DragFrom(func() any { return blockDrag{Block: state.selectionSpan(selected.Peek().block)} })
+	grip.ObserveInput(func(ev ui.InputEvent) {
+		if ev.Kind == ui.InputPointerDown {
+			h.pressX = grip.Bounds().X + ev.X
+		}
+	})
+	grip.DragFrom(func() any {
+		b := state.selectionSpan(selected.Peek().block)
+		level, height := state.indexStands().branches(b.Index, b.End)
+		return blockDrag{Block: b, Level: level, Height: height}
+	})
 	grip.OnClick(func() {
 		h.menuBlock = state.selectionSpan(selected.Peek().block)
 		h.blockMenu.Set(true)
@@ -239,17 +275,14 @@ func blockMenu(m *ui.Menu, doc *Document, state *editorState, target block) {
 	colorsMenu(m, msg, func(text bool, color style.Color) { setBlockColor(doc, target, text, color) })
 	m.Submenu(msg.BlockTurnInto, func(m *ui.Menu) {
 		for _, item := range msg.Blocks[:min(len(msg.Blocks), 9)] {
-			m.Item(item.Title).OnClick(func() { applyItemToBlock(doc, target, item) })
+			m.Item(item.Title).OnClick(func() { state.turnBlocks(target, item) })
 		}
 	})
 	m.Item(msg.ResetFormatting).OnClick(func() { resetBlockFormatting(doc, target) })
 	m.Separator()
 	m.Item(msg.DuplicateNode).Shortcut(ui.Cmd, ui.KeyD).OnClick(func() { duplicateBlock(doc, target) })
 	m.Item(msg.CopyToClipboard).Shortcut(ui.Cmd, ui.KeyC).OnClick(func() {
-		paragraphs := paragraphList(doc.Text())
-		if target.Index >= 0 && target.End <= len(paragraphs) {
-			state.c.WriteClipboard(richtext.TextOf(paragraphs[target.Index:target.End]...).Markdown())
-		}
+		state.c.WriteClipboard(doc.Text().SliceParagraphs(target.Index, target.End).Markdown())
 	})
 	if target.Style.ID != "" {
 		m.Item(msg.CopyAnchorLink).OnClick(func() { state.c.WriteClipboard("#" + target.Style.ID) })
@@ -268,8 +301,8 @@ func buildInsertMenu(doc *Document, state *editorState, opts Options, h *handleS
 	var target block
 	blockHandleButton("+", state.m().InsertBlockBelow, state.m().InsertBlockBelow).Disabled(len(items) == 0).
 		PopoverMenuButton(func(m *ui.Menu) {
-			target, snapshot = selected.Peek().block, ui.Untrack(doc.Text)
-			h.menuBlock = target
+			h.menuBlock, snapshot = selected.Peek().block, ui.Untrack(doc.Text)
+			target = state.indexStands().branch(h.menuBlock)
 			for _, item := range items {
 				m.Item(item.Title).Subtitle(item.Description).Disabled(item.Kind == SlashImage && state.imagePicker == nil).OnClick(func() {
 					below := target
@@ -304,11 +337,37 @@ func blockLineHeight(paragraph richtext.ParagraphStyle, size, lineHeight float32
 	return ui.ShapeText("Ag", style.Of(style.FontSize(size), style.LineHeight(lineHeight)), 0).Height
 }
 
-func applyItemToBlock(doc *Document, target block, item SlashItem) {
-	doc.Edit(func(e *richtext.Edit) {
-		e.FormatParagraphs(target.Start, target.EndAt, func(p *richtext.ParagraphStyle) { setSlashStyle(item, p) })
+// turnBlocks makes the blocks of target of item's kind, and leaves what they
+// hold as it is.
+func (state *editorState) turnBlocks(target block, item SlashItem) {
+	s := state.indexStands()
+	roots := s.roots(target)
+	for i := range roots {
+		// A folded section stays what it is under its heading.
+		if s.isFolded(roots[i].Index) {
+			roots[i].End = roots[i].Index + 1
+		}
+	}
+	state.doc.Edit(func(e *richtext.Edit) {
+		// Those next to each other together, from the last.
+		for i := len(roots) - 1; i >= 0; i-- {
+			end := roots[i].End
+			for i > 0 && roots[i-1].End == roots[i].Index {
+				i--
+			}
+			turnInto(e, roots[i].Index, end, item)
+		}
 		e.Select(target.Start, target.Start)
 	})
+}
+
+// levelWidth is how far a level of a list goes to the right, in DIPs.
+func (state *editorState) levelWidth() float32 {
+	ems := richtext.DefaultTheme().Indent
+	if theme := state.opts.Theme; theme != nil && theme.RichText != nil && theme.RichText.Indent > 0 {
+		ems = theme.RichText.Indent
+	}
+	return max(1, state.fontSize(state.doc)*ems)
 }
 
 // dropLine is where the line of a drop before block gap goes.

@@ -36,12 +36,12 @@ func editorKeymap(doc *Document, state *editorState, readOnly bool) func(ui.Key,
 		if key == ui.KeyEnter && mods == ui.Cmd {
 			_, caret := doc.Selection()
 			s := state.indexStands()
-			p := s.paragraphAt(caret)
+			p := s.at(caret)
 			if s.foldable(p) {
 				state.toggleFold(p)
 				return true
 			}
-			if g := s.groups[p]; g != nil && g.kind == standDetails {
+			if g := s.group(p); g != nil && g.kind == standDetails {
 				state.toggleFold(g.first)
 				return true
 			}
