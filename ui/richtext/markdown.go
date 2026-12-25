@@ -800,6 +800,13 @@ func renderRuns(runs []Run, html map[delimKey]bool) (string, []delim) {
 			trail = r.Text[len(lead)+len(core):]
 		}
 		want := marksOf(r.Attributes)
+		page := ""
+		if (i == 0 || runs[i-1].Attributes.Link != r.Attributes.Link) && (i+1 == len(runs) || runs[i+1].Attributes.Link != r.Attributes.Link) {
+			// The whole of a link to a page: its brackets are its mark.
+			if page = wikiMarkdown(r); page != "" {
+				want = want[1:]
+			}
+		}
 		k := 0
 		for k < len(open) && k < len(want) && open[k].mark == want[k] {
 			k++
@@ -822,7 +829,9 @@ func renderRuns(runs []Run, html map[delimKey]bool) (string, []delim) {
 			open = append(open, opened{m, key, b.Len()})
 			b.WriteString(m.open(html[key]))
 		}
-		if r.Attributes.Code {
+		if page != "" {
+			b.WriteString(page)
+		} else if r.Attributes.Code {
 			b.WriteString(codeSpan(core))
 		} else {
 			s := escapeMarkdown(core)
@@ -1179,7 +1188,9 @@ func writeMarkdownImage(b *strings.Builder, at *Attachment, link string) {
 	if link != "" {
 		b.WriteString("[")
 	}
-	if at.asHTML() {
+	if inside, ok := WikiTarget(at.URL); ok && at.Name == "" && at.Title == "" && !at.asHTML() && wikiName(inside) {
+		b.WriteString("![[" + inside + "]]")
+	} else if at.asHTML() {
 		writeHTMLImage(b, at, "")
 	} else {
 		b.WriteString("![" + escapeMarkdown(at.Name) + "](" + markdownURL(at.URL))

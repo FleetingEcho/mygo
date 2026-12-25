@@ -157,6 +157,7 @@ type editorState struct {
 	sourceEditor         *sourceEditor
 	stats                statsState
 	emoji                emojiState
+	completion           completionState
 	find                 findState
 	objects              objectState
 	geometry             geometry
@@ -186,6 +187,7 @@ func newState(doc *Document, opts Options) *editorState {
 		linkURL:  ui.NewSignal("").OwnedWrite(),
 		zoom:     1, slashSuppressed: -1, slashAnchor: -1,
 		emoji:       emojiState{suppressed: -1, anchor: -1},
+		completion:  completionState{suppressed: -1, anchor: -1},
 		imagePicker: opts.ImagePicker, imageStore: opts.ImageStore, fileStore: opts.FileStore,
 		openLocal: opts.OpenLocalLink, msg: opts.Messages.messages(),
 		downloadMarkdown: opts.DownloadMarkdown, downloadImage: opts.DownloadImage,
@@ -390,6 +392,7 @@ func (state *editorState) updateCompletions() {
 	if state.mode() != modeText {
 		closeSlash(state)
 		closeEmoji(state)
+		closeCompletion(state)
 		return
 	}
 	doc := state.doc
@@ -398,7 +401,12 @@ func (state *editorState) updateCompletions() {
 	} else {
 		closeSlash(state)
 	}
-	if !state.opts.NoEmoji && !state.readOnly && !state.slashOpen {
+	if len(state.opts.Completers) > 0 && !state.readOnly && !state.slashOpen {
+		updateCompletion(doc, state)
+	} else {
+		closeCompletion(state)
+	}
+	if !state.opts.NoEmoji && !state.readOnly && !state.slashOpen && !state.completion.open {
 		updateEmoji(doc, state)
 	} else {
 		closeEmoji(state)
@@ -496,6 +504,9 @@ func buildText(state *editorState, key textKey) {
 					})
 					if !opts.ReadOnly {
 						buildSlashMenu(doc, state)
+						if len(opts.Completers) > 0 {
+							buildCompletionMenu(doc, state)
+						}
 						buildEmojiMenu(doc, state)
 						buildTableActions(doc, state, opts)
 						buildCaretLink(doc, state)
@@ -593,6 +604,7 @@ func defaultTextTheme(t *ui.Theme) *richtext.Theme {
 // web and mail addresses open with the system, others as the app does.
 func openClicked(doc *Document, state *editorState, link string) {
 	switch {
+	case openPage(doc, state, link):
 	case strings.HasPrefix(link, "#"):
 		followAnchor(doc, state, link)
 	case ui.SafeToOpen(link):

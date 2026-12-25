@@ -117,7 +117,8 @@ type MarkdownOptions struct {
 	PreserveSoftBreaks bool
 	// Extensions reads a document to be edited and written back. Math between
 	// dollar signs, footnotes and [TOC] are objects (Attachment.Kind), which
-	// an editor draws with EditorOptions.Object. Front matter and HTML that
+	// an editor draws with EditorOptions.Object. [[Page]] is a link to the
+	// page of that name (WikiLink). Front matter and HTML that
 	// the text cannot show are kept as their source (ParagraphStyle.Verbatim,
 	// HTMLObject), and a hard line break stays in its paragraph, as a line
 	// separator (U+2028). Without it, math and [TOC] stay as written, a
@@ -135,7 +136,7 @@ func ParseMarkdownWith(s string, o MarkdownOptions) Text {
 	return readMarkdown(s, o)
 }
 
-const extendedExtensions = markdownExtensions | parser.ExtMath | parser.ExtDollarMath | parser.ExtDollarsOnly | parser.ExtLooseFootnotes | parser.ExtFrontmatter
+const extendedExtensions = markdownExtensions | parser.ExtMath | parser.ExtDollarMath | parser.ExtDollarsOnly | parser.ExtLooseFootnotes | parser.ExtFrontmatter | parser.ExtWikiLinks
 
 func (o MarkdownOptions) extensions() parser.Extensions {
 	if o.MDX {
@@ -186,6 +187,12 @@ func hasObjects(runs []Run) bool {
 	for _, r := range runs {
 		if a := r.Attributes.Attachment; a != nil && a.Kind != ImageObject {
 			return true
+		} else if _, wiki := WikiTarget(r.Attributes.Link); wiki {
+			return true
+		} else if a != nil {
+			if _, wiki = WikiTarget(a.URL); wiki {
+				return true
+			}
 		}
 	}
 	return false
