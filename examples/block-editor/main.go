@@ -126,8 +126,9 @@ func editor(f file, publish func(file), fullScreen func(bool)) {
 		ImagePicker: pickPhoto(f.base), ImageBase: f.base,
 		Media: openMedia(f.base), RemoteMedia: true, FullScreen: fullScreen,
 		Preset: mdeditor.Notion, Binding: binding, SourceMode: true, StatusBar: true,
-		Spelling: spelling,
-		OnError:  func(err error) { notice.Set(err.Error()) },
+		Spelling:    spelling,
+		CompareText: textOrder(ui.Current().Locale()),
+		OnError:     func(err error) { notice.Set(err.Error()) },
 		OnChange: func() {
 			f.text, f.err = binding.Snapshot()
 			if f.err != nil {
@@ -140,7 +141,8 @@ func editor(f file, publish func(file), fullScreen func(bool)) {
 	}
 	if strings.HasPrefix(ui.Current().Locale(), "zh") {
 		options.Messages = &mdeditor.Messages{Settings: "设置", Done: "完成", Cancel: "取消", FocusMode: "专注模式", TypewriterMode: "打字机模式", GoToHeading: "跳转到标题", SearchHeadings: "搜索标题", NoMatchingHeadings: "没有匹配的标题", GoBack: "返回", GoForward: "前进", PreviewImage: "预览图片", PreviousImage: "上一张", NextImage: "下一张", ClosePreview: "关闭预览", ZoomIn: "放大", ZoomOut: "缩小", ResetZoom: "重置缩放", EditDiagram: "编辑", RenderDiagram: "渲染", PlayMedia: "播放", PauseMedia: "暂停", SeekMedia: "进度", PlaybackSpeed: "倍速", MuteMedia: "静音", UnmuteMedia: "取消静音", VolumeMedia: "音量", FullScreenMedia: "全屏", ExitFullScreen: "退出全屏", LoopMedia: "循环播放", PlayRemoteMedia: "播放来自 %s 的内容",
-			LinkPreview: "链接预览", CopyLink: "复制链接", EditLink: "编辑链接", RemoveLink: "移除链接", NoSuchHeading: "没有对应的标题", CheckSpelling: "检查拼写", IgnoreWord: "忽略", LearnWord: "添加到词典", NoSuggestions: "没有建议"}
+			LinkPreview: "链接预览", CopyLink: "复制链接", EditLink: "编辑链接", RemoveLink: "移除链接", NoSuchHeading: "没有对应的标题", CheckSpelling: "检查拼写", IgnoreWord: "忽略", LearnWord: "添加到词典", NoSuggestions: "没有建议",
+			SortAscending: "升序排序", SortDescending: "降序排序"}
 	}
 	addCommands(&options, doc, f.base, func(path string) error {
 		_, err := documents.Open(path)
@@ -278,6 +280,8 @@ func main() {
 		},
 		Autosave: mygo.AutosaveOff, AskOnQuit: true,
 	})
+	mygo.App.WhenReady(func() { setMenu(mygo.App.Locale()) })
+	mygo.App.OnLocaleChanged(setMenu)
 	if err := mygo.App.Run(); err != nil {
 		log.Print(err)
 	}

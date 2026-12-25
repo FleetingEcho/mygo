@@ -36,6 +36,8 @@ A test name identifies automated coverage. Items marked **manual** or
 | Overflow | Pan a wide table using a trackpad or Shift + wheel. Move to the last cell and back. | `TestTableHorizontalScroll` |
 | Spreadsheet paste | Paste a tab-separated grid inside a table. Preserve empty cells, extend rows and columns, then undo once. | `TestSpreadsheetPaste`, `TestPasteCellsKeepsUnselectedColumns` |
 | Row and column reordering | Drag rows or columns as units. Move alignment with each column and undo in one step. | `TestDragTableRowsAndColumns` |
+| Sorting | Sort a column of prices from a cell's menu, then undo once. The header and empty cells keep their places. | `TestSortFromTableActions` |
+| Export | Export a document with a picture, a diagram and footnotes as HTML and as PDF. Open both without a network. | `TestExportHTML`, `TestExportHostile`, `TestPrintPDF` (with `MYGO_E2E=1`); macOS and Linux **manual** |
 | Multi-block selection | Select several adjacent blocks and duplicate, move or delete them together. | `TestSelectBlocks` |
 | Diagrams | Edit a Mermaid diagram with its button, then Render it. | `TestDiagramStandsForItsSource` |
 | Video and audio | Open a document with a local video. It stays paused until played. | `TestMediaPlayers`; decoding by the system **manual** |
@@ -152,6 +154,50 @@ Drag the vertical mark at the left of a body row to move that row.
 The accent line shows where the item will land. Escape or dropping outside
 the table cancels the move. The header stays first. Column alignment moves
 with the cells. Manually set widths belong to positions in the view.
+
+## Sorting tables
+
+Sort ascending and Sort descending, among a table's actions, order the body
+rows by the caret's column. The header stays first, empty cells go last, and
+equal rows keep their order. Columns of numbers sort by value, with signs,
+separators, percents and currencies; other text sorts with the numbers in it by
+value. A table of HTML with merged cells cannot be sorted.
+
+Texts compare by code point, without data for languages in the application.
+Set `Options.CompareText` to order them as a language does. The block editor
+uses `golang.org/x/text/collate`, which sorts Chinese by pinyin:
+
+```go
+options.CompareText = collate.New(language.Make(locale), collate.IgnoreCase).CompareString
+```
+
+## Export
+
+`Document.ExportHTML` returns the document as one page of HTML with its style
+sheet, light or dark, and rules for paper. It has no scripts. Contents and
+links go to headings, footnotes link both ways, code is colored, and Mermaid
+diagrams are SVG. Math is its TeX source. Front matter is left out.
+
+```go
+page := doc.ExportHTML(mdeditor.ExportOptions{
+    Name: "Notes", // the title when no heading gives one
+    Image: func(name string) ([]byte, bool) {
+        data, err := root.ReadFile(filepath.FromSlash(name)) // an *os.Root of the document's folder
+        return data, err == nil
+    },
+})
+```
+
+HTML in the document is kept to an allow-list: no scripts, handlers, styles,
+frames or forms, and no addresses but web, mail, phone and relative ones.
+Pictures `Image` reads go into the page; others stay references. A `[[note]]`
+is plain text unless `Page` gives its address. With a large document, take
+`doc.Text()` on the main thread and call `mdeditor.ExportHTML` on another
+goroutine.
+
+`Print` makes a page that loads nothing, for a PDF. The block editor's
+File > Export prints it in a hidden window with `Page.PrintToPDF`, on Windows,
+macOS and Linux. Videos and pictures of the web then show their names.
 
 ## Cell ranges, writing modes and navigation
 

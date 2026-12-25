@@ -19,14 +19,14 @@ func series(i int) style.Color { return seriesColors[i%len(seriesColors)] }
 
 // drawWedge fills the slice of a pie: r is the pie's box, and points[0] the
 // angles it goes from and to, in turns clockwise from the top.
-func drawWedge(p *ui.Painter, it *item, x, y float32, fill, edge style.Color) {
+func drawWedge(p *canvas, it *item, x, y float32, fill, edge style.Color) {
 	cx, cy := x+it.r.X+it.r.W/2, y+it.r.Y+it.r.H/2
 	radius := float64(it.r.W / 2)
 	from, to := float64(it.from)*2*math.Pi-math.Pi/2, float64(it.to)*2*math.Pi-math.Pi/2
 	at := func(a float64) (float64, float64) {
 		return float64(cx) + radius*math.Cos(a), float64(cy) + radius*math.Sin(a)
 	}
-	path := new(ui.Path)
+	path := p.newPath()
 	whole := it.to-it.from > 0.999
 	sx, sy := at(from)
 	if whole {
