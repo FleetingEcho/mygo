@@ -14,11 +14,11 @@ A test name identifies automated coverage. Items marked **manual** or
 | Split editing | Edit on the left, then on the right. Both edits reach the file. | `TestBothPanesEditOneFile` |
 | Minimal file changes | Edit the last paragraph of a file with a BOM and CRLF. Undo and compare bytes. | `TestVisualEditAndUndo` |
 | Find and replace | Navigate matches and replace a selection. | `TestFindHighlightsAndNavigates`, `TestFindReplace` |
-| Long documents | Jump between headings and scroll past an image with both panes open. | `TestOutlineFollowsScrollAndShowsAllHeadingsOnHover`, `TestBindingFollowsScrollInEitherPaneAcrossAnImage` |
+| Long documents | Jump between headings and scroll past an image with both panes open. | `TestOutlineFollowsScrollAndNamesTheTickUnderThePointer`, `TestBindingFollowsScrollInEitherPaneAcrossAnImage` |
 | Saving | Edit at random, save after each edit and read the file back. Undo everything and compare bytes. | `TestRandomEditsSaveTheDocument`, `TestEmptyLastBlockIsSaved` |
 | Input methods | Compose Chinese text in a narrow cell, cancel, then commit and undo. Check candidate placement after zooming. | **Manual** |
 | External edits | Change a dirty file in another application, then save, cancel and close. Check both versions before overwriting. | **Manual** |
-| Reading position | Reopen a file after changing the window size. Restore the visible paragraph and caret. | **Planned** |
+| Reading position | Reopen a file after changing the window size. Restore the visible paragraph and caret. | `TestPositionSurvivesSizeAndEdits`, `TestReopening` |
 | Heading folding | Collapse a section through the next heading of equal or higher rank. Keep its source untouched. | `TestHeadingFolds`, `TestFoldedSectionIsOneBlock` |
 | Details blocks | Open a `<details>` block, edit what it holds and fold it again. Keep its source untouched. | `TestDetailsOpen` |
 
@@ -46,6 +46,46 @@ A test name identifies automated coverage. Items marked **manual** or
 | Long documents | Type, select and move blocks in 50,000 paragraphs. The work is that of a short document. | `TestBlockWorkIsLocal` |
 | Diagrams | Edit a Mermaid diagram with its button, then Render it. | `TestDiagramStandsForItsSource` |
 | Video and audio | Open a document with a local video. It stays paused until played. | `TestMediaPlayers`; decoding by the system **manual** |
+
+## Pictures and files
+
+Files dropped go between the blocks where the line shows, and pasted ones at
+the caret, all in one step of undo, in their order. In a list they become items
+of it, and between an item and what it holds they go under the item. A heading,
+a rule and code have them after; a cell of a table takes them in its line. They
+follow the text being edited while they are copied, and more files dropped
+meanwhile wait their turn.
+
+| What comes | What is added |
+| --- | --- |
+| A picture, or one on the clipboard | An image |
+| A video or a sound | Its player, alone in its paragraph |
+| Another file | A link |
+| A Markdown file dropped | Opened by `Options.OpenMarkdown`; pasted, a link |
+| A folder | Nothing: the app's store says so |
+
+The app stores files (`Options.ImageStore`, `Options.FileStore`) and reads the
+pictures in view (`Options.LoadImage`), so it decides what a document may name.
+The dialog asks whether to copy files into the document's folder or link them
+where they are, and the settings remember it. Files in that folder already are
+only named. A store returns what it stored along with the error of what it did
+not; `FileError` tells a file's error from the folder's.
+
+`Document.RewriteReferences` changes the addresses a document names, as when its
+folder changes, and `View.Position` and `View.SetPosition` keep the reader's
+place over sizes of the window. The block editor uses both: a document not saved
+yet keeps its files among the app's data, and saving it takes them along. A file
+of the same name with other contents is never overwritten: the new one is
+`name-2.png`.
+
+| Interaction | Check | Coverage |
+| --- | --- | --- |
+| Where files go | Drop files above and below each kind of block, and within an item. | `TestDropGoesBetweenBlocks`, `TestDropWithinAnItem`, `TestDropLine` |
+| Pasting | Paste a screenshot, and files copied in the file manager, in text, lists, tables and code. | `TestPasteGoesToTheCaret`, `TestPastePicture`; each system's clipboard **manual** |
+| While copying | Type, drop more files, then stop. | `TestFilesFollowEditsAndQueue`, `TestStoppingFiles` |
+| Copy or link | Choose each, and not to be asked again. | `TestCopyOrLink`, `TestSettingsAreKept` |
+| What fails | Drop a folder, a file that is gone and one that is fine. The last is added, and no part of a copy stays. | `TestSomeFilesFail`, `TestPartialCopiesGo` |
+| Saving | Paste pictures in a new document and save it, in a folder that has the name too. | `TestSavingTakesFilesAlong` |
 
 ## Links to notes, mentions and commands
 
@@ -224,7 +264,7 @@ macOS and Linux. Videos and pictures of the web then show their names.
   scales previews to at most 2048 pixels per side, and loads up to eight
   distinct relative images under the document folder on open. It never
   fetches remote URLs or automatically opens absolute paths. See
-  `TestOpenPreviewByDoubleClick`, `TestPreviewImage` and `TestLocalPhoto`.
+  `TestOpenPreviewByDoubleClick`, `TestPreviewImage` and `TestPicturesOfTheFolder`.
 
 ## Folding, diagrams and media
 
