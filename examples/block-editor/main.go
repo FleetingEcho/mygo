@@ -95,6 +95,9 @@ func localMessages() messages {
 	return messages{"Split editor", "The file changed on disk. Save to choose which version to keep."}
 }
 
+// documents are the app's, which a link to a note opens another of.
+var documents *mygo.Documents[file]
+
 func editor(f file, publish func(file), fullScreen func(bool)) {
 	raw := ui.NewTextBuffer("")
 	raw.Restore(f.text)
@@ -137,6 +140,10 @@ func editor(f file, publish func(file), fullScreen func(bool)) {
 	if strings.HasPrefix(ui.Current().Locale(), "zh") {
 		options.Messages = &mdeditor.Messages{Settings: "设置", Done: "完成", Cancel: "取消", FocusMode: "专注模式", TypewriterMode: "打字机模式", GoToHeading: "跳转到标题", SearchHeadings: "搜索标题", NoMatchingHeadings: "没有匹配的标题", GoBack: "返回", GoForward: "前进", PreviewImage: "预览图片", PreviousImage: "上一张", NextImage: "下一张", ClosePreview: "关闭预览", ZoomIn: "放大", ZoomOut: "缩小", ResetZoom: "重置缩放", EditDiagram: "编辑", RenderDiagram: "渲染", PlayMedia: "播放", PauseMedia: "暂停", SeekMedia: "进度", PlaybackSpeed: "倍速", MuteMedia: "静音", UnmuteMedia: "取消静音", VolumeMedia: "音量", FullScreenMedia: "全屏", ExitFullScreen: "退出全屏", LoopMedia: "循环播放", PlayRemoteMedia: "播放来自 %s 的内容"}
 	}
+	addCommands(&options, doc, f.base, func(path string) error {
+		_, err := documents.Open(path)
+		return err
+	})
 	split := ui.NewSignal(false)
 	width := ui.NewSignal(float32(42))
 	ui.Switch(split, localMessages().split)
@@ -258,7 +265,7 @@ func main() {
 		start.media = dir
 		defer os.RemoveAll(dir)
 	}
-	mygo.NewDocuments(mygo.DocumentsOptions[file]{
+	documents = mygo.NewDocuments(mygo.DocumentsOptions[file]{
 		Types: []mygo.DocumentType{{Name: "Markdown", Extensions: []string{"md", "markdown"}}},
 		New:   func() file { return start.untitled(mygo.App.Locale()) },
 		Read:  readFile, Write: writeFile, Equal: equal,

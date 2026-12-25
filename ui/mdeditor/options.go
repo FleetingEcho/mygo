@@ -72,6 +72,9 @@ type SlashItem struct {
 	Kind                         SlashKind
 	Level                        int
 	Language, Callout            string
+	// Action is a command of the app instead of a block: it runs on the UI
+	// thread once what was typed to find it is gone, with the caret there.
+	Action func(*Document)
 }
 
 // Image is an image chosen and decoded by the application.
@@ -216,6 +219,12 @@ type Options struct {
 	// no such link itself: what a document names can run programs, so the app
 	// decides, by showing the file in its folder for instance. Nil leaves them.
 	OpenLocalLink func(link string)
+	// OpenWikiLink receives, on the UI thread, the name in a [[name]] link
+	// clicked, as "Note" or "Note#Heading".
+	OpenWikiLink func(name string)
+	// Completers list what the app knows as it is typed, as notes after "[["
+	// and people after "@".
+	Completers []Completer
 	// Media opens the player of a video or a sound the document names, as
 	// ![a clip](clip.mp4) or <video src="clip.mp4">: the editor shows it
 	// with its controls, and closes it. Resolve src against the document's
