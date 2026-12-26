@@ -84,7 +84,7 @@ func TestScrollsBeforeTheFrameOfAMovedNote(t *testing.T) {
 		return tt, st
 	}
 	note := func(st *State) {
-		st.SetInlays([]Inlay{{Offset: st.Buffer.Snapshot().LineEnd(line), Trailing: true, Text: " • note"}})
+		st.SetInlays([]Inlay{{Offset: st.Buffer.Snapshot().LineEnd(line), Trailing: true, Ellipsis: "…", Text: " • note"}})
 	}
 	// moved is how far the view went from where it was in the text.
 	moved := func(st *State, off float64) float64 { return st.ed.scrollY - st.ed.rowTop(line) - off }
