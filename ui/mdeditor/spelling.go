@@ -232,6 +232,24 @@ func (s *spellingState) spellingRanges(text richtext.Text, start, end int) ([]Sp
 	return out, runes
 }
 
+// SetSpelling turns checking the document's spelling (Options.Spelling) on or
+// off, as the switch in the settings does; it is on until then. It does not
+// call Options.OnSpelling. Call it on the UI thread.
+func (d *Document) SetSpelling(on bool) {
+	if d.spelling == nil {
+		d.spelling = ui.NewSignal(on)
+		return
+	}
+	d.spelling.Set(on)
+}
+
+func (d *Document) spellingSignal() *ui.Signal[bool] {
+	if d.spelling == nil {
+		d.spelling = ui.NewSignal(true)
+	}
+	return d.spelling
+}
+
 // spellingOn reports whether the spelling of the document is checked.
 func (state *editorState) spellingOn() bool {
 	s := &state.spelling

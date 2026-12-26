@@ -132,7 +132,11 @@ func buildSettings(doc *Document, state *editorState, opts Options) {
 					}
 				})
 				if state.spelling.checker != nil {
-					ui.Switch(doc.spelling, msg.CheckSpelling)
+					ui.Switch(doc.spelling, msg.CheckSpelling).OnChange(func() {
+						if opts.OnSpelling != nil {
+							opts.OnSpelling(doc.spelling.Peek())
+						}
+					})
 				}
 				rule()
 			}

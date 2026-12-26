@@ -398,6 +398,28 @@ func TestSpellingTurnedOff(t *testing.T) {
 	}
 }
 
+func TestSpellingKeptByTheApp(t *testing.T) {
+	fake := newFakeSpelling()
+	var told []bool
+	e := newSpellingEditor(t, "teh", Options{Spelling: fake, OnSpelling: func(on bool) { told = append(told, on) }})
+	e.doc.SetSpelling(false)
+	e.tt.Frame()
+	e.want("off")
+	if len(told) > 0 {
+		t.Errorf("SetSpelling told the app %v", told)
+	}
+	openSettings(e.doc, e.v.state)
+	e.tt.Frame()
+	if err := e.tt.Click("Check spelling"); err != nil {
+		t.Fatal(err)
+	}
+	e.settle()
+	e.want("on", "teh")
+	if !slices.Equal(told, []bool{true}) {
+		t.Errorf("the switch told the app %v", told)
+	}
+}
+
 func TestSpellingCheckerFails(t *testing.T) {
 	for err, reports := range map[error]int{errors.New("gone"): 1, errors.ErrUnsupported: 0} {
 		fake := newFakeSpelling()

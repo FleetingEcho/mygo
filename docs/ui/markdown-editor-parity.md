@@ -155,6 +155,9 @@ Shift+F10, for up to five suggestions, Ignore and Add to dictionary. A
 suggestion keeps the word's formatting and is one step of undo. Check spelling
 in Settings turns it off for the open document.
 
+An app that keeps the choice receives it in `Options.OnSpelling` and gives it
+back with `Document.SetSpelling`, also to start with checking off.
+
 | Interaction | Check | Coverage |
 | --- | --- | --- |
 | Marks | Misspell words in bold, a table and after an emoji. | `TestSpellingMarksWords`, `TestSpellingText` |

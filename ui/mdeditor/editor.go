@@ -290,9 +290,7 @@ func Editor(doc *Document, options ...Options) View {
 			doc.focusMode = ui.NewSignal(false)
 			doc.typewriterMode = ui.NewSignal(false)
 		}
-		if doc.spelling == nil {
-			doc.spelling = ui.NewSignal(true)
-		}
+		doc.spellingSignal()
 		state = newState(doc, opts)
 		state.settingsEnabled = true
 		state.sourceEnabled = opts.SourceMode && !opts.ReadOnly

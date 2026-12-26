@@ -210,8 +210,13 @@ type Options struct {
 	// them and adding them to the dictionary: spellcheck.New of
 	// plugins/spellcheck is the system's checker. Code, addresses, math, HTML
 	// and Chinese, Japanese and Korean text are not checked. The settings turn
-	// it off for the document. Nil, and a read-only editor, check nothing.
+	// it off for the document, as Document.SetSpelling does. Nil, and a
+	// read-only editor, check nothing.
 	Spelling Spelling
+	// OnSpelling receives, on the UI thread, whether the spelling is checked
+	// when the user turned it on or off in the settings: the app keeps it, and
+	// gives it back with Document.SetSpelling.
+	OnSpelling func(on bool)
 	// SpellingLanguages are the languages of the document, as "en-US": a word
 	// right in one of them is right. Empty is the user's own.
 	SpellingLanguages []string
