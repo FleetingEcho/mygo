@@ -1,7 +1,9 @@
 package richtext
 
 import (
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/internal/rope"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -80,6 +82,49 @@ func columnAlign(columns string, k int) Alignment {
 	return AlignStart
 }
 
+// maxCellSpan is the most columns ParagraphStyle.CellSpans has a cell span: up
+// to '~'.
+const maxCellSpan = '~' - '0'
+
+// CellSpan returns how many columns the row's cell in column k spans, 1 for
+// its own alone. empty reports whether the row's cell in a column has no text:
+// a cell spans only cells that are.
+func (s ParagraphStyle) CellSpan(k int, empty func(k int) bool) int {
+	if k < 0 || k >= len(s.CellSpans) {
+		return 1
+	}
+	n := min(int(s.CellSpans[k])-'0', len(s.CellSpans)-k)
+	for j := 1; j < n; j++ {
+		if !empty(k + j) {
+			return 1
+		}
+	}
+	return max(n, 1)
+}
+
+// uncovered returns i, or where the cell spanning the one i is in ends, for a
+// caret not to be in a cell that does not show.
+func (t Text) uncovered(i int) int {
+	p := t.paraAt(i)
+	st := seqAt(t.seq(), p).style
+	if st.CellSpans == "" {
+		return i
+	}
+	cells := strings.Split(lineOf(t, p), string(CellSeparator))
+	at, start := t.columnAt(i), t.paraStart(p)
+	for k := 0; k < len(cells); {
+		n := st.CellSpan(k, func(k int) bool { return k >= len(cells) || cells[k] == "" })
+		if at > k && at < k+n {
+			return start + utf8.RuneCountInString(cells[k])
+		}
+		for ; n > 0 && k < len(cells); n-- {
+			start += utf8.RuneCountInString(cells[k]) + 1
+			k++
+		}
+	}
+	return i
+}
+
 // splitCells returns a row's runs as its cells' runs, at the tabs.
 func splitCells(runs []Run) [][]Run { return splitRuns(runs, CellSeparator) }
 
@@ -146,8 +191,12 @@ func writeHTMLTable(b *strings.Builder, rows []Paragraph, quote string) {
 			tag = "th"
 		}
 		b.WriteString("\n" + quote + "  <tr>")
-		for k := range n {
+		for k := 0; k < n; {
+			span := rows[i].Style.CellSpan(k, func(k int) bool { return k >= len(row) || len(row[k]) == 0 })
 			b.WriteString("\n" + quote + "    <" + tag)
+			if span > 1 {
+				b.WriteString(` colspan="` + strconv.Itoa(span) + `"`)
+			}
 			if k < len(rows[0].Style.Columns) {
 				switch rows[0].Style.Columns[k] {
 				case 'c':
@@ -161,6 +210,7 @@ func writeHTMLTable(b *strings.Builder, rows []Paragraph, quote string) {
 				writeHTMLRuns(b, row[k])
 			}
 			b.WriteString("</" + tag + ">")
+			k += span
 		}
 		b.WriteString("\n" + quote + "  </tr>")
 	}

@@ -95,6 +95,9 @@ func tableSig(t Text, a, z int) uint64 {
 		for _, c := range p.style.Columns {
 			mix(uint64(c))
 		}
+		for _, c := range p.style.CellSpans {
+			mix(uint64(c))
+		}
 		mix(uint64(p.style.Row))
 		mix(uint64(p.style.List))
 		mix(uint64(p.style.Indent))
@@ -188,11 +191,22 @@ type tableRows struct {
 func (ed *editor) workColumns(t Text, a, z int, width float32) *tableSpan {
 	lk := &ed.look
 	var want []float32
+	// Cells over several columns widen those only by what they lack.
+	type wide struct {
+		k, n int
+		w    float32
+	}
+	var spanning []wide
 	limit := min(z, a+measuredRows-1)
 	seqEach(t.seq(), a, func(q int, para *richPara) bool {
-		for k, w := range ed.naturalWidthsPara(t, q, para) {
+		ws := ed.naturalWidthsPara(t, q, para)
+		for k, w := range ws {
 			if k >= len(want) {
 				want = append(want, 0)
+			}
+			if n := para.style.CellSpan(k, func(k int) bool { return k >= len(ws) || ws[k] == 0 }); n > 1 {
+				spanning = append(spanning, wide{k, n, w})
+				continue
 			}
 			want[k] = max(want[k], w)
 		}
@@ -204,10 +218,24 @@ func (ed *editor) workColumns(t Text, a, z int, width float32) *tableSpan {
 		want = append(want, 0)
 	}
 	padX, _ := lk.cellPadding()
-	var sum float32
 	for k := range want {
 		want[k] = max(want[k]+2*padX, lk.size*minColumnWidth)
-		sum += want[k]
+	}
+	for _, c := range spanning {
+		var have float32
+		columns := want[c.k:min(c.k+c.n, n)]
+		for _, w := range columns {
+			have += w
+		}
+		if need := c.w + 2*padX; need > have {
+			for k := range columns {
+				columns[k] *= need / have
+			}
+		}
+	}
+	var sum float32
+	for _, w := range want {
+		sum += w
 	}
 	// The rows are laid out within their indentation, their list's marker
 	// and their quotations' bars, as the text of other paragraphs is.
@@ -425,8 +453,17 @@ func (ed *editor) layRow(p int, s string, spans []text.Span, looks []runLook, ts
 	styled := hasStyledSpans(spans)
 	var csBuf [8]text.Span
 	var tallest float32
+	lead, until := 0, 0 // the cell before that spans up to column until
 	for k, c := range cells {
+		span := 1
+		if k >= until {
+			span = st.CellSpan(k, func(k int) bool { return k >= len(cells) || cells[k].r0 == cells[k].r1 })
+			lead, until = k, k+span
+		}
 		colW := widths[min(k, n-1)]
+		for j := k + 1; j < min(k+span, n); j++ {
+			colW += widths[j]
+		}
 		inner := max(colW-2*padX, 1)
 		params := text.Params{
 			Text:       strings.ReplaceAll(s[c.b0:c.b1], string(CellLineBreak), "\n"),
@@ -472,7 +509,7 @@ func (ed *editor) layRow(p int, s string, spans []text.Span, looks []runLook, ts
 		}
 		tallest = max(tallest, h)
 		x := t.edges[min(k, n-1)] + padX
-		t.cells = append(t.cells, rowCell{l: l, x: x, y: padY, r0: c.r0, r1: c.r1})
+		t.cells = append(t.cells, rowCell{l: l, x: x, y: padY, r0: c.r0, r1: c.r1, lead: lead, span: span})
 	}
 	t.h = tallest + 2*padY
 	return t
@@ -490,7 +527,10 @@ func (ed *editor) paintRow(p *ui.Painter, pv *paraView, t *rowText, x, y float32
 		p.Fill(ui.Rect{X: x, Y: y, W: t.w, H: 1}, line, 0)
 	}
 	p.Fill(ui.Rect{X: x, Y: y + t.h - 1, W: t.w, H: 1}, line, 0)
-	for _, e := range t.edges {
+	for k, e := range t.edges {
+		if t.spanned(k) {
+			continue
+		}
 		ex := min(x+e, x+t.w-1)
 		p.Fill(ui.Rect{X: ex, Y: y, W: 1, H: t.h}, line, 0)
 	}

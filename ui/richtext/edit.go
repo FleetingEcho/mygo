@@ -751,9 +751,12 @@ func (ed *editor) tableTab(shift bool) bool {
 		return len(line)
 	}
 	if !shift {
-		end := cellEnd(c)
-		if end < len(line) {
-			ed.moveTo(ps+cellEnd(end+1), text.Downstream, false)
+		for end := cellEnd(c); end < len(line); {
+			end = cellEnd(end + 1)
+			if t.uncovered(ps+end) != ps+end {
+				continue // the cell the caret is in spans it
+			}
+			ed.moveTo(ps+end, text.Downstream, false)
 			return true
 		}
 		if p+1 < t.ParagraphCount() && sameTable(seqAt(t.seq(), p).style, seqAt(t.seq(), p+1).style) {
@@ -795,7 +798,7 @@ func (ed *editor) addRow(p int) {
 	ed.edit(func(e *Edit) {
 		e.ReplaceString(pe, pe, "\n"+strings.Repeat(string(CellSeparator), n-1), Attributes{})
 		e.FormatParagraphs(pe+1, pe+1, func(s *ParagraphStyle) {
-			s.Row, s.Columns, s.Heading, s.List = BodyRow, st.Columns, 0, NoList
+			s.Row, s.Columns, s.CellSpans, s.Heading, s.List = BodyRow, st.Columns, "", 0, NoList
 		})
 		e.Select(pe+1, pe+1)
 	})

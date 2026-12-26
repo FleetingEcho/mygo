@@ -1030,6 +1030,10 @@ func (ed *editor) selectRange(anchor, caret int, affinity text.Affinity, reveal 
 	d := ed.doc
 	n := ed.text.Len()
 	anchor, caret = max(0, min(anchor, n)), max(0, min(caret, n))
+	if anchor == caret {
+		caret = ed.text.uncovered(caret)
+		anchor = caret
+	}
 	d.lock()
 	if d.anchor != anchor || d.caret != caret {
 		d.anchor, d.caret = anchor, caret

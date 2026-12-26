@@ -604,7 +604,8 @@ func (x *exporter) table(ps []exportParagraph) {
 			x.b.WriteString("<tbody>\n")
 		}
 		x.b.WriteString("<tr>")
-		for k := range columns {
+		for k := 0; k < columns; {
+			span := ps[i].Style.CellSpan(k, func(k int) bool { return k >= len(row) || len(row[k]) == 0 })
 			align := ""
 			if k < len(head.Columns) {
 				switch head.Columns[k] {
@@ -616,11 +617,15 @@ func (x *exporter) table(ps []exportParagraph) {
 					align = ` style="text-align:right"`
 				}
 			}
+			if span > 1 {
+				align += ` colspan="` + strconv.Itoa(span) + `"`
+			}
 			x.b.WriteString("<" + tag + align + ">")
 			if k < len(row) {
 				x.within(func() { x.runs(row[k]) })
 			}
 			x.b.WriteString("</" + tag + ">")
+			k += span
 		}
 		x.b.WriteString("</tr>\n")
 		if i == 0 && headed {

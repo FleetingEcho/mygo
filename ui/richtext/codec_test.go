@@ -542,7 +542,7 @@ func TestMarshalClipJSONMatchesStdlib(t *testing.T) {
 	if got := reflect.TypeFor[clipRun]().NumField(); got != 3 {
 		t.Fatalf("clipRun has %d fields, update appendClipRunJSON", got)
 	}
-	if got := reflect.TypeFor[ParagraphStyle]().NumField(); got != 18 {
+	if got := reflect.TypeFor[ParagraphStyle]().NumField(); got != 19 {
 		t.Fatalf("ParagraphStyle has %d fields, update appendParagraphStyleJSON", got)
 	}
 	if got := reflect.TypeFor[clipAttributes]().NumField(); got != 13 {
@@ -557,7 +557,7 @@ func TestMarshalClipJSONMatchesStdlib(t *testing.T) {
 			Style: ParagraphStyle{
 				Heading: 2, List: Tasks, Checked: true, Indent: 3, Align: AlignCenter,
 				Quote: true, QuoteDepth: 2, CodeBlock: true, CodeInfo: "go <main> & \"test\"",
-				Row: HeaderRow, Columns: "lcr-", ID: "p-1",
+				Row: HeaderRow, Columns: "lcr-", CellSpans: "1211", ID: "p-1",
 				Justify: true, Rule: true, Callout: "NOTE", Verbatim: MDXSource, HTMLTable: HTMLTableKind(1),
 			},
 			Runs: []Run{

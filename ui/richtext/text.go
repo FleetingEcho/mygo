@@ -284,6 +284,9 @@ func (s ParagraphStyle) normalized() ParagraphStyle {
 	} else {
 		s.Columns = ""
 	}
+	if len(s.CellSpans) != len(s.Columns) {
+		s.CellSpans = ""
+	}
 	return s
 }
 
@@ -376,6 +379,13 @@ type ParagraphStyle struct {
 	// Markdown table's delimiter row: 'l', 'c', 'r', or '-' for none. Its
 	// length is how many columns the table has. Every row holds it.
 	Columns string `json:"columns,omitempty"`
+	// CellSpans says how many columns the row's cells span (HTML's
+	// colspan), a character for each of Columns: '1' and up, '0' plus the
+	// number, or "" when none spans others. The columns a cell spans beyond
+	// its first have cells of the row's text too, which are empty; one with
+	// text in it shows, and the cell before it is its own column's alone
+	// (CellSpan). It goes when the number of columns changes.
+	CellSpans string `json:"cellSpans,omitempty"`
 	// ID is the app's name for the paragraph, the key of what it keeps
 	// about it, which the editor does not show. It stays with the
 	// paragraph's text as it is edited (see Text.Replace): a paragraph

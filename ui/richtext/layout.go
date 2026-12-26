@@ -189,6 +189,9 @@ type rowCell struct {
 	l      *text.Layout
 	x, y   float32
 	r0, r1 int
+	// lead is the cell that spans this one, itself for one that shows, and
+	// span how many columns it spans.
+	lead, span int
 }
 
 // rowText is a row laid out: its cells in its columns, from edges[k] to
@@ -200,27 +203,30 @@ type rowText struct {
 }
 
 func (t *rowText) cellAtRune(i int) int {
-	for k, c := range t.cells {
+	for _, c := range t.cells {
 		if i <= c.r1 {
-			return k
+			return c.lead
 		}
 	}
-	return len(t.cells) - 1
+	return t.cells[len(t.cells)-1].lead
 }
+
+// spanned reports whether a cell spans the edge before column k.
+func (t *rowText) spanned(k int) bool { return k < len(t.cells) && t.cells[k].lead != k }
 
 func (t *rowText) cellAtX(x float32) int {
 	k := 0
 	for k+1 < len(t.cells) && x >= t.edges[min(k+1, len(t.edges)-1)] {
 		k++
 	}
-	return k
+	return t.cells[k].lead
 }
 
 func (t *rowText) size() (float32, float32) { return t.w, t.h }
 
 func (t *rowText) caretAt(p text.CaretPosition) (float32, float32, float32) {
 	c := t.cells[t.cellAtRune(p.Index)]
-	x, y, h := c.l.CaretAt(text.CaretPosition{Index: p.Index - c.r0, Affinity: p.Affinity})
+	x, y, h := c.l.CaretAt(text.CaretPosition{Index: min(p.Index, c.r1) - c.r0, Affinity: p.Affinity})
 	return x + c.x, y + c.y, h
 }
 
@@ -236,17 +242,17 @@ func (t *rowText) positionAt(x, y float32) text.CaretPosition {
 func (t *rowText) moveCaret(p text.CaretPosition, dir int) text.CaretPosition {
 	k := t.cellAtRune(p.Index)
 	c := t.cells[k]
-	local := text.CaretPosition{Index: p.Index - c.r0, Affinity: p.Affinity}
+	local := text.CaretPosition{Index: min(p.Index, c.r1) - c.r0, Affinity: p.Affinity}
 	n := c.l.MoveCaret(local, dir)
 	if n.Index != local.Index {
 		n.Index += c.r0
 		return n
 	}
 	switch {
-	case dir > 0 && k+1 < len(t.cells):
-		return text.CaretPosition{Index: t.cells[k+1].r0}
+	case dir > 0 && k+c.span < len(t.cells):
+		return text.CaretPosition{Index: t.cells[k+c.span].r0}
 	case dir < 0 && k > 0:
-		return text.CaretPosition{Index: t.cells[k-1].r1}
+		return text.CaretPosition{Index: t.cells[t.cells[k-1].lead].r1}
 	}
 	return p
 }
@@ -268,7 +274,7 @@ func (t *rowText) selection(a, b int) []text.Rect {
 
 func (t *rowText) line(p text.CaretPosition) (int, int, float32, float32) {
 	c := t.cells[t.cellAtRune(p.Index)]
-	s, e, y, h := plainText{c.l}.line(text.CaretPosition{Index: p.Index - c.r0, Affinity: p.Affinity})
+	s, e, y, h := plainText{c.l}.line(text.CaretPosition{Index: min(p.Index, c.r1) - c.r0, Affinity: p.Affinity})
 	return s + c.r0, e + c.r0, y + c.y, h
 }
 

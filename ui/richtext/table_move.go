@@ -155,7 +155,7 @@ func (e *Edit) moveTableColumn(first, last, from, to int) {
 		}
 		moveItem(cells, from, to)
 		out := Paragraph{Style: para.style}
-		out.Style.Columns = alignment
+		out.Style.Columns, out.Style.CellSpans = alignment, ""
 		for k, rs := range cells {
 			if k > 0 {
 				out.Runs = append(out.Runs, Run{Text: "\t"})

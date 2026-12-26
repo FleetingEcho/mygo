@@ -54,7 +54,7 @@ func (e *Edit) pasteCells(rows [][]string) {
 	if last > z {
 		// Append all new rows in one splice, before the following paragraph.
 		st := seqAt(t.seq(), z).style
-		st.ID, st.Row, st.Columns = "", BodyRow, cols
+		st.ID, st.Row, st.Columns, st.CellSpans = "", BodyRow, cols, ""
 		prefix, suffix := strings.Repeat("\t", col), strings.Repeat("\t", len(cols)-end)
 		extra := make([]Paragraph, last-z)
 		for j := range extra {

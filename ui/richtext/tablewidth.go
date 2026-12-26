@@ -105,6 +105,9 @@ func (ed *editor) divider(p ui.Point) (*tableSpan, int) {
 		return nil, 0
 	}
 	for k := 1; k < len(row.edges)-1; k++ {
+		if row.spanned(k) {
+			continue
+		}
 		if dx := row.x - row.edges[k]; dx >= -4 && dx <= 4 {
 			return ed.tableWidths(ed.text, row.index, ed.width), k
 		}
@@ -176,7 +179,7 @@ func (ed *editor) revealColumn(i int, row *rowText, x float32) {
 	}
 	// Reveal the whole cell when it fits, otherwise follow the caret within it.
 	k := row.cellAtRune(ed.caret - ed.text.paraStart(i))
-	left, right := row.edges[k], row.edges[k+1]
+	left, right := row.edges[k], row.edges[min(k+row.cells[k].span, len(row.edges)-1)]
 	if right-left > ts.avail {
 		pad, _ := ed.look.cellPadding()
 		left, right = x-pad, x+pad

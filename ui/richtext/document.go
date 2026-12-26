@@ -192,6 +192,10 @@ func (d *Document) SetSelection(anchor, caret int) {
 func (d *Document) setSelection(anchor, caret int) {
 	n := d.text.Len()
 	d.anchor, d.caret = max(0, min(anchor, n)), max(0, min(caret, n))
+	if d.anchor == d.caret {
+		d.caret = d.text.uncovered(d.caret)
+		d.anchor = d.caret
+	}
 	d.typing, d.typingPara = nil, nil
 	d.coalesce = false
 	d.selVersion++

@@ -92,7 +92,7 @@ func estimateClipSizes(copyName string, t Text) (jsonEst, htmlEst int, complex b
 	jsonEst = 32 + len(copyName) + sum.Bytes
 	htmlEst = len(`<meta charset="utf-8">`) + sum.Bytes
 	seqEach(t.seq(), 0, func(_ int, p *richPara) bool {
-		jsonEst += 36 + len(p.style.CodeInfo) + len(p.style.Columns) + len(p.style.ID)
+		jsonEst += 36 + len(p.style.CodeInfo) + len(p.style.Columns) + len(p.style.CellSpans) + len(p.style.ID)
 		htmlEst += 16
 		if p.style.Quote || p.style.CodeBlock {
 			complex = true
@@ -365,6 +365,14 @@ func appendParagraphStyleJSON(buf []byte, s ParagraphStyle) []byte {
 		}
 		buf = append(buf, `"columns":`...)
 		buf = appendJSONString(buf, s.Columns, false)
+		sep = true
+	}
+	if s.CellSpans != "" {
+		if sep {
+			buf = append(buf, ',')
+		}
+		buf = append(buf, `"cellSpans":`...)
+		buf = appendJSONString(buf, s.CellSpans, false)
 		sep = true
 	}
 	if s.ID != "" {

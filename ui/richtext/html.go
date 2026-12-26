@@ -865,13 +865,13 @@ func (b *htmlBuilder) table(n *xhtml.Node, a Attributes) bool {
 	if len(rows) == 0 {
 		return false
 	}
-	columns, merged := 0, false
+	merged := false
 	for _, cells := range rows {
-		columns = max(columns, len(cells))
 		for _, c := range cells {
 			merged = merged || spansCells(c)
 		}
 	}
+	grid, columns := placeCells(rows)
 	b.flush()
 	saved := b.style
 	for i, cells := range rows {
@@ -887,17 +887,29 @@ func (b *htmlBuilder) table(n *xhtml.Node, a Attributes) bool {
 		if merged {
 			st.HTMLTable += HTMLMergedCells - HTMLCells
 		}
+		spans, spanning := []byte(strings.Repeat("1", columns)), false
+		for _, c := range grid[i] {
+			if c.span > 1 {
+				spans[c.column], spanning = byte('0'+min(c.span, maxCellSpan)), true
+			}
+		}
+		if spanning {
+			st.CellSpans = string(spans)
+		}
 		b.style = st
 		b.begin()
+		next := 0
 		for k := range columns {
 			if k > 0 {
 				b.cur.Runs = append(b.cur.Runs, Run{Text: string(CellSeparator)})
 			}
-			if k >= len(cells) {
+			if next >= len(cells) || grid[i][next].column != k {
 				continue
 			}
+			node := cells[next]
+			next++
 			cell := htmlBuilder{space: true}
-			for c := cells[k].FirstChild; c != nil; c = c.NextSibling {
+			for c := node.FirstChild; c != nil; c = c.NextSibling {
 				cell.node(c, a)
 			}
 			cell.flush()
@@ -917,6 +929,63 @@ func (b *htmlBuilder) table(n *xhtml.Node, a Attributes) bool {
 	}
 	b.style = saved
 	return true
+}
+
+// placedCell is where a cell of an HTML table is: its first column, and how
+// many it spans.
+type placedCell struct{ column, span int }
+
+// placeCells returns where the cells of rows go, and how many columns there
+// are, as browsers place them: after the cells before them, with the columns
+// those span, and past the cells of the rows above that span this one. A column
+// no cell starts in is left out, as the ones of a colspan larger than its table.
+func placeCells(rows [][]*xhtml.Node) (grid [][]placedCell, columns int) {
+	number := func(cell *xhtml.Node, key string, most int) int {
+		v, _ := hasAttr(cell, key)
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil {
+			return 1
+		}
+		if n == 0 && key == "rowspan" {
+			return most // to the table's last row
+		}
+		return max(1, min(n, most))
+	}
+	var taken []int // how many more rows each column is taken for
+	var starts []int
+	grid = make([][]placedCell, len(rows))
+	for i, cells := range rows {
+		at := 0
+		for _, c := range cells {
+			for at < len(taken) && taken[at] > 0 {
+				at++
+			}
+			span, down := number(c, "colspan", 1000), number(c, "rowspan", len(rows)-i)
+			grid[i] = append(grid[i], placedCell{at, span})
+			starts = append(starts, at)
+			for len(taken) < at+span {
+				taken = append(taken, 0)
+			}
+			for k := at; k < at+span; k++ {
+				taken[k] = max(taken[k], down)
+			}
+			at += span
+		}
+		for k := range taken {
+			taken[k] = max(0, taken[k]-1)
+		}
+	}
+	slices.Sort(starts)
+	starts = slices.Compact(starts)
+	for _, cells := range grid {
+		for k := range cells {
+			c := &cells[k]
+			from, _ := slices.BinarySearch(starts, c.column)
+			to, _ := slices.BinarySearch(starts, c.column+c.span)
+			*c = placedCell{from, to - from}
+		}
+	}
+	return grid, len(starts)
 }
 
 // spansCells reports whether a cell spans more rows or columns than its own.

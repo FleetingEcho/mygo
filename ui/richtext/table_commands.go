@@ -22,7 +22,7 @@ func (e *Edit) addTableRow(p int, above bool) {
 	a, z := tableBounds(text, p)
 	cols := tableColumns(text, a, z)
 	at := p
-	style.ID, style.Columns = "", cols
+	style.ID, style.Columns, style.CellSpans = "", cols, ""
 	if above && style.Row == HeaderRow {
 		start := text.paraStart(p)
 		e.FormatParagraphs(start, start, func(s *ParagraphStyle) { s.Row = BodyRow })
