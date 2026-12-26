@@ -719,7 +719,9 @@ func (state *editorState) measure() {
 	b := state.text.Bounds()
 	g.view.Set(ui.Size{Width: b.W, Height: b.H})
 	state.goToPosition()
-	g.boxes.Set(state.doc.VisibleParagraphs())
+	boxes := state.doc.VisibleParagraphs()
+	g.boxes.Set(boxes)
+	state.imagesShown(boxes)
 	caret, ok := state.doc.CaretRect()
 	if !ok {
 		caret = ui.Rect{}

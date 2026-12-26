@@ -13,7 +13,9 @@ import (
 // they come into view and off the UI thread. They are kept beside the document
 // and not in it, so that showing one is no edit: the document's version, its
 // undo and its Markdown stay as they are. Beyond a budget, those not seen for
-// the longest go, and are read again when they are back in view.
+// the longest go, and are read again when a frame shows them in view: rows are
+// laid out beyond its edges too, and reading for those what there is no room to
+// keep would never end.
 
 const (
 	// imageBudget is how many bytes of pixels are kept, but for the pictures
@@ -59,6 +61,11 @@ type waitingImage struct {
 
 type imageLoader struct {
 	images map[string]*loadedImage
+	// dropped are the addresses of those let go of for the budget.
+	dropped map[string]bool
+	// arrived says pictures were read since the last frame, which gives them
+	// their room and so moves others out of view.
+	arrived bool
 	// waiting are the pictures to read, in the order asked for. Those asked
 	// for since the last one was read are of one batch, as all of a paragraph
 	// are: the last batch, what is in view, is read first, from its start.
@@ -74,7 +81,7 @@ type imageLoader struct {
 }
 
 func (l *imageLoader) init() {
-	l.images, l.budget = map[string]*loadedImage{}, imageBudget
+	l.images, l.dropped, l.budget = map[string]*loadedImage{}, map[string]bool{}, imageBudget
 	l.version = ui.NewSignal(0).OwnedWrite()
 }
 
@@ -114,7 +121,10 @@ func (state *editorState) picture(a *richtext.Attachment) (ui.ImageSource, float
 		}
 		return nil, 0, 0
 	}
-	img := state.askImage(a.URL)
+	img := state.loader.images[a.URL]
+	if !state.loader.dropped[a.URL] { // else imagesShown has it read, once in view
+		img = state.askImage(a.URL)
+	}
 	w, h := img.width, img.height
 	if w <= 0 || h <= 0 {
 		if a.Width > 0 && a.Width <= imageSquare && a.Height <= 0 {
@@ -163,6 +173,7 @@ func (state *editorState) askImage(url string) *loadedImage {
 			l.waiting = l.waiting[1:]
 		}
 		img.status = imageReading
+		delete(l.dropped, url)
 		l.waiting = append(l.waiting, waitingImage{url, l.batch})
 		state.readImages()
 	}
@@ -236,35 +247,28 @@ func (state *editorState) imageRead(url string, source ui.ImageSource, err error
 			img.bytes = b.Bytes()
 		}
 		l.bytes += img.bytes
-		state.dropImages()
+		l.arrived = true
+		state.dropImages(state.doc.VisibleParagraphs())
 	}
 	l.version.Set(l.version.Peek() + 1)
 	state.readImages()
 }
 
 // dropImages lets go of the pictures not seen for the longest, until the rest
-// is within the budget.
-func (state *editorState) dropImages() {
+// is within the budget, but for those in boxes, the paragraphs in view.
+func (state *editorState) dropImages(boxes []richtext.ParagraphBox) {
 	l := &state.loader
 	if l.bytes <= l.budget {
 		return
 	}
 	inView := map[string]bool{}
-	text := ui.Untrack(state.doc.Text)
-	for _, box := range state.doc.VisibleParagraphs() {
-		state.pagePictures(box.Index, func(url string) { inView[url] = true })
-		start, end := text.ParagraphRange(box.Start)
-		for _, run := range text.Runs(start, end) {
-			if a := run.Attributes.Attachment; a != nil {
-				inView[a.URL] = true
-			}
-		}
-	}
+	state.eachPicture(boxes, func(url string) { inView[url] = true })
 	for l.bytes > l.budget {
 		var oldest *loadedImage
+		var address string
 		for url, img := range l.images {
 			if img.source != nil && !inView[url] && img.used != l.clock && (oldest == nil || img.used < oldest.used) {
-				oldest = img
+				oldest, address = img, url
 			}
 		}
 		if oldest == nil {
@@ -272,7 +276,41 @@ func (state *editorState) dropImages() {
 		}
 		l.bytes -= oldest.bytes
 		oldest.source, oldest.bytes, oldest.status = nil, 0, imageUnread
+		l.dropped[address] = true
 	}
+}
+
+// eachPicture calls add with the addresses of the pictures in boxes.
+func (state *editorState) eachPicture(boxes []richtext.ParagraphBox, add func(url string)) {
+	text := ui.Untrack(state.doc.Text)
+	for _, box := range boxes {
+		state.pagePictures(box.Index, add)
+		start, end := text.ParagraphRange(box.Start)
+		for _, run := range text.Runs(start, end) {
+			if a := run.Attributes.Attachment; a != nil {
+				add(a.URL)
+			}
+		}
+	}
+}
+
+// imagesShown follows a frame that shows boxes: the pictures let go of that are
+// back in view are read again, and those just read count against the budget as
+// they are laid out.
+func (state *editorState) imagesShown(boxes []richtext.ParagraphBox) {
+	l := &state.loader
+	if l.arrived {
+		l.arrived = false
+		state.dropImages(boxes)
+	}
+	if len(l.dropped) == 0 {
+		return
+	}
+	state.eachPicture(boxes, func(url string) {
+		if l.dropped[url] {
+			state.askImage(url)
+		}
+	})
 }
 
 // reloadImages has every picture read again, as where the document is changed;
@@ -282,6 +320,7 @@ func (state *editorState) reloadImages(failed bool) {
 	if !failed {
 		l.generation++
 		l.waiting, l.reading, l.fetching, l.bytes = nil, 0, 0, 0
+		clear(l.dropped)
 	}
 	for _, img := range l.images {
 		if !failed || img.status == imageUnreadable {

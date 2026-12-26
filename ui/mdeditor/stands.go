@@ -40,8 +40,12 @@ type standGroup struct {
 	// close is the paragraph of a <details>'s closing tag.
 	close  int
 	source string // a diagram's source, a player's address
-	title  string // a <details>'s summary
-	video  bool
+	// pictures are the addresses of those in the HTML, once pagePictures read
+	// them.
+	pictures     []string
+	picturesRead bool
+	title        string // a <details>'s summary
+	video        bool
 	// bare says a player is of an address alone on its line, which shows as
 	// text while it is edited.
 	bare bool

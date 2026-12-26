@@ -616,6 +616,56 @@ func TestPicturesAreReadInView(t *testing.T) {
 	}
 }
 
+// A picture laid out beyond the edges of the view, with no room to keep it, is
+// not read over and over, but once it is in view: in the text, in a table and
+// in HTML, scrolled to little by little, the caret's row kept made far away.
+func TestPicturesOutOfViewAreNotReadAgain(t *testing.T) {
+	var source strings.Builder
+	for i := range 24 {
+		switch i % 3 {
+		case 0:
+			fmt.Fprintf(&source, "![p](p%d.png)\n\n", i)
+		case 1:
+			fmt.Fprintf(&source, "| a |\n| --- |\n| ![p](p%d.png) |\n\n", i)
+		case 2:
+			fmt.Fprintf(&source, "<p align=\"center\">\n<img src=p%d.png>\n</p>\n\n", i)
+		}
+	}
+	asked := make(chan string, 10000)
+	bitmap := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 300, 200)))
+	e := newFilesEditor(t, source.String(), func(o *Options) {
+		o.LoadImage = func(src string) (ui.ImageSource, error) { asked <- src; return bitmap, nil }
+	})
+	l := &e.view.state.loader
+	l.budget = 300 * 200 * 4 // of one picture
+	settle := func(where string) {
+		t.Helper()
+		wait.Until(t, "the pictures "+where, func() bool { e.frame(); return l.reading == 0 && len(l.waiting) == 0 })
+		e.view.state.eachPicture(e.doc.VisibleParagraphs(), func(url string) {
+			if l.images[url] == nil || l.images[url].source == nil {
+				t.Errorf("%s, %s is in view and not read", where, url)
+			}
+		})
+	}
+	settle("on opening")
+	e.doc.SetSelection(0, 0)
+	for _, dy := range []float32{40, -40} {
+		for i := range 150 {
+			e.tt.Scroll(ui.Point{X: 300, Y: 300}, 0, dy)
+			settle(fmt.Sprintf("scrolled %d times by %v", i+1, dy))
+		}
+		if dy > 0 && l.images["p23.png"].source == nil {
+			t.Error("the end was not scrolled to")
+		}
+	}
+	if l.images["p0.png"].source == nil {
+		t.Error("back at the start, its picture is not read")
+	}
+	if n := len(asked); n > 24*4 {
+		t.Errorf("%d pictures read going through 24 and back", n)
+	}
+}
+
 func TestPositionSurvivesSizeAndEdits(t *testing.T) {
 	var b strings.Builder
 	for i := range 80 {

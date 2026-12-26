@@ -1,7 +1,6 @@
 package mdeditor
 
 import (
-	"html"
 	"regexp"
 	"slices"
 	"strings"
@@ -164,12 +163,16 @@ func (state *editorState) showsPage(p int) bool {
 	return g.kind == standMarkup || g.kind == standPage && !state.editing(g.first, g.last)
 }
 
+// pageText is what the HTML of source shows.
+func pageText(source string) richtext.Text {
+	return richtext.ParseHTML(htmlComment.ReplaceAllString(source, ""))
+}
+
 // pageStand draws the HTML of g.
 func (state *editorState) pageStand(g *standGroup) richtext.Stand {
 	source, first, align := g.source, g.first, g.align
 	return richtext.Stand{Key: string(rune('0'+align)) + source, Element: func(float32) ui.Element {
-		text := richtext.ParseHTML(htmlComment.ReplaceAllString(source, ""))
-		doc := richtext.NewDocument(text)
+		doc := richtext.NewDocument(pageText(source))
 		box := ui.Column().Style(style.Width(style.Fill), style.Padding(4, 0))
 		over := ui.NewSignal(false)
 		box.OnHover(over.Set)
@@ -220,12 +223,17 @@ func (state *editorState) pagePictures(p int, add func(url string)) {
 	if g == nil || g.kind != standPage {
 		return
 	}
-	for _, m := range htmlTag.FindAllStringSubmatch(g.source, -1) {
-		if strings.EqualFold(m[2], "img") {
-			if src := mediaSource.FindStringSubmatch(m[3]); src != nil {
-				add(html.UnescapeString(src[1]))
+	if !g.picturesRead {
+		g.picturesRead = true
+		text := pageText(g.source)
+		for _, run := range text.Runs(0, text.Len()) {
+			if a := run.Attributes.Attachment; a != nil {
+				g.pictures = append(g.pictures, a.URL)
 			}
 		}
+	}
+	for _, url := range g.pictures {
+		add(url)
 	}
 }
 
