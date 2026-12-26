@@ -516,6 +516,97 @@ func (d *Document) replaceImported(start, end int, text Text, separatorBefore bo
 	d.coalesce = false
 }
 
+// DressAttachments has fn give the attachments of the text what they show, as
+// pictures that were read since: it returns the attachment to put in at's
+// place, or at to leave it. It is no edit: it makes no step of undo and leaves
+// those there are, whose texts are dressed too, so that undoing what was typed
+// before a picture came keeps the picture. fn is called once for each
+// attachment, and must not change at itself.
+func (d *Document) DressAttachments(fn func(at *Attachment) *Attachment) {
+	d.lock()
+	defer d.unlock()
+	dressed := map[*Attachment]*Attachment{}
+	dress := func(at *Attachment) *Attachment {
+		to, ok := dressed[at]
+		if !ok {
+			if to = fn(at); to == nil {
+				to = at
+			}
+			dressed[at] = to
+		}
+		return to
+	}
+	text, at := d.text.dressAttachments(dress)
+	if len(at) > 0 {
+		d.text = text
+		if len(at) > 64 {
+			// One region: the log is for the editor to follow edits by.
+			at = [][2]int{{at[0][0], at[len(at)-1][1]}}
+		}
+		for _, r := range at {
+			d.changed(r[0], r[1], r[1])
+		}
+	}
+	// A step's text after it is mostly the next one's before it.
+	was, now := d.text, d.text
+	redo := func(t *Text) {
+		if !t.Same(was) {
+			was = *t
+			now, _ = t.dressAttachments(dress)
+		}
+		*t = now
+	}
+	for _, steps := range [][]undoStep{d.undo, d.redo} {
+		for i := range steps {
+			redo(&steps[i].before)
+			redo(&steps[i].after)
+		}
+	}
+}
+
+// dressAttachments returns t with the attachments fn gives in place of its own,
+// and the runes of those that are others.
+func (t Text) dressAttachments(fn func(at *Attachment) *Attachment) (Text, [][2]int) {
+	var at [][2]int
+	type para struct {
+		i int
+		p richPara
+	}
+	var changed []para
+	start := 0
+	seqEach(t.seq(), 0, func(i int, p *richPara) bool {
+		var runs []attrRun
+		pos, k := start, 0
+		for r := range eachRun(p.runs) {
+			if a := r.a.Attachment; a != nil {
+				if to := fn(a); to != a {
+					if runs == nil {
+						for q := range eachRun(p.runs) {
+							runs = append(runs, *q)
+						}
+					}
+					runs[k].a.Attachment = to
+					at = append(at, [2]int{pos, pos + r.n})
+				}
+			}
+			pos += r.n
+			k++
+		}
+		if runs != nil {
+			q := *p
+			q.runs = seqBuild(runs)
+			changed = append(changed, para{i, q})
+		}
+		start += p.n + 1
+		return true
+	})
+	for _, c := range changed {
+		t.blocks += countBlocks([]richPara{c.p}) - countBlocksIn(t.seq(), c.i, c.i)
+		t.paras = seqSet(t.seq(), c.i, c.p)
+	}
+	return t, at
+}
+
 // mapPosition returns where p goes as the runes from start to
 // start+removed become inserted others, as AttributedString tracks indices:
 // a caret or the start of a range where text is inserted goes after it,
