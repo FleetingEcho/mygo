@@ -131,14 +131,15 @@ func (e *engine) touchOf(id nodeID) *touchExt {
 	return x.touch
 }
 
-// DragAxis says the element's OnPointer follows the pointer along d, as a
-// pager's pages go across and a sheet down: on a touch screen a finger
-// moving that way on it, or on an element inside it that takes presses,
-// moves it rather than what scrolls around it, and one moving across it
-// scrolls that. A mouse pressing an element inside it moves it too, once it
-// goes that way, unless that element follows the pointer itself, as a
-// slider or text to select: the element then hears no click.
-func (el Element) DragAxis(d style.Axis) Element {
+// DragAxis says the element's OnPointer follows the pointer along axes:
+// s.Horizontal, s.Vertical, or, with both or no axis, along both axes.
+// On a touch screen a finger moving along a claimed axis on it, or on an
+// element inside it that takes presses, moves it rather than what scrolls
+// around it, and one moving across an unclaimed axis scrolls that. A mouse
+// pressing an element inside it moves it too, once it goes along a claimed
+// axis, unless that element follows the pointer itself, as a slider or text
+// to select: the element then hears no click.
+func (el Element) DragAxis(axes ...style.Axis) Element {
 	if id := el.node(); id != 0 {
 		e := el.c.e
 		if e.dragAround == nil {
@@ -146,12 +147,27 @@ func (el Element) DragAxis(d style.Axis) Element {
 		}
 		t := e.touchOf(id)
 		t.dragAxis = true
-		t.drags = panY
-		if d == style.Horizontal {
-			t.drags = panX
-		}
+		t.drags = dragPanAxes(axes)
 	}
 	return el
+}
+
+// dragPanAxes returns the axes of DragAxis as panAxes: panX for
+// s.Horizontal, panY for s.Vertical, or panX|panY for both or none.
+func dragPanAxes(axes []style.Axis) panAxes {
+	var p panAxes
+	for _, a := range axes {
+		switch a {
+		case style.Horizontal:
+			p |= panX
+		case style.Vertical:
+			p |= panY
+		}
+	}
+	if p == 0 {
+		p = panX | panY
+	}
+	return p
 }
 
 // OnLongPress runs fn when a finger holds the element still for half a
@@ -439,10 +455,11 @@ func (f *fingers) pagingSlop() float32 {
 }
 
 // pagesOver reports whether a finger at x, y going across by dx is on
-// what drags across (DragAxis), as a pager's pages, inside what scrolls
-// down.
+// what drags across only (DragAxis(s.Horizontal)), as a pager's pages,
+// inside what scrolls down.
 func (f *fingers) pagesOver(x, y, dx float32) bool {
-	if f.dragAlong(x, y, panX, dx) == 0 {
+	d := f.dragAlong(x, y, panX, dx)
+	if d == 0 || f.e.ext[d].touch.drags&panY != 0 {
 		return false
 	}
 	id, _ := f.panTarget(x, y, panY)
