@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -313,6 +314,76 @@ func TestShellIntegrationZshResizeThereAndBack(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+// A view that bounces back to a size it just had still calls OnResize on the
+// main thread and keeps the prompt.
+func TestShellIntegrationZshViewResizeThereAndBack(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a Unix zsh PTY")
+	}
+	zsh, err := exec.LookPath("zsh")
+	if err != nil {
+		t.Skip("zsh is not installed")
+	}
+	loadLib(t)
+	config := t.TempDir()
+	if err := os.WriteFile(filepath.Join(config, ".zshrc"), []byte("PROMPT='ready> '\nunset HISTFILE\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHELL", zsh)
+	var inFrame atomic.Bool
+	var offMain atomic.Bool
+	var sizes [][2]int
+	term, err := New(Options{
+		ShellIntegration: true,
+		Env:              []string{"ZDOTDIR=" + config},
+		OnResize: func(cols, rows int) {
+			if !inFrame.Load() {
+				offMain.Store(true)
+			}
+			sizes = append(sizes, [2]int{cols, rows})
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Close()
+	inFrame.Store(true)
+	tt := newTester(func() { show(term) }, 600, 400)
+	inFrame.Store(false)
+	frame := func() {
+		inFrame.Store(true)
+		tt.Frame()
+		inFrame.Store(false)
+	}
+	origCols, origRows := term.Size()
+	shown := func() bool { return strings.Contains(term.Text(), "ready>") }
+	wait.Until(t, "initial zsh prompt", func() bool {
+		frame()
+		return shown()
+	})
+	sizes = nil
+	tt.Resize(800, 400)
+	frame()
+	widerCols, _ := term.Size()
+	if widerCols == origCols {
+		t.Fatalf("wider view kept %d columns", origCols)
+	}
+	tt.Resize(600, 400)
+	frame()
+	wait.Until(t, "view returned to original size with prompt", func() bool {
+		frame()
+		cols, rows := term.Size()
+		return cols == origCols && rows == origRows && shown()
+	})
+	if offMain.Load() {
+		t.Fatal("OnResize ran off the main thread for a view")
+	}
+	want := [][2]int{{widerCols, origRows}, {origCols, origRows}}
+	if len(sizes) != len(want) || sizes[0] != want[0] || sizes[1] != want[1] {
+		t.Fatalf("OnResize saw %v, want %v", sizes, want)
 	}
 }
 

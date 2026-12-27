@@ -257,8 +257,8 @@ type Options struct {
 	// OnResize reports changes to the columns or rows returned by Size.
 	// It runs synchronously on the main thread for a view, or in the
 	// caller of Resize or ResizePixels, with the terminal unlocked. With
-	// ShellIntegration, a size the program had a moment ago comes a
-	// moment later, reported from a goroutine of its own.
+	// ShellIntegration, a delayed Resize or ResizePixels reports from a
+	// goroutine of its own.
 	// Calls may nest or run concurrently and arrive out of order.
 	// The arguments give the size at the change. Size may already
 	// differ. Close does not wait for calls from earlier changes.
@@ -1434,7 +1434,7 @@ func (t *Terminal) ResizePixels(cols, rows, cellWidth, cellHeight int) {
 		cellWidth, cellHeight = t.size.cellW, t.size.cellH
 	}
 	s := gridSize{max(cols, 1), max(rows, 1), cellWidth, cellHeight}
-	onResize := t.resize(s)
+	onResize := t.resize(s, false)
 	t.mu.Unlock()
 	if onResize != nil {
 		onResize(s.cols, s.rows)
@@ -1711,7 +1711,7 @@ func (t *Terminal) tellConn(c any) {
 
 // resize sets the size of the screen with t.mu held and returns the
 // callback to run after unlocking if the columns or rows changed.
-func (t *Terminal) resize(s gridSize) func(int, int) {
+func (t *Terminal) resize(s gridSize, byView bool) func(int, int) {
 	if t.term == nil {
 		return nil
 	}
@@ -1723,7 +1723,7 @@ func (t *Terminal) resize(s gridSize) func(int, int) {
 		t.back.Stop()
 		t.back = nil
 	}
-	if s == t.size || t.restSize(s) {
+	if s == t.size || t.restSize(s, byView) {
 		return nil
 	}
 	// zsh redraws its prompt on SIGWINCH. Clear it at the old width first:
@@ -1762,8 +1762,10 @@ const sizeRest = 100 * time.Millisecond
 // restSize reports whether s has to wait, and then sets it a moment later;
 // t.mu is held. A resize clears zsh's prompt, for zsh to draw it anew on
 // SIGWINCH, which it does not when it finds the size it knows: a size that
-// comes right back waits for zsh to see the other.
-func (t *Terminal) restSize(s gridSize) bool {
+// comes right back waits for zsh to see the other. For a view, the timer
+// wakes a frame instead of resizing itself so OnResize stays on the main
+// thread.
+func (t *Terminal) restSize(s gridSize, byView bool) bool {
 	if _, local := t.src.(*pty.PTY); !local || !t.opts.ShellIntegration || s.cols == t.size.cols && s.rows == t.size.rows {
 		return false
 	}
@@ -1781,7 +1783,13 @@ func (t *Terminal) restSize(s gridSize) bool {
 				t.mu.Unlock()
 				return
 			}
-			onResize := t.resize(s)
+			if byView {
+				t.back = nil
+				t.mu.Unlock()
+				t.redraw()
+				return
+			}
+			onResize := t.resize(s, false)
 			t.mu.Unlock()
 			t.redraw()
 			if onResize != nil {
@@ -1803,7 +1811,7 @@ func (t *Terminal) restSize(s gridSize) bool {
 // taking the cells' new metrics only; t.mu is held.
 func (t *Terminal) viewResize(s gridSize) func(int, int) {
 	if !t.opts.ResizeByConn || !sizedConn(t.src) {
-		return t.resize(s)
+		return t.resize(s, true)
 	}
 	if t.term == nil {
 		return nil
