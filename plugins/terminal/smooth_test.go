@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -103,6 +104,68 @@ func TestNotchGlides(t *testing.T) {
 	tt.Advance(notchGlide)
 	if off, pull := at(); off != bottom-3 || pull != 0 {
 		t.Errorf("after the glide: offset %d, pull %v; want %d, 0", off, pull, bottom-3)
+	}
+}
+
+// TestNotchWhileAFrameWaits: a notch that comes while a frame waits for the
+// display is later than the frame's time, which must not take the content the
+// other way: at an end that would drop the notch.
+func TestNotchWhileAFrameWaits(t *testing.T) {
+	term, _, at, ch := scrolled(t)
+	bottom, _ := at()
+	step := func(dy float32, frame, notch time.Time) {
+		term.mu.Lock()
+		defer term.mu.Unlock()
+		v := term.v
+		v.smooth.notch(notch, float64(dy), false)
+		v.stepScroll(term.term, frame)
+		if !v.smooth.moving() {
+			t.Fatal("the frame before the notch ended its glide")
+		}
+		v.stepScroll(term.term, frame.Add(notchGlide))
+	}
+	now := time.Now()
+	step(-3*ch, now, now.Add(8*time.Millisecond))
+	if off, _ := at(); off != bottom-3 {
+		t.Errorf("up from the bottom: offset %d, want %d", off, bottom-3)
+	}
+	term.ScrollToRow(0)
+	now = now.Add(time.Second)
+	step(3*ch, now, now.Add(8*time.Millisecond))
+	if off, _ := at(); off != 3 {
+		t.Errorf("down from the top: offset %d, want 3", off)
+	}
+}
+
+// TestFastNotchesKeepTheirWay: notches that come as fast as the frames, or
+// faster, take the content as far as they say, and never back, whether the
+// frames are stamped as they draw or before the notches they show.
+func TestFastNotchesKeepTheirWay(t *testing.T) {
+	const ms = time.Millisecond
+	for _, late := range []time.Duration{0, 4 * ms, 12 * ms} {
+		for _, every := range []time.Duration{8 * ms, 16 * ms, 30 * ms} {
+			var s smoothScroll
+			start := time.Now()
+			var sent, moved, during float64
+			var next time.Duration
+			for at := time.Duration(0); at < 1500*ms; at += 16 * ms {
+				for ; next <= at && next < 1000*ms; next += every {
+					s.notch(start.Add(next), 60, false)
+					sent += 60
+				}
+				d := s.advance(start.Add(at - late))
+				if d < 0 {
+					t.Fatalf("a notch every %v, frames %v late: a frame moves back by %v", every, late, -d)
+				}
+				moved += d
+				if at < 1000*ms {
+					during = moved
+				}
+			}
+			if math.Abs(moved-sent) > 0.1 || during < sent/2 {
+				t.Errorf("a notch every %v, frames %v late: moved %v, %v of it meanwhile; want %v", every, late, moved, during, sent)
+			}
+		}
 	}
 }
 
