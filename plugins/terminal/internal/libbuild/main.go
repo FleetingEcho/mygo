@@ -116,7 +116,12 @@ func main() {
 		}
 		defer os.RemoveAll(prefix)
 		log.Printf("building %s/%s", t.goos, t.goarch)
-		run(sources, "zig", "build", "-Demit-lib-vt", "-Dtarget="+t.zig, "-Doptimize=ReleaseFast", "-Dstrip=true", "--prefix", prefix)
+		if err := command(sources, "zig", "build", "-Demit-lib-vt", "-Dtarget="+t.zig, "-Doptimize=ReleaseFast", "-Dstrip=true", "--prefix", prefix).Run(); err != nil {
+			// log.Fatal runs no defers.
+			os.RemoveAll(prefix)
+			remove()
+			log.Fatalf("building %s/%s: %v", t.goos, t.goarch, err)
+		}
 		ext := filepath.Ext(t.name)
 		asset := fmt.Sprintf("libghostty-vt-%s-%s%s", t.goos, t.goarch, ext)
 		built := filepath.Join(prefix, t.built)
@@ -171,24 +176,32 @@ func patched(src string) (dir string, remove func()) {
 	dir = filepath.Join(tmp, "src")
 	// The patches have the line endings of the repository.
 	run(src, "git", "-c", "core.autocrlf=false", "worktree", "add", "--detach", dir, commit)
+	remove = func() {
+		// First the files: Git on Windows can't delete the long paths of
+		// Zig's cache.
+		os.RemoveAll(tmp)
+		run(src, "git", "worktree", "remove", "--force", dir)
+	}
 	for _, p := range patchFiles() {
-		cmd := exec.Command("git", "-c", "core.autocrlf=false", "apply", "-")
-		cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = dir, bytes.NewReader(p), os.Stderr, os.Stderr
+		cmd := command(dir, "git", "-c", "core.autocrlf=false", "apply", "-")
+		cmd.Stdin = bytes.NewReader(p)
 		if err := cmd.Run(); err != nil {
+			remove()
 			log.Fatalf("applying a patch: %v", err)
 		}
 	}
-	return dir, func() {
-		run(src, "git", "worktree", "remove", "--force", dir)
-		os.RemoveAll(tmp)
-	}
+	return dir, remove
+}
+
+// command is a command in dir whose output shows.
+func command(dir, name string, args ...string) *exec.Cmd {
+	cmd := exec.Command(name, args...)
+	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, os.Stderr, os.Stderr
+	return cmd
 }
 
 func run(dir, name string, args ...string) {
-	cmd := exec.Command(name, args...)
-	cmd.Dir = dir
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-	if err := cmd.Run(); err != nil {
+	if err := command(dir, name, args...).Run(); err != nil {
 		log.Fatalf("%s %s: %v", name, strings.Join(args, " "), err)
 	}
 }
