@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/internal/wait"
 )
@@ -269,6 +270,49 @@ func TestShellIntegrationZshResize(t *testing.T) {
 	wait.For(t, "zsh exit", term.Done())
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("temporary shell configuration was not removed: %v", err)
+	}
+}
+
+// A resize clears zsh's prompt, for zsh to draw it anew. It does not when its
+// terminal has the size it knows again by the time it looks.
+func TestShellIntegrationZshResizeThereAndBack(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a Unix zsh PTY")
+	}
+	zsh, err := exec.LookPath("zsh")
+	if err != nil {
+		t.Skip("zsh is not installed")
+	}
+	loadLib(t)
+	config := t.TempDir()
+	if err := os.WriteFile(filepath.Join(config, ".zshrc"), []byte("PROMPT='ready> '\nunset HISTFILE\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHELL", zsh)
+	for _, test := range []struct {
+		name       string
+		cols, rows int
+	}{{"width", 100, 24}, {"height", 80, 30}, {"both", 100, 30}} {
+		t.Run(test.name, func(t *testing.T) {
+			term, err := New(Options{ShellIntegration: true, Env: []string{"ZDOTDIR=" + config}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer term.Close()
+			term.Resize(80, 24)
+			shown := func() bool { return strings.Contains(term.Text(), "ready>") }
+			wait.Until(t, "initial zsh prompt", shown)
+			for range 10 {
+				term.Resize(test.cols, test.rows)
+				term.Resize(80, 24)
+				// Not at once: the prompt may go only now.
+				time.Sleep(50 * time.Millisecond)
+				wait.Until(t, "the prompt at the size it had", func() bool {
+					cols, rows := term.Size()
+					return cols == 80 && rows == 24 && shown()
+				})
+			}
+		})
 	}
 }
 
