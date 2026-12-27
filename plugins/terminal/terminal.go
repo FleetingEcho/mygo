@@ -256,7 +256,9 @@ type Options struct {
 	OnProgramStatus func(statuses []ProgramStatus)
 	// OnResize reports changes to the columns or rows returned by Size.
 	// It runs synchronously on the main thread for a view, or in the
-	// caller of Resize or ResizePixels, with the terminal unlocked.
+	// caller of Resize or ResizePixels, with the terminal unlocked. With
+	// ShellIntegration, a size the program had a moment ago comes a
+	// moment later, reported from a goroutine of its own.
 	// Calls may nest or run concurrently and arrive out of order.
 	// The arguments give the size at the change. Size may already
 	// differ. Close does not wait for calls from earlier changes.
@@ -663,6 +665,10 @@ type Terminal struct {
 	proc   *pty.PTY
 	launch *pty.Options
 	timer  *time.Timer // starts the program when no view does
+	// left is when the program's terminal last had the sizes it had of
+	// late, and back brings one of them back (see restSize).
+	left map[[2]int]time.Time
+	back *time.Timer
 	// fg is the process group last seen in the foreground of proc's
 	// terminal (see resetLeftModes).
 	fg int
@@ -1516,6 +1522,10 @@ func (t *Terminal) Close() error {
 	if t.timer != nil {
 		t.timer.Stop()
 	}
+	if t.back != nil {
+		t.back.Stop()
+		t.back = nil
+	}
 	t.mu.Unlock()
 	var err error
 	switch {
@@ -1697,7 +1707,11 @@ func (t *Terminal) resize(s gridSize) func(int, int) {
 		t.timer.Stop()
 		defer func() { go t.start(o) }() // at this size
 	}
-	if s == t.size {
+	if t.back != nil {
+		t.back.Stop()
+		t.back = nil
+	}
+	if s == t.size || t.restSize(s) {
 		return nil
 	}
 	// zsh redraws its prompt on SIGWINCH. Clear it at the old width first:
@@ -1727,6 +1741,49 @@ func (t *Terminal) resize(s gridSize) func(int, int) {
 		return t.opts.OnResize
 	}
 	return nil
+}
+
+// sizeRest is how long a size stays before one the program had just before
+// it may come back.
+const sizeRest = 100 * time.Millisecond
+
+// restSize reports whether s has to wait, and then sets it a moment later;
+// t.mu is held. A resize clears zsh's prompt, for zsh to draw it anew on
+// SIGWINCH, which it does not when it finds the size it knows: a size that
+// comes right back waits for zsh to see the other.
+func (t *Terminal) restSize(s gridSize) bool {
+	if _, local := t.src.(*pty.PTY); !local || !t.opts.ShellIntegration || s.cols == t.size.cols && s.rows == t.size.rows {
+		return false
+	}
+	now := time.Now()
+	for size, left := range t.left {
+		if now.Sub(left) >= sizeRest {
+			delete(t.left, size)
+		}
+	}
+	if left, ok := t.left[[2]int{s.cols, s.rows}]; ok && t.prompt.atPrompt && !t.term.AltScreen() {
+		var back *time.Timer
+		back = time.AfterFunc(sizeRest-now.Sub(left), func() {
+			t.mu.Lock()
+			if t.back != back {
+				t.mu.Unlock()
+				return
+			}
+			onResize := t.resize(s)
+			t.mu.Unlock()
+			t.redraw()
+			if onResize != nil {
+				onResize(s.cols, s.rows)
+			}
+		})
+		t.back = back
+		return true
+	}
+	if t.left == nil {
+		t.left = map[[2]int]time.Time{}
+	}
+	t.left[[2]int{t.size.cols, t.size.rows}] = now
+	return false
 }
 
 // viewResize gives the screen the size the view fits, s, or with
