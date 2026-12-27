@@ -134,7 +134,8 @@ Shift+Alt+F5 off macOS) jump between changes, as does `GoToHunk`.
 
 - `HunkActions: true` shows Revert and Keep buttons on the hovered or active
   hunk (`Revert(i)` restores old lines in `New`; `Accept(i)` copies new lines
-  into `Old`).
+  into `Old`). They are at the end of its first line, or of the nearest row
+  that ends before them when that one is too long.
 - `LineSelection: true` lets clicking, Shift-clicking, or dragging line
   numbers select a `DiffLineRange`, reported by `OnLineSelection` and
   readable/settable via `SelectedLines`, `SetSelectedLines`, and

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/egoist/mygo/internal/diff"
 	"github.com/egoist/mygo/internal/l10n"
 	"github.com/egoist/mygo/internal/reactive"
 	"github.com/egoist/mygo/style"
@@ -836,7 +837,94 @@ func (d *DiffState) placeHunkActions(ed *editor, x float32) {
 		render(e, &DiffHunkActions{Index: active, Hunk: hunk, d: d})
 	})
 	bw, bh := n.el.MeasureWithin(ed.r.W, v.lineHeight)
-	n.place(x+ed.r.W-ed.trackWidth()-6-bw, float32(top-ed.scrollY)+2, bw, bh)
+	left := ed.r.W - ed.trackWidth() - 6 - bw
+	top = d.clearOfText(ed, hk, top, left, bh)
+	n.place(x+left, float32(top-ed.scrollY)+2, bw, bh)
+}
+
+// maxActionRows is how many rows below a change's first one its actions
+// go at most to keep off its text.
+const maxActionRows = 12
+
+// clearOfText returns the top of the row nearest the change's first one,
+// at top, where its actions, from left of ed's box on and height high,
+// cover no text: in the change, or on the row above or below it, which the
+// pointer reaches without leaving the two. It is top when there is none.
+func (d *DiffState) clearOfText(ed *editor, hk diff.Hunk, top float64, left, height float32) float64 {
+	h := &ed.view.heights
+	lh := float64(ed.view.lineHeight)
+	bottom := top
+	if n := min(hk.B1, ed.view.text.LineCount(), h.n); n > hk.B0 {
+		bottom = h.geometry(n - 1).below
+	} else if d.Layout == DiffUnified && hk.A1 > hk.A0 {
+		_, bottom = d.deletedLineRows(hk.A1-1, d.shownLines(ed.view.text, false))
+	}
+	clear := func(y float64) bool {
+		return y >= 0 && !d.textUnder(ed, y+2, y+2+float64(height), left)
+	}
+	shows := func(y float64) bool {
+		return y >= ed.scrollY && y+2+float64(height) <= ed.scrollY+float64(ed.r.H)
+	}
+	if clear(top) {
+		return top
+	}
+	for i := 1; i <= maxActionRows && top+float64(i)*lh < bottom-0.5; i++ {
+		if y := top + float64(i)*lh; shows(y) && clear(y) {
+			return y
+		}
+	}
+	for _, y := range [2]float64{top - lh, bottom} {
+		if shows(y) && clear(y) {
+			return y
+		}
+	}
+	return top
+}
+
+// textUnder reports whether text of ed, or a block showing something,
+// reaches past left of its box between y0 and y1 of the content. The room
+// a line has above and below its letters does not count.
+func (d *DiffState) textUnder(ed *editor, y0, y1 float64, left float32) bool {
+	h := &ed.view.heights
+	slack := float64(ed.view.lineHeight) / 4
+	y0, y1 = y0+slack, y1-slack
+	reaches := func(l *lineLayout, top float64, rowHeight float32) bool {
+		for i := max(0, int((y0-top)/float64(rowHeight))); i < len(l.rows); i++ {
+			if top+float64(i)*float64(rowHeight) >= y1 {
+				break
+			}
+			r := &l.rows[i]
+			if r.to > r.from && ed.textX-ed.scrollX+r.indent+r.width > left {
+				return true
+			}
+		}
+		return false
+	}
+	under := false
+	first, last := h.lineAt(y0), min(h.lineAt(y1), h.n-1)
+	ed.eachBlock(first, last, func(b *block, top float64) {
+		if under || b.kind == blockSpacer || top >= y1 || top+float64(b.height) <= y0 {
+			return
+		}
+		if b.kind != blockDeleted || b.hunk >= len(d.deletedTops) || b.to > d.Old.LineCount() {
+			under = true
+			return
+		}
+		tops := d.deletedTops[b.hunk]
+		for line := d.deletedLineAt(b, y0-top); line < b.to && line-b.from < len(tops) && !under; line++ {
+			at := top + tops[line-b.from]
+			if at >= y1 {
+				break
+			}
+			under = reaches(d.oldView.line(line), at, ed.view.lineHeight)
+		}
+	})
+	for line := first; line <= last && !under; line++ {
+		if g := h.geometry(line); !g.hidden && line < ed.view.text.LineCount() && g.rows < y1 && g.below > y0 {
+			under = reaches(ed.view.line(line), g.rows, h.rowHeight(line))
+		}
+	}
+	return under
 }
 
 // placeLineActions places what RenderLineActions makes at the right edge
