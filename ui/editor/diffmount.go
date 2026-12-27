@@ -832,14 +832,17 @@ func (d *DiffState) placeHunkActions(ed *editor, x float32) {
 	hunk := DiffHunk{hk.A0, hk.A1, hk.B0, hk.B1}
 	key := fmt.Sprint("hunk actions ", active, " ", hunk)
 	n := d.elem(key, func(e ui.Element) {
-		e.Style(style.Direction(style.Horizontal), style.Cursor(style.CursorDefault)).OnPress(func(bool) {})
+		// Span the full row height so moving the pointer from the change
+		// to actions placed on the row above or below crosses no gap.
+		e.Style(style.Direction(style.Horizontal), style.Align(style.Start), style.Padding(2, 0, 0, 0), style.Cursor(style.CursorDefault)).OnPress(func(bool) {})
 		d.hold(e, overPart{key: key, hunk: active, line: -1})
-		render(e, &DiffHunkActions{Index: active, Hunk: hunk, d: d})
+		bar := ui.Box().Style(style.Direction(style.Horizontal))
+		bar.Children(func() { render(bar, &DiffHunkActions{Index: active, Hunk: hunk, d: d}) })
 	})
-	bw, bh := n.el.MeasureWithin(ed.r.W, v.lineHeight)
+	bw, bh := n.el.MeasureWithin(ed.r.W, v.lineHeight+2)
 	left := ed.r.W - ed.trackWidth() - 6 - bw
-	top = d.clearOfText(ed, hk, top, left, bh)
-	n.place(x+left, float32(top-ed.scrollY)+2, bw, bh)
+	top = d.clearOfText(ed, hk, top, left, max(bh-2, 0))
+	n.place(x+left, float32(top-ed.scrollY), bw, max(bh, v.lineHeight))
 }
 
 // maxActionRows is how many rows below a change's first one its actions
@@ -859,11 +862,12 @@ func (d *DiffState) clearOfText(ed *editor, hk diff.Hunk, top float64, left, hei
 	} else if d.Layout == DiffUnified && hk.A1 > hk.A0 {
 		_, bottom = d.deletedLineRows(hk.A1-1, d.shownLines(ed.view.text, false))
 	}
+	y0, y1 := ed.viewRange()
 	clear := func(y float64) bool {
 		return y >= 0 && !d.textUnder(ed, y+2, y+2+float64(height), left)
 	}
 	shows := func(y float64) bool {
-		return y >= ed.scrollY && y+2+float64(height) <= ed.scrollY+float64(ed.r.H)
+		return y >= y0 && y+2+float64(height) <= y1
 	}
 	if clear(top) {
 		return top
@@ -886,9 +890,15 @@ func (d *DiffState) clearOfText(ed *editor, hk diff.Hunk, top float64, left, hei
 // a line has above and below its letters does not count.
 func (d *DiffState) textUnder(ed *editor, y0, y1 float64, left float32) bool {
 	h := &ed.view.heights
-	slack := float64(ed.view.lineHeight) / 4
+	if h.n == 0 {
+		return false
+	}
+	slack := min(float64(ed.view.lineHeight)/4, max(0, (y1-y0)/4))
 	y0, y1 = y0+slack, y1-slack
 	reaches := func(l *lineLayout, top float64, rowHeight float32) bool {
+		if rowHeight <= 0 {
+			return false
+		}
 		for i := max(0, int((y0-top)/float64(rowHeight))); i < len(l.rows); i++ {
 			if top+float64(i)*float64(rowHeight) >= y1 {
 				break
@@ -916,7 +926,13 @@ func (d *DiffState) textUnder(ed *editor, y0, y1 float64, left float32) bool {
 			if at >= y1 {
 				break
 			}
-			under = reaches(d.oldView.line(line), at, ed.view.lineHeight)
+			l := d.oldView.line(line)
+			rowsEnd := at + float64(len(l.rows))*float64(ed.view.lineHeight)
+			if nextIdx := line - b.from + 1; nextIdx < len(tops) && top+tops[nextIdx] > rowsEnd+0.5 && rowsEnd < y1 && top+tops[nextIdx] > y0 {
+				under = true
+				break
+			}
+			under = reaches(l, at, ed.view.lineHeight)
 		}
 	})
 	for line := first; line <= last && !under; line++ {
