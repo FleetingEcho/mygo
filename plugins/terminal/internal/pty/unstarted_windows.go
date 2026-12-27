@@ -21,10 +21,12 @@ func endUnstarted(parents map[uint32]bool) {
 		return // what is read below has the places of a 64-bit system
 	}
 	buf := make([]uint64, 1<<16)
+	ok := false
 	for range 6 {
 		var need uint32
 		status, _, _ := procNtQuerySystemInformation.Call(systemProcessInformation, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)*8), uintptr(unsafe.Pointer(&need)))
 		if status == 0 {
+			ok = true
 			break
 		}
 		if uint32(status) != 0xC0000004 { // STATUS_INFO_LENGTH_MISMATCH
@@ -32,15 +34,30 @@ func endUnstarted(parents map[uint32]bool) {
 		}
 		buf = make([]uint64, int(need)/8+1<<14)
 	}
+	if !ok {
+		return
+	}
 	const (
-		processSize, threadSize = 256, 80
-		waiting, suspended      = 5, 5
+		processSize        = 256
+		waiting, suspended = 5, 5
 	)
+	alive := map[uint32]bool{}
+	for base := unsafe.Pointer(&buf[0]); ; {
+		next, threads := *(*uint32)(base), *(*uint32)(unsafe.Add(base, 4))
+		if threads > 0 {
+			pid := *(*uintptr)(unsafe.Add(base, 80))
+			alive[uint32(pid)] = true
+		}
+		if next == 0 {
+			break
+		}
+		base = unsafe.Add(base, next)
+	}
 	for base := unsafe.Pointer(&buf[0]); ; {
 		next, threads := *(*uint32)(base), *(*uint32)(unsafe.Add(base, 4))
 		used := *(*int64)(unsafe.Add(base, 40)) + *(*int64)(unsafe.Add(base, 48))
 		pid, parent := *(*uintptr)(unsafe.Add(base, 80)), *(*uintptr)(unsafe.Add(base, 88))
-		if parents[uint32(parent)] && threads == 1 && used == 0 {
+		if parents[uint32(parent)] && !alive[uint32(parent)] && threads == 1 && used == 0 {
 			thread := unsafe.Add(base, processSize)
 			state, reason := *(*uint32)(unsafe.Add(thread, 68)), *(*uint32)(unsafe.Add(thread, 72))
 			if state == waiting && reason == suspended {
@@ -91,6 +108,9 @@ func family(root uint32) map[uint32]bool {
 // consoleProcess is the process behind a pseudo-console, 0 if it is not known.
 // The handle points at three: the pipe of its signals, a reference, and this.
 func consoleProcess(console syscall.Handle) syscall.Handle {
+	if console < 0x10000 {
+		return 0
+	}
 	behind := (**(**[3]syscall.Handle)(unsafe.Pointer(&console)))[2]
 	if id, _, _ := procGetProcessId.Call(uintptr(behind)); id == 0 {
 		return 0

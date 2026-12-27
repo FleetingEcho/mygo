@@ -792,8 +792,7 @@ func New(opts Options) (*Terminal, error) {
 	t.mu.Lock()
 	t.timer = time.AfterFunc(500*time.Millisecond, func() {
 		t.mu.Lock()
-		o := t.launch
-		t.launch = nil
+		o := t.claimLaunch()
 		t.mu.Unlock()
 		t.start(o)
 	})
@@ -921,17 +920,35 @@ func (t *Terminal) run() {
 // startPTY is a seam for tests.
 var startPTY = pty.Start
 
-// start starts the program of launch, which the caller took, in a
-// pseudo-terminal of the screen's size.
+// claimLaunch takes t.launch with t.mu held and records the starting program
+// in ending before t.mu is released, so Close and WaitClosed cannot miss it.
+func (t *Terminal) claimLaunch() *pty.Options {
+	o := t.launch
+	if o == nil {
+		return nil
+	}
+	t.launch = nil
+	endingAdd()
+	return o
+}
+
+// start starts the program of launch, which the caller took with claimLaunch,
+// in a pseudo-terminal of the screen's size.
 func (t *Terminal) start(o *pty.Options) {
 	if o == nil {
 		return
 	}
 	t.mu.Lock()
+	if t.closed {
+		t.mu.Unlock()
+		t.code.Store(-1)
+		t.finish()
+		endingDone()
+		return
+	}
 	s := t.size
 	t.mu.Unlock()
 	o.Cols, o.Rows, o.Width, o.Height = s.cols, s.rows, s.cols*s.cellW, s.rows*s.cellH
-	endingAdd()
 	proc, err := startPTY(*o)
 	if err != nil {
 		endingDone()
@@ -1499,6 +1516,9 @@ func (t *Terminal) Close() error {
 	if t.timer != nil {
 		t.timer.Stop()
 	}
+	if proc != nil {
+		endingAdd()
+	}
 	t.mu.Unlock()
 	var err error
 	switch {
@@ -1510,7 +1530,6 @@ func (t *Terminal) Close() error {
 		t.finish()
 	}
 	if proc != nil {
-		endingAdd()
 		go func() {
 			defer endingDone()
 			killLater(proc)
@@ -1581,6 +1600,14 @@ func WaitClosed(timeout time.Duration) bool {
 	ending.Unlock()
 	if count == 0 {
 		return true
+	}
+	if timeout <= 0 {
+		select {
+		case <-none:
+			return true
+		default:
+			return false
+		}
 	}
 	select {
 	case <-none:
@@ -1675,8 +1702,7 @@ func (t *Terminal) resize(s gridSize) func(int, int) {
 	if t.term == nil {
 		return nil
 	}
-	if o := t.launch; o != nil {
-		t.launch = nil
+	if o := t.claimLaunch(); o != nil {
 		t.timer.Stop()
 		defer func() { go t.start(o) }() // at this size
 	}

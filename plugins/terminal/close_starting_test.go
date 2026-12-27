@@ -91,12 +91,58 @@ func TestWaitClosed(t *testing.T) {
 	}
 	defer conn.Close()
 	term.Close()
-	if !WaitClosed(10 * time.Second) {
+	if WaitClosed(0) {
+		t.Fatal("WaitClosed(0) returned true while the program still ran")
+	}
+	if !WaitClosed(time.Minute) {
 		t.Fatal("the program goes on")
 	}
-	// Its end closes the connection.
-	conn.SetReadDeadline(time.Now().Add(time.Second))
-	if _, err := conn.Read(make([]byte, 1)); err == nil || os.IsTimeout(err) {
-		t.Fatalf("the program was still there: %v", err)
+	if !WaitClosed(0) {
+		t.Fatal("WaitClosed(0) returned false after the program ended")
 	}
+	// Its end closes the connection.
+	closed := make(chan error, 1)
+	go func() {
+		_, err := conn.Read(make([]byte, 1))
+		closed <- err
+	}()
+	if err := wait.For(t, "connection to close with the program", closed); err == nil {
+		t.Fatal("the program was still there")
+	}
+}
+
+// Closing a terminal after its launch was claimed but before start runs
+// WaitClosed still waits for start to finish, and start never spawns a program.
+func TestCloseBeforeStart(t *testing.T) {
+	loadLib(t)
+	original := startPTY
+	defer func() { startPTY = original }()
+	startPTY = func(o pty.Options) (*pty.PTY, error) {
+		t.Error("startPTY called on an already-closed terminal")
+		return nil, os.ErrClosed
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	term, err := New(Options{Command: []string{self}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	term.mu.Lock()
+	term.timer.Stop()
+	o := term.claimLaunch()
+	term.mu.Unlock()
+	if o == nil {
+		t.Fatal("expected pending launch")
+	}
+	term.Close()
+	if WaitClosed(0) {
+		t.Fatal("WaitClosed(0) returned true before start observed Close")
+	}
+	term.start(o)
+	if !WaitClosed(0) {
+		t.Fatal("WaitClosed(0) returned false after start finished")
+	}
+	wait.For(t, "Done", term.Done())
 }
