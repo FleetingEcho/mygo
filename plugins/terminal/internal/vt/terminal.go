@@ -435,8 +435,13 @@ func (t *Terminal) ScrollToRow(row int) {
 
 // CellAt returns the cell at column x of row y of the viewport.
 func (t *Terminal) CellAt(x, y int) (GridRef, bool) {
+	return t.cellIn(pointViewport, x, y)
+}
+
+// cellIn returns the cell at column x of row y of a GhosttyPointTag's rows.
+func (t *Terminal) cellIn(tag int32, x, y int) (GridRef, bool) {
 	ref := GridRef{size: unsafe.Sizeof(GridRef{})}
-	p := point{tag: 1, x: uint16(max(0, min(x, 0xFFFF))), y: uint32(max(y, 0))}
+	p := point{tag: tag, x: uint16(max(0, min(x, 0xFFFF))), y: uint32(max(y, 0))}
 	return ref, terminalGridRef(t.h, p, &ref) == 0
 }
 
@@ -450,10 +455,20 @@ func (t *Terminal) SetResizePullBack(v bool) {
 // RowText returns the text of row y of the viewport, and the column of
 // each of its runes.
 func (t *Terminal) RowText(y int) (text []rune, cols []int) {
+	return t.rowText(pointViewport, y)
+}
+
+// ActiveRowText is RowText of row y of the screen that programs draw on,
+// wherever the viewport is.
+func (t *Terminal) ActiveRowText(y int) (text []rune, cols []int) {
+	return t.rowText(pointActive, y)
+}
+
+func (t *Terminal) rowText(tag int32, y int) (text []rune, cols []int) {
 	c, _ := t.Size()
 	var buf [16]uint32
 	for x := range c {
-		ref, found := t.CellAt(x, y)
+		ref, found := t.cellIn(tag, x, y)
 		if !found {
 			break
 		}
