@@ -173,6 +173,11 @@ func patched(src string) (dir string, remove func()) {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// Resolve symlinks (macOS /var -> /private/var) so git worktree remove
+	// still matches the recorded worktree path after os.RemoveAll deletes dir.
+	if real, err := filepath.EvalSymlinks(tmp); err == nil {
+		tmp = real
+	}
 	dir = filepath.Join(tmp, "src")
 	// The patches have the line endings of the repository.
 	run(src, "git", "-c", "core.autocrlf=false", "worktree", "add", "--detach", dir, commit)
