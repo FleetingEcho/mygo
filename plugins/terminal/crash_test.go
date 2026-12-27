@@ -16,6 +16,7 @@ func TestHyperlinkOntoFullPage(t *testing.T) {
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" && bytes.Contains(natives, []byte("/libghostty-vt-befcdfd2c3a1/")) {
 		t.Skip("mygo-plugin.json names the build without internal/libbuild/patches, which this crashes")
 	}
+	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
