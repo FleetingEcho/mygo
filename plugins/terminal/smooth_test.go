@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // scrolled returns a terminal with 100 lines of history in a Tester, at
@@ -164,6 +167,55 @@ func TestFastNotchesKeepTheirWay(t *testing.T) {
 			}
 			if math.Abs(moved-sent) > 0.1 || during < sent/2 {
 				t.Errorf("a notch every %v, frames %v late: moved %v, %v of it meanwhile; want %v", every, late, moved, during, sent)
+			}
+		}
+	}
+}
+
+// TestPulledPaintStaysInside: rows pulled down part of the way show in the
+// view only, not over what is above and below it: the row above the first,
+// the backgrounds that extend into the padding, and a painter's cursor.
+func TestPulledPaintStaysInside(t *testing.T) {
+	loadLib(t)
+	term, err := New(Options{
+		Conn: newPipe(), PaddingColor: PaddingExtendAlways,
+		CursorPainter: func(p *ui.Painter, c CursorPaint) {
+			if c.Layer == CursorUnder {
+				p.Fill(c.Cell, style.Hex("#ff0000"), 0)
+			}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { term.Close() })
+	const w, h, edge = 400, 200, 50
+	tt := newTester(func() {
+		ui.Column().Style(fill).Children(func() {
+			ui.Box().Style(style.Height(edge), style.Background(style.Hex("#00ff00")))
+			View(term).Style(style.Grow(1), style.MinHeight(0)).Focus()
+			ui.Box().Style(style.Height(edge), style.Background(style.Hex("#00ff00")))
+		})
+	}, w, h)
+	term.Feed([]byte("\x1b[44m" + strings.Repeat(strings.Repeat("M", 200)+"\r\n", 20)))
+	tt.Frame()
+	ch := float32(term.v.cellH) / term.v.scale
+	tt.Scroll(100, 100, 0, -ch/2)
+	tt.Advance(100 * time.Millisecond)
+	term.mu.Lock()
+	pull, above := term.v.pull, term.v.aboveOK
+	term.mu.Unlock()
+	if pull <= 0 || !above {
+		t.Fatalf("pull %v, row above %v: nothing is pulled", pull, above)
+	}
+	img, s := tt.Image(), term.v.scale
+	for y := range int(h * s) {
+		if y >= int(edge*s) && y < int((h-edge)*s) {
+			continue
+		}
+		for x := range int(w * s) {
+			if c := img.RGBAAt(x, y); c.R != 0 || c.G != 255 || c.B != 0 {
+				t.Fatalf("the terminal paints outside its view, at %d, %d: %v", x, y, c)
 			}
 		}
 	}
