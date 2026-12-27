@@ -264,6 +264,11 @@ func (p *PTY) Close() error {
 // Kill kills the process.
 func (p *PTY) Kill() error { return syscall.TerminateProcess(p.process, 1) }
 
+// jobsLeft and killJobs have nothing to do: closing the console ends every
+// process that has it.
+func (p *PTY) jobsLeft() bool { return false }
+func (p *PTY) killJobs()      {}
+
 // coord packs a COORD, which ConPTY takes by value.
 func coord(cols, rows int) uintptr {
 	return uintptr(uint16(max(1, min(cols, 0x7FFF)))) | uintptr(uint16(max(1, min(rows, 0x7FFF))))<<16

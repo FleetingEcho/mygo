@@ -17,3 +17,5 @@ func (p *PTY) HasChildProcess() bool             { return false }
 func (p *PTY) Foreground() int                   { return 0 }
 func (p *PTY) Close() error                      { return nil }
 func (p *PTY) Kill() error                       { return errors.ErrUnsupported }
+func (p *PTY) jobsLeft() bool                    { return false }
+func (p *PTY) killJobs()                         {}

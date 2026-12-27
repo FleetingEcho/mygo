@@ -1492,7 +1492,9 @@ func (t *Terminal) ClearScrollback() { t.write([]byte("\x1b[3J")) }
 
 // Close closes the terminal: the program is hung up (SIGHUP), or Conn
 // closed, and the terminal frees its memory. A view of it then shows
-// nothing.
+// nothing. What goes on in the terminal all the same is killed after a
+// moment, but for what was taken off it: jobs that a shell disowned, those
+// started with nohup, and programs with a session of their own.
 func (t *Terminal) Close() error {
 	t.mu.Lock()
 	if t.closed {
@@ -1544,7 +1546,7 @@ func (t *Terminal) Close() error {
 // that ignores the hangup, or a shell on Windows that was only just starting.
 func killLater(proc *pty.PTY) {
 	select {
-	case <-proc.Exited():
+	case <-proc.Ended():
 	case <-time.After(2 * time.Second):
 		proc.Kill()
 		select {
