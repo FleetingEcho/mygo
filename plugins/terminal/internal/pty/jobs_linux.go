@@ -29,7 +29,11 @@ func members(session int) []member {
 		// "pid (name) state parent group session tty ...", where the name may
 		// hold anything.
 		text := string(data)
-		fields := strings.Fields(text[strings.LastIndexByte(text, ')')+1:])
+		i := strings.LastIndexByte(text, ')')
+		if i < 0 {
+			continue
+		}
+		fields := strings.Fields(text[i+1:])
 		if len(fields) < 5 {
 			continue
 		}

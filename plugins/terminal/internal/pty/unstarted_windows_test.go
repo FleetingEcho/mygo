@@ -8,6 +8,9 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
+
+	"github.com/egoist/mygo/internal/wait"
 )
 
 const createSuspended = 4
@@ -46,6 +49,10 @@ func TestStoppedShellLeavesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		p.Kill()
+		p.Close()
+	})
 	console := consoleProcess(syscall.Handle(p.console))
 	if console == 0 {
 		t.Fatal("the console's process is not known")
@@ -77,14 +84,39 @@ func TestStoppedShellLeavesNothing(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		p.Kill()
 	}
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		left := len(family(uint32(p.pid))) - 1
+	wait.Until(t, "the shell's programs and console to end", func() bool {
 		event, _ := syscall.WaitForSingleObject(console, 0)
-		if left == 0 && event == syscall.WAIT_OBJECT_0 {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%d programs are left, and the console: %v", left, event != syscall.WAIT_OBJECT_0)
-		}
+		return len(family(uint32(p.pid))) == 1 && event == syscall.WAIT_OBJECT_0
+	})
+}
+
+// endUnstarted leaves a suspended program alone while its parent still runs,
+// as when that parent is mid-CreateProcess.
+func TestEndUnstartedKeepsLiveParentChild(t *testing.T) {
+	if unsafe.Sizeof(uintptr(0)) != 8 {
+		t.Skip("64-bit Windows only")
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(self, "-test.run=^TestHalfwayShell$")
+	cmd.Env = append(os.Environ(), halfwayShell+"=program")
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createSuspended}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	endUnstarted(map[uint32]bool{uint32(os.Getpid()): true})
+	h, err := syscall.OpenProcess(syscall.SYNCHRONIZE, false, uint32(cmd.Process.Pid))
+	if err != nil {
+		t.Fatalf("suspended child was ended while its parent still ran: %v", err)
+	}
+	defer syscall.CloseHandle(h)
+	if event, _ := syscall.WaitForSingleObject(h, 0); event == syscall.WAIT_OBJECT_0 {
+		t.Fatal("suspended child was ended while its parent still ran")
 	}
 }

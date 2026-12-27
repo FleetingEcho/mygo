@@ -256,7 +256,9 @@ type Options struct {
 	OnProgramStatus func(statuses []ProgramStatus)
 	// OnResize reports changes to the columns or rows returned by Size.
 	// It runs synchronously on the main thread for a view, or in the
-	// caller of Resize or ResizePixels, with the terminal unlocked.
+	// caller of Resize or ResizePixels, with the terminal unlocked. With
+	// ShellIntegration, a delayed Resize or ResizePixels reports from a
+	// goroutine of its own.
 	// Calls may nest or run concurrently and arrive out of order.
 	// The arguments give the size at the change. Size may already
 	// differ. Close does not wait for calls from earlier changes.
@@ -663,6 +665,10 @@ type Terminal struct {
 	proc   *pty.PTY
 	launch *pty.Options
 	timer  *time.Timer // starts the program when no view does
+	// left is when the program's terminal last had the sizes it had of
+	// late, and back brings one of them back (see restSize).
+	left map[[2]int]time.Time
+	back *time.Timer
 	// fg is the process group last seen in the foreground of proc's
 	// terminal (see resetLeftModes).
 	fg int
@@ -688,6 +694,9 @@ type Terminal struct {
 	done     chan struct{}
 	doneOnce sync.Once
 	code     atomic.Int64
+
+	// compression is set while a previously shown terminal has no view.
+	compression *compression
 
 	// find is the search, while one goes (Search).
 	find search
@@ -791,8 +800,7 @@ func New(opts Options) (*Terminal, error) {
 	t.mu.Lock()
 	t.timer = time.AfterFunc(500*time.Millisecond, func() {
 		t.mu.Lock()
-		o := t.launch
-		t.launch = nil
+		o := t.claimLaunch()
 		t.mu.Unlock()
 		t.start(o)
 	})
@@ -925,17 +933,35 @@ func (t *Terminal) run() {
 // startPTY is a seam for tests.
 var startPTY = pty.Start
 
-// start starts the program of launch, which the caller took, in a
-// pseudo-terminal of the screen's size.
+// claimLaunch takes t.launch with t.mu held and records the starting program
+// in ending before t.mu is released, so Close and WaitClosed cannot miss it.
+func (t *Terminal) claimLaunch() *pty.Options {
+	o := t.launch
+	if o == nil {
+		return nil
+	}
+	t.launch = nil
+	endingAdd()
+	return o
+}
+
+// start starts the program of launch, which the caller took with claimLaunch,
+// in a pseudo-terminal of the screen's size.
 func (t *Terminal) start(o *pty.Options) {
 	if o == nil {
 		return
 	}
 	t.mu.Lock()
+	if t.closed {
+		t.mu.Unlock()
+		t.code.Store(-1)
+		t.finish()
+		endingDone()
+		return
+	}
 	s := t.size
 	t.mu.Unlock()
 	o.Cols, o.Rows, o.Width, o.Height = s.cols, s.rows, s.cols*s.cellW, s.rows*s.cellH
-	endingAdd()
 	proc, err := startPTY(*o)
 	if err != nil {
 		endingDone()
@@ -1398,6 +1424,7 @@ func (t *Terminal) Text() string {
 	if t.term == nil {
 		return ""
 	}
+	defer t.afterScrollbackRead()
 	return t.term.Text()
 }
 
@@ -1427,7 +1454,7 @@ func (t *Terminal) ResizePixels(cols, rows, cellWidth, cellHeight int) {
 		cellWidth, cellHeight = t.size.cellW, t.size.cellH
 	}
 	s := gridSize{max(cols, 1), max(rows, 1), cellWidth, cellHeight}
-	onResize := t.resize(s)
+	onResize := t.resize(s, false)
 	t.mu.Unlock()
 	if onResize != nil {
 		onResize(s.cols, s.rows)
@@ -1509,12 +1536,20 @@ func (t *Terminal) Close() error {
 		return nil
 	}
 	t.closed = true
+	t.stopCompression()
 	t.offer = nil
 	t.clipReads = nil
 	src, proc, waiting := t.src, t.proc, t.launch != nil
 	t.launch = nil
 	if t.timer != nil {
 		t.timer.Stop()
+	}
+	if t.back != nil {
+		t.back.Stop()
+		t.back = nil
+	}
+	if proc != nil {
+		endingAdd()
 	}
 	t.mu.Unlock()
 	var err error
@@ -1527,7 +1562,6 @@ func (t *Terminal) Close() error {
 		t.finish()
 	}
 	if proc != nil {
-		endingAdd()
 		go func() {
 			defer endingDone()
 			killLater(proc)
@@ -1552,12 +1586,13 @@ func (t *Terminal) Close() error {
 // killLater kills a program that was hung up and goes on after a moment: one
 // that ignores the hangup, or a shell on Windows that was only just starting.
 func killLater(proc *pty.PTY) {
+	ended := proc.Ended()
 	select {
-	case <-proc.Ended():
+	case <-ended:
 	case <-time.After(2 * time.Second):
 		proc.Kill()
 		select {
-		case <-proc.Exited():
+		case <-ended:
 		case <-time.After(time.Second):
 		}
 	}
@@ -1598,6 +1633,14 @@ func WaitClosed(timeout time.Duration) bool {
 	ending.Unlock()
 	if count == 0 {
 		return true
+	}
+	if timeout <= 0 {
+		select {
+		case <-none:
+			return true
+		default:
+			return false
+		}
 	}
 	select {
 	case <-none:
@@ -1688,16 +1731,19 @@ func (t *Terminal) tellConn(c any) {
 
 // resize sets the size of the screen with t.mu held and returns the
 // callback to run after unlocking if the columns or rows changed.
-func (t *Terminal) resize(s gridSize) func(int, int) {
+func (t *Terminal) resize(s gridSize, byView bool) func(int, int) {
 	if t.term == nil {
 		return nil
 	}
-	if o := t.launch; o != nil {
-		t.launch = nil
+	if o := t.claimLaunch(); o != nil {
 		t.timer.Stop()
 		defer func() { go t.start(o) }() // at this size
 	}
-	if s == t.size {
+	if t.back != nil {
+		t.back.Stop()
+		t.back = nil
+	}
+	if s == t.size || t.restSize(s, byView) {
 		return nil
 	}
 	// zsh redraws its prompt on SIGWINCH. Clear it at the old width first:
@@ -1729,12 +1775,63 @@ func (t *Terminal) resize(s gridSize) func(int, int) {
 	return nil
 }
 
+// sizeRest is how long a size stays before one the program had just before
+// it may come back.
+const sizeRest = 100 * time.Millisecond
+
+// restSize reports whether s has to wait, and then sets it a moment later;
+// t.mu is held. A resize clears zsh's prompt, for zsh to draw it anew on
+// SIGWINCH, which it does not when it finds the size it knows: a size that
+// comes right back waits for zsh to see the other. For a view, the timer
+// wakes a frame instead of resizing itself so OnResize stays on the main
+// thread.
+func (t *Terminal) restSize(s gridSize, byView bool) bool {
+	if _, local := t.src.(*pty.PTY); !local || !t.opts.ShellIntegration || s.cols == t.size.cols && s.rows == t.size.rows {
+		return false
+	}
+	now := time.Now()
+	for size, left := range t.left {
+		if now.Sub(left) >= sizeRest {
+			delete(t.left, size)
+		}
+	}
+	if left, ok := t.left[[2]int{s.cols, s.rows}]; ok && t.prompt.atPrompt && !t.term.AltScreen() {
+		var back *time.Timer
+		back = time.AfterFunc(sizeRest-now.Sub(left), func() {
+			t.mu.Lock()
+			if t.back != back {
+				t.mu.Unlock()
+				return
+			}
+			if byView {
+				t.back = nil
+				t.mu.Unlock()
+				t.redraw()
+				return
+			}
+			onResize := t.resize(s, false)
+			t.mu.Unlock()
+			t.redraw()
+			if onResize != nil {
+				onResize(s.cols, s.rows)
+			}
+		})
+		t.back = back
+		return true
+	}
+	if t.left == nil {
+		t.left = map[[2]int]time.Time{}
+	}
+	t.left[[2]int{t.size.cols, t.size.rows}] = now
+	return false
+}
+
 // viewResize gives the screen the size the view fits, s, or with
 // Options.ResizeByConn asks Conn for it, the screen keeping its size and
 // taking the cells' new metrics only; t.mu is held.
 func (t *Terminal) viewResize(s gridSize) func(int, int) {
 	if !t.opts.ResizeByConn || !sizedConn(t.src) {
-		return t.resize(s)
+		return t.resize(s, true)
 	}
 	if t.term == nil {
 		return nil

@@ -233,6 +233,7 @@ func (ed *editor) ReplaceText(r *ui.TextInputRange, s string) {
 	ed.dropCompose()
 	ed.imeEdit, ed.imeStep = false, false
 	ed.reveal = true
+	ed.restartBlink()
 	ed.refresh()
 }
 
@@ -292,6 +293,7 @@ func (ed *editor) SetMarkedText(r *ui.TextInputRange, s string, selected ui.Text
 		ed.imeEdit = false
 	}
 	ed.reveal = true
+	ed.restartBlink()
 	ed.refresh()
 }
 

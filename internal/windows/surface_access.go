@@ -5,6 +5,7 @@ package windows
 import (
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -368,8 +369,9 @@ func (e *uiaElement) supports(i int) bool {
 		}
 		return false
 	case ifaceSelection:
-		// A list, table or grid choosing its rows.
-		return (n.Role == platform.RoleList || n.Role == platform.RoleTree || n.Role.Tabular()) && n.States&platform.AccessSelectable != 0
+		// A tab list chooses its tab. Lists, trees and grids may choose rows.
+		return n.Role == platform.RoleTabList ||
+			(n.Role == platform.RoleList || n.Role == platform.RoleTree || n.Role.Tabular()) && n.States&platform.AccessSelectable != 0
 	case ifaceGrid, ifaceTable:
 		return n.Role.Tabular()
 	case ifaceGridItem, ifaceTableItem:
@@ -443,6 +445,9 @@ func (s *surface) accessRoot() *uiaElement {
 		t.quiet = true
 		s.send(platform.SurfaceEvent{Kind: platform.AccessibilityOn})
 		t.quiet = false
+		if t.focus != 0 {
+			s.focusAccess()
+		}
 	}
 	return t.root
 }
@@ -468,6 +473,25 @@ func (s *surface) UpdateAccessibility(tree *platform.AccessTree) {
 	if t := s.access; t != nil && tree != nil {
 		t.update(tree)
 	}
+}
+
+// focusAccess reports the focused element after Windows reports the surface.
+func (s *surface) focusAccess() {
+	t := s.access
+	if t == nil || s.accessFocusPending {
+		return
+	}
+	s.accessFocusPending = true
+	s.w.b.post(func() {
+		s.accessFocusPending = false
+		focus, _, _ := procGetFocus.Call()
+		if s.w.closed || s.w.destroying || s.access != t || focus != s.hwnd || !listening() {
+			return
+		}
+		if e := t.nodes[t.focus]; e != nil && !e.dead {
+			raiseUIAFocus(t, e)
+		}
+	})
 }
 
 // destroyAccess disconnects the tree when the surface's window goes.
@@ -561,6 +585,12 @@ func clearSlice[T any](s []T) []T {
 var listening = func() bool {
 	r, _, _ := procUiaClientsAreListening.Call()
 	return r != 0
+}
+
+var raiseUIAFocus = func(t *uiaTree, e *uiaElement) {
+	procUiaRaiseAutomationEvent.Call(e.ptr(ifaceSimple), uiaFocusChangedEvent)
+	// Clients that follow focus through WinEvents then ask the window for it.
+	procNotifyWinEvent.Call(eventObjectFocus, t.s.hwnd, uintptr(objidClient&0xffffffff), 0)
 }
 
 func (t *uiaTree) update(tree *platform.AccessTree) {
@@ -716,10 +746,7 @@ func (t *uiaTree) told(tree *platform.AccessTree, notify bool) {
 	if tree.Focus != t.focus {
 		t.focus = tree.Focus
 		if e := t.nodes[t.focus]; e != nil && notify {
-			procUiaRaiseAutomationEvent.Call(e.ptr(ifaceSimple), uiaFocusChangedEvent)
-			// Clients that follow the focus through WinEvents, as those of
-			// System.Windows.Automation, then ask the window for it.
-			procNotifyWinEvent.Call(eventObjectFocus, t.s.hwnd, uintptr(objidClient&0xffffffff), 0)
+			raiseUIAFocus(t, e)
 		}
 	}
 	if e := t.nodes[announcerID]; e != nil && notify && len(tree.Announcements) > 0 {
@@ -1215,7 +1242,7 @@ func initUIA() {
 		rangeOf(rangeValue),
 		cb(func(this, p uintptr) uintptr { // get_IsReadOnly
 			n := uiaOf(this).n
-			setBool(p, n.Actions&platform.ActionIncrement == 0 || n.States&platform.AccessReadOnly != 0)
+			setBool(p, !canSetValue(n))
 			return sOK
 		}),
 		rangeOf(func(n platform.AccessNode) float64 { return n.Max }),
@@ -1230,7 +1257,8 @@ func initUIA() {
 			if e == nil {
 				return hr
 			}
-			if e.n.Actions&platform.ActionSetValue == 0 {
+			// A range's text describes the number. Only RangeValue sets it.
+			if e.n.Role.Ranged() || !canSetValue(e.n) {
 				return uiaInvalidOperation
 			}
 			return e.act(platform.AccessSetValue, wstr(s))
@@ -1241,7 +1269,7 @@ func initUIA() {
 		}),
 		cb(func(this, p uintptr) uintptr { // get_IsReadOnly
 			n := uiaOf(this).n
-			setBool(p, n.Actions&platform.ActionSetValue == 0 || n.States&platform.AccessReadOnly != 0)
+			setBool(p, n.Role.Ranged() || !canSetValue(n))
 			return sOK
 		}),
 	)
@@ -1272,17 +1300,24 @@ func initUIA() {
 	)
 }
 
-// setRangeValue moves a slider toward a value, as the arrow keys do.
+func canSetValue(n platform.AccessNode) bool {
+	return n.Actions&platform.ActionSetValue != 0 && n.States&platform.AccessReadOnly == 0
+}
+
+// SetValue gives the control the requested number in one action. The
+// control snaps it to its steps as it does when dragged.
 func (e *uiaElement) setRangeValue(v float64) uintptr {
 	switch {
-	case e.n.Actions&platform.ActionIncrement == 0:
+	case e.n.States&platform.AccessDisabled != 0:
+		return uiaElementNotEnabled
+	case !canSetValue(e.n):
 		return uiaInvalidOperation
-	case v > e.n.Now:
-		return e.act(platform.AccessIncrement, "")
-	case v < e.n.Now:
-		return e.act(platform.AccessDecrement, "")
+	case math.IsNaN(v) || math.IsInf(v, 0) || v < e.n.Min || v > e.n.Max:
+		return eInvalidArg
+	case v == e.n.Now:
+		return sOK
 	}
-	return sOK
+	return e.act(platform.AccessSetValue, strconv.FormatFloat(v, 'g', -1, 64))
 }
 
 // property fills in a property of the element, leaving the ones it has

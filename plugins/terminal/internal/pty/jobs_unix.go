@@ -35,18 +35,39 @@ func terminalJobs(session, foreground int) []int {
 	return jobs
 }
 
+func (p *PTY) recordJobs() {
+	p.jobsMu.Lock()
+	defer p.jobsMu.Unlock()
+	if p.jobsSet {
+		return
+	}
+	p.jobsSet = true
+	select {
+	case <-p.exited:
+	default:
+		p.jobs = terminalJobs(p.Pid(), p.Foreground())
+	}
+}
+
+func (p *PTY) savedJobs() []int {
+	p.jobsMu.Lock()
+	defer p.jobsMu.Unlock()
+	return p.jobs
+}
+
 func (p *PTY) jobsLeft() bool {
-	return slices.ContainsFunc(p.jobs, func(group int) bool { return syscall.Kill(-group, 0) == nil })
+	return slices.ContainsFunc(p.savedJobs(), func(group int) bool { return syscall.Kill(-group, 0) == nil })
 }
 
 // killJobs kills what is left of the jobs, going by the session as well: the
 // number of a group that ended may be another's by now.
 func (p *PTY) killJobs() {
-	if !p.jobsLeft() {
+	jobs := p.savedJobs()
+	if !slices.ContainsFunc(jobs, func(group int) bool { return syscall.Kill(-group, 0) == nil }) {
 		return
 	}
 	for _, m := range members(p.Pid()) {
-		if slices.Contains(p.jobs, m.group) {
+		if slices.Contains(jobs, m.group) {
 			syscall.Kill(m.pid, syscall.SIGKILL)
 		}
 	}

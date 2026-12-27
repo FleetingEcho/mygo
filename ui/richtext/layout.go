@@ -120,10 +120,12 @@ type paraContext struct {
 // caret shows while the editor has the focus, and the selection in gray
 // while it does not.
 type paintKey struct {
-	selA, selB int
-	caret      int
-	nl, dim    bool
-	marks      int // the version of EditorOptions.Marks
+	selA, selB   int
+	caret        int
+	composeCaret int
+	affinity     text.Affinity
+	nl, dim      bool
+	marks        int // the version of EditorOptions.Marks
 }
 
 // runLook is how a run of a paragraph paints, from its start up to end,

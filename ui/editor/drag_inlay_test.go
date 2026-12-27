@@ -68,3 +68,59 @@ func TestDragScrollsPastANoteOnTheCaretsLine(t *testing.T) {
 		}
 	}
 }
+
+// A wheel or a drag that comes before the frame showing a note the app just
+// moved goes by the rows its lines have, not by the one they count as until
+// they are measured again.
+func TestScrollsBeforeTheFrameOfAMovedNote(t *testing.T) {
+	const line = 99 // of 11 rows or so, across the top of the view
+	text := strings.Repeat(strings.Repeat("of words that wrap ", 12)+"\n", 200)
+	open := func(t *testing.T) (*tester, *State) {
+		st := &State{Buffer: NewBuffer(text), SoftWrap: true}
+		tt := newTester(func() { focus(View(st).Style(fillStyle)) }, 300, 400)
+		tt.Frame()
+		st.ed.setScroll(st.ed.rowTop(line) + 3*float64(st.ed.view.rowHeight(line)))
+		tt.Frame()
+		return tt, st
+	}
+	note := func(st *State) {
+		st.SetInlays([]Inlay{{Offset: st.Buffer.Snapshot().LineEnd(line), Trailing: true, Ellipsis: "…", Text: " • note"}})
+	}
+	// moved is how far the view went from where it was in the text.
+	moved := func(st *State, off float64) float64 { return st.ed.scrollY - st.ed.rowTop(line) - off }
+
+	t.Run("wheel", func(t *testing.T) {
+		tt, st := open(t)
+		off := st.ed.scrollY - st.ed.rowTop(line)
+		note(st)
+		tt.Wheel(150, 200, 0, -1)
+		tt.Frame()
+		if d := moved(st, off); d < -2 || d > 0 {
+			t.Errorf("a wheel of 1 moved the view by %v", d)
+		}
+	})
+	t.Run("autoscroll", func(t *testing.T) {
+		tt, st := open(t)
+		tt.Press(150, 200)
+		tt.Move(150, -1)
+		tt.Advance(16 * time.Millisecond)
+		off := st.ed.scrollY - st.ed.rowTop(line)
+		note(st)
+		tt.Advance(16 * time.Millisecond)
+		if d := moved(st, off); d < -20 || d > 0 {
+			t.Errorf("a step of a drag past the top moved the view by %v", d)
+		}
+	})
+	t.Run("drag", func(t *testing.T) {
+		tt, st := open(t)
+		tt.Press(150, 100)
+		tt.Move(150, 300)
+		want := st.CursorPos()
+		tt.Move(150, 200)
+		note(st)
+		tt.Move(150, 300)
+		if got := st.CursorPos(); got != want {
+			t.Errorf("the drag is at %v, want %v", got, want)
+		}
+	})
+}

@@ -583,7 +583,7 @@ func (el Element) menuTriggerWith(build func(m *Menu), drawn, button bool, open 
 	reactive.OnCleanup(t.close)
 	if !button {
 		x := e.x(id)
-		x.onMenu = t.openAt
+		x.moreOf().onMenu = t.openAt
 		if e.n(id).kind == kindRun {
 			// Its paragraph opens it where its words are (RichText),
 			// built to tell whether it has items, then again as it shows:
@@ -616,9 +616,9 @@ func (el Element) menuTriggerWith(build func(m *Menu), drawn, button bool, open 
 	// scrolls around it and opens nothing.
 	el.OnClick(func() { t.toggle(true) })
 	x := e.x(id)
-	prev := x.onPointer
+	prev := x.more.onPointer
 	x.fingerPans = prev == nil || x.fingerPans
-	x.onPointer = func(ev PointerEvent) {
+	x.moreOf().onPointer = func(ev PointerEvent) {
 		if ev.Kind == PointerPress && ev.Button == 0 && e.pressed == id && !e.byFinger {
 			// The menu takes the press: no click follows its release.
 			e.pressed = 0
@@ -1192,8 +1192,8 @@ func (dm *drawnMenu) rowIn(i int, it *MenuItem) nodeID {
 		if desc != it.tooltip {
 			row.access(func(n *platform.AccessNode) { n.Description = desc })
 		}
-	} else {
-		x.desc = desc
+	} else if desc != "" {
+		x.accOf().desc = desc
 	}
 	if it.checked {
 		row.Checked(true)
@@ -1859,6 +1859,8 @@ func keyName(k Key) string {
 		return "Space"
 	case KeyDelete:
 		return "Delete"
+	case KeyInsert:
+		return "Insert"
 	case KeyHome:
 		return "Home"
 	case KeyEnd:
@@ -1885,6 +1887,18 @@ func keyName(k Key) string {
 		return "."
 	case KeySlash:
 		return "/"
+	case KeySemicolon:
+		return ";"
+	case KeyQuote:
+		return "'"
+	case KeyBracketLeft:
+		return "["
+	case KeyBracketRight:
+		return "]"
+	case KeyBackslash:
+		return `\`
+	case KeyBackquote:
+		return "`"
 	}
 	return ""
 }

@@ -31,6 +31,9 @@ func members(session int) []member {
 // writesTo reports whether a process's standard output is a device, by
 // proc_pidfdinfo (sys/proc_info.h).
 func writesTo(pid int, device int32) bool {
+	if device <= 0 {
+		return false
+	}
 	const (
 		callPidFDInfo = 3
 		vnodeInfo     = 1   // PROC_PIDFDVNODEINFO
