@@ -140,11 +140,16 @@ func TestCompressionLifetime(t *testing.T) {
 		}
 		defer x.Close()
 		x.Feed([]byte(lines(0, 4000, "history ")))
-		if c, _, _, _ := compressionState(x); c != nil {
-			t.Fatal("scheduled on a terminal never shown")
+		unseen, unseenTimer, _, _ := compressionState(x)
+		if unseen == nil || unseenTimer == nil {
+			t.Fatal("not scheduled on a terminal never shown")
 		}
 		mount := func() *tester { return newTester(func() { show(x) }, 640, 360) }
 		old := mount()
+		x.compress(unseen)
+		if unseenTimer.Stop() {
+			t.Fatal("still armed after the first mount")
+		}
 		next := mount()
 		old.Close()
 		if c, _, _, _ := compressionState(x); c != nil {

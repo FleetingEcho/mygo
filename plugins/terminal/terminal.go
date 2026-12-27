@@ -695,7 +695,8 @@ type Terminal struct {
 	doneOnce sync.Once
 	code     atomic.Int64
 
-	// compression is set while a previously shown terminal has no view.
+	// compression is set while the terminal has no view: once one is gone, and
+	// from the start for one with a Conn, which reads output without a view.
 	compression *compression
 
 	// find is the search, while one goes (Search).
@@ -762,6 +763,7 @@ func New(opts Options) (*Terminal, error) {
 	// one no view shows, get the theme asked for.
 	t.UseTheme(opts.Theme)
 	if opts.Conn != nil {
+		t.compression = &compression{}
 		t.src = opts.Conn
 		t.quoting = quotingFor(runtime.GOOS, "")
 		if opts.ShellIntegration {
