@@ -1,5 +1,7 @@
 package terminal
 
+import "strings"
+
 // Viewport is what a terminal shows of its rows, which count from the top
 // of its scrollback, for an app drawing over them or moving through them.
 type Viewport struct {
@@ -73,17 +75,17 @@ func (t *Terminal) RowText(y int) string {
 	return string(text)
 }
 
-// ScreenRowText returns the text of a row of the screen that programs draw
-// on, 0 its first, with the blanks at its end. Unlike RowText it does not
-// depend on how far the terminal is scrolled back.
-func (t *Terminal) ScreenRowText(y int) string {
+// ScreenText returns the text of the screen that programs draw on, a line for
+// each of its rows, without the blanks at their ends and after the last text.
+// Unlike RowText it does not depend on how far the terminal is scrolled back,
+// and it reads all rows at once.
+func (t *Terminal) ScreenText() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.term == nil {
 		return ""
 	}
-	text, _ := t.term.ActiveRowText(y)
-	return string(text)
+	return strings.TrimRight(t.term.ScreenText(), "\r\n")
 }
 
 // CursorRow returns the cursor's row, as Viewport counts them: on a

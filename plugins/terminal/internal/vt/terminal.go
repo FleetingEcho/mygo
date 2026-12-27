@@ -455,20 +455,10 @@ func (t *Terminal) SetResizePullBack(v bool) {
 // RowText returns the text of row y of the viewport, and the column of
 // each of its runes.
 func (t *Terminal) RowText(y int) (text []rune, cols []int) {
-	return t.rowText(pointViewport, y)
-}
-
-// ActiveRowText is RowText of row y of the screen that programs draw on,
-// wherever the viewport is.
-func (t *Terminal) ActiveRowText(y int) (text []rune, cols []int) {
-	return t.rowText(pointActive, y)
-}
-
-func (t *Terminal) rowText(tag int32, y int) (text []rune, cols []int) {
 	c, _ := t.Size()
 	var buf [16]uint32
 	for x := range c {
-		ref, found := t.cellIn(tag, x, y)
+		ref, found := t.CellAt(x, y)
 		if !found {
 			break
 		}
@@ -594,7 +584,30 @@ func (t *Terminal) SelectionText() (string, bool) {
 // Text returns the text of the screen and its scrollback, with
 // soft-wrapped lines joined and trailing spaces trimmed.
 func (t *Terminal) Text() string {
-	opts := formatterOptions{size: unsafe.Sizeof(formatterOptions{}), unwrap: true, trim: true}
+	return t.plainText(nil, true)
+}
+
+// ScreenText returns the text of the screen that programs draw on, wherever
+// the viewport is: a line for each row, trailing spaces trimmed.
+func (t *Terminal) ScreenText() string {
+	cols, rows := t.Size()
+	start, found := t.cellIn(pointActive, 0, 0)
+	end, foundEnd := t.cellIn(pointActive, cols-1, rows-1)
+	if !found || !foundEnd {
+		return ""
+	}
+	return t.plainText(&Selection{size: unsafe.Sizeof(Selection{}), start: start, end: end}, false)
+}
+
+// plainText returns the text of sel, or of everything for nil.
+func (t *Terminal) plainText(sel *Selection, unwrap bool) string {
+	opts := formatterOptions{size: unsafe.Sizeof(formatterOptions{}), unwrap: unwrap, trim: true}
+	if sel != nil {
+		var pin runtime.Pinner
+		pin.Pin(sel)
+		defer pin.Unpin()
+		opts.selection = uintptr(unsafe.Pointer(sel))
+	}
 	opts.extra.size = unsafe.Sizeof(opts.extra)
 	opts.extra.screen.size = unsafe.Sizeof(opts.extra.screen)
 	var f uintptr
