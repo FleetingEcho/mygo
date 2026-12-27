@@ -5,6 +5,9 @@ import (
 	"math"
 	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // ExpandUp shows Step lines at the bottom of a separator's gap, the
@@ -220,5 +223,95 @@ func TestHunkActionsFollowTheCaretWithoutFocus(t *testing.T) {
 	tt.Frame()
 	if got := d.activeHunk(); got != 1 {
 		t.Fatalf("the actions did not follow the caret to change 1: %d", got)
+	}
+}
+
+// The actions on a change keep off its text: they go to the nearest row of
+// it, or next to it, that ends before them.
+func TestHunkActionsKeepOffTheText(t *testing.T) {
+	long := strings.Repeat("x", 300)
+	const barW, barH = 80, 22
+	for _, c := range []struct {
+		name     string
+		old, new string
+		layout   DiffLayout
+		wrap     bool
+		row      float64 // the row they are on, from the change's first
+	}{
+		{"short", "a\nb\nc", "a\nB\nc", DiffSplit, false, 0},
+		{"second line", "a\nb\nc\nd", "a\n" + long + "\nshort\nd", DiffSplit, false, 1},
+		{"above", "a\nb\nc", "a\n" + long + "\nc", DiffSplit, false, -1},
+		{"below", long + "\nb\nc", long + "\n" + long + "1\nc", DiffSplit, false, 1},
+		{"nowhere", long + "\nb\n" + long, long + "\n" + long + "1\n" + long, DiffSplit, false, 0},
+		{"unified deleted", "a\n" + long + "\nc", "a\nb\nc", DiffUnified, false, 1},
+		{"unified deletion alone", long + "\n" + long + "1\nc", long + "\nc", DiffUnified, false, 1},
+		{"wrapped", long + "\n" + long, long + "\n" + strings.Repeat("x", 100) + "\n" + long, DiffUnified, true, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := &DiffState{Old: NewBuffer(c.old + "\n"), New: NewBuffer(c.new + "\n"), Layout: c.layout, Wrap: c.wrap,
+				ExpandUnchanged: true, HunkActions: true}
+			d.RenderHunkActions = func(e ui.Element, _ *DiffHunkActions) {
+				e.Style(style.Width(barW), style.Height(barH))
+			}
+			tt := newTester(func() { DiffView(d).Style(fillStyle) }, 700, 500)
+			tt.Frame()
+			d.GoToHunk(0)
+			tt.Frame()
+			d.eds[1].focused = true
+			d.update()
+			tt.Frame()
+			var bar *elemNode
+			for key, n := range d.elems {
+				if strings.HasPrefix(key, "hunk actions ") {
+					bar = n
+				}
+			}
+			if bar == nil {
+				t.Fatal("no actions")
+			}
+			ed := &d.eds[1]
+			hk := d.model.hunks[0]
+			top := ed.view.heights.geometry(hk.B0).rows
+			if c.layout == DiffUnified && hk.A1 > hk.A0 {
+				top, _ = d.deletedLineRows(hk.A0, d.shownLines(ed.view.text, false))
+			}
+			want := top + c.row*float64(ed.view.lineHeight) - ed.scrollY + 2
+			if got := float64(bar.box.Y); math.Abs(got-want) > 0.5 {
+				t.Errorf("the actions are at %v, want %v (rows of %v)", got, want, ed.view.lineHeight)
+			}
+		})
+	}
+}
+
+// Scrolling sideways brings a line's text under its actions, or out from
+// under them: they move with that.
+func TestHunkActionsFollowSidewaysScroll(t *testing.T) {
+	d := &DiffState{Old: NewBuffer("a\nc\n"), New: NewBuffer("a\n" + strings.Repeat("x", 60) + "\n" + strings.Repeat("y", 200) + "\nc\n"),
+		ExpandUnchanged: true, HunkActions: true, Layout: DiffUnified}
+	d.RenderHunkActions = func(e ui.Element, _ *DiffHunkActions) { e.Style(style.Width(80), style.Height(22)) }
+	tt := newTester(func() { DiffView(d).Style(fillStyle) }, 500, 300)
+	tt.Frame()
+	ed := &d.eds[1]
+	d.GoToHunk(0)
+	ed.focused = true
+	d.update()
+	tt.Frame()
+	// On the row above while the first line reaches them, then on it.
+	for _, c := range []struct {
+		dx  float32
+		row float64
+	}{{0, -1}, {ed.maxScrollX(), 0}, {-ed.maxScrollX(), -1}} {
+		tt.Scroll(200, 100, c.dx, 0)
+		tt.Frame()
+		want := ed.view.heights.geometry(1).rows + c.row*float64(ed.view.lineHeight) + 2
+		var got float64
+		for key, n := range d.elems {
+			if strings.HasPrefix(key, "hunk actions ") {
+				got = float64(n.box.Y)
+			}
+		}
+		if math.Abs(got-want) > 0.5 {
+			t.Errorf("scrolled to %v, the actions are at %v, want %v", ed.scrollX, got, want)
+		}
 	}
 }
