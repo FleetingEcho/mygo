@@ -9,18 +9,23 @@
 // With -themes, it only writes the themes, which needs no Zig.
 //
 // The files go into plugins/terminal/build, to publish as the assets of the
-// release libghostty-vt-<commit>, which mygo-plugin.json points at:
+// release libghostty-vt-<commit>-<patches>, which mygo-plugin.json points at:
 //
-//	gh release create libghostty-vt-<commit> plugins/terminal/build/* --latest=false ...
+//	gh release create libghostty-vt-<commit>-<patches> plugins/terminal/build/* --latest=false ...
 //
 // macOS's libraries are linked by Apple's linker when Xcode is installed,
 // which the build of Ghostty prefers, so build them on a Mac.
+//
+// The patches of patches/ are fixes of crashes that the commit lacks. They
+// are applied, by their names' order, to a copy of the sources; <patches> is
+// the start of their hash. Remove one once the commit has its fix.
 package main
 
 import (
 	"bytes"
 	"crypto/sha256"
 	"debug/elf"
+	"embed"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -36,6 +41,36 @@ import (
 
 // commit is the commit of Ghostty this package binds.
 const commit = "befcdfd2c3a1cb24d9ec886e93c95b2b5daa7028"
+
+//go:embed patches/*.patch
+var patches embed.FS
+
+// releaseName is the release of the libraries: another one for other
+// patches, as apps find a library at its URL by its hash.
+func releaseName() string {
+	h := sha256.New()
+	for _, p := range patchFiles() {
+		h.Write(p)
+	}
+	return "libghostty-vt-" + commit[:12] + "-" + hex.EncodeToString(h.Sum(nil))[:8]
+}
+
+// patchFiles returns the patches in the order they apply.
+func patchFiles() [][]byte {
+	entries, err := patches.ReadDir("patches")
+	if err != nil {
+		log.Fatal(err)
+	}
+	var files [][]byte
+	for _, e := range entries {
+		data, err := patches.ReadFile("patches/" + e.Name())
+		if err != nil {
+			log.Fatal(err)
+		}
+		files = append(files, data)
+	}
+	return files
+}
 
 var targets = []struct {
 	goos, goarch, zig string
@@ -58,7 +93,7 @@ var targets = []struct {
 func main() {
 	src := flag.String("src", "", "a checkout of Ghostty, at the commit (cloned into the user's cache when empty)")
 	out := flag.String("out", "build", "the directory of the libraries")
-	release := flag.String("release", "https://github.com/egoist/mygo/releases/download/libghostty-vt-"+commit[:12], "the URL of the release hosting the libraries")
+	release := flag.String("release", "https://github.com/egoist/mygo/releases/download/"+releaseName(), "the URL of the release hosting the libraries")
 	themes := flag.Bool("themes", false, "only write the themes")
 	flag.Parse()
 	if *themes {
@@ -71,6 +106,8 @@ func main() {
 	if err := os.MkdirAll(*out, 0o755); err != nil {
 		log.Fatal(err)
 	}
+	sources, remove := patched(*src)
+	defer remove()
 	files := map[string]map[string]string{}
 	for _, t := range targets {
 		prefix, err := os.MkdirTemp("", "libghostty-vt-")
@@ -79,7 +116,7 @@ func main() {
 		}
 		defer os.RemoveAll(prefix)
 		log.Printf("building %s/%s", t.goos, t.goarch)
-		run(*src, "zig", "build", "-Demit-lib-vt", "-Dtarget="+t.zig, "-Doptimize=ReleaseFast", "-Dstrip=true", "--prefix", prefix)
+		run(sources, "zig", "build", "-Demit-lib-vt", "-Dtarget="+t.zig, "-Doptimize=ReleaseFast", "-Dstrip=true", "--prefix", prefix)
 		ext := filepath.Ext(t.name)
 		asset := fmt.Sprintf("libghostty-vt-%s-%s%s", t.goos, t.goarch, ext)
 		built := filepath.Join(prefix, t.built)
@@ -122,6 +159,29 @@ func checkout() string {
 	}
 	run(dir, "git", "checkout", "--detach", commit)
 	return dir
+}
+
+// patched returns a copy of the checkout src, at the commit, with the
+// patches applied, and what removes it. src stays as it is.
+func patched(src string) (dir string, remove func()) {
+	tmp, err := os.MkdirTemp("", "ghostty-patched-")
+	if err != nil {
+		log.Fatal(err)
+	}
+	dir = filepath.Join(tmp, "src")
+	// The patches have the line endings of the repository.
+	run(src, "git", "-c", "core.autocrlf=false", "worktree", "add", "--detach", dir, commit)
+	for _, p := range patchFiles() {
+		cmd := exec.Command("git", "-c", "core.autocrlf=false", "apply", "-")
+		cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = dir, bytes.NewReader(p), os.Stderr, os.Stderr
+		if err := cmd.Run(); err != nil {
+			log.Fatalf("applying a patch: %v", err)
+		}
+	}
+	return dir, func() {
+		run(src, "git", "worktree", "remove", "--force", dir)
+		os.RemoveAll(tmp)
+	}
 }
 
 func run(dir, name string, args ...string) {
