@@ -564,8 +564,20 @@ func (v *view) paintRoot(p *ui.Painter, r ui.Rect) {
 	if !t.opts.Transparent || v.colors.Background != rgb(v.theme.Background) {
 		p.Fill(r, color(v.colors.Background), 0)
 	}
+	if v.pull > 0 {
+		// The grid reaches past the view while it is pulled down, and the
+		// view's Overflow clips its children only, not what it paints.
+		p.Clip(r, 0, func() { v.paintUnder(p, r) })
+		return
+	}
+	v.paintUnder(p, r)
+}
+
+// paintUnder paints what shows under the rows: the row above them, the
+// padding and the cursor's painter.
+func (v *view) paintUnder(p *ui.Painter, r ui.Rect) {
 	v.drawAbove(p, r)
-	if t.opts.PaddingColor != PaddingBackground {
+	if v.t.opts.PaddingColor != PaddingBackground {
 		ox, oy, cw, ch, _ := v.grid(r)
 		v.extendPadding(p, r, ox, oy, cw, ch)
 	}
