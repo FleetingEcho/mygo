@@ -931,8 +931,10 @@ func (t *Terminal) start(o *pty.Options) {
 	s := t.size
 	t.mu.Unlock()
 	o.Cols, o.Rows, o.Width, o.Height = s.cols, s.rows, s.cols*s.cellW, s.rows*s.cellH
+	endingAdd()
 	proc, err := startPTY(*o)
 	if err != nil {
+		endingDone()
 		t.write([]byte("\x1b[31m" + err.Error() + "\x1b[0m"))
 		t.code.Store(-1)
 		t.finish()
@@ -945,7 +947,10 @@ func (t *Terminal) start(o *pty.Options) {
 		// before 11 24H2, and no reader of ours runs yet.
 		go io.Copy(io.Discard, proc)
 		proc.Close()
-		go killLater(proc)
+		go func() {
+			defer endingDone()
+			killLater(proc)
+		}()
 		t.finish()
 		return
 	}
@@ -955,6 +960,7 @@ func (t *Terminal) start(o *pty.Options) {
 		proc.Resize(t.size.cols, t.size.rows, t.size.cols*t.size.cellW, t.size.rows*t.size.cellH)
 	}
 	t.mu.Unlock()
+	endingDone()
 	go func() {
 		code, _ := proc.Wait()
 		t.code.Store(int64(code))
@@ -1504,7 +1510,11 @@ func (t *Terminal) Close() error {
 		t.finish()
 	}
 	if proc != nil {
-		go killLater(proc)
+		endingAdd()
+		go func() {
+			defer endingDone()
+			killLater(proc)
+		}()
 	}
 	t.in.close()
 	// The reader may be writing to the emulator, and a frame drawing it:
@@ -1529,6 +1539,54 @@ func killLater(proc *pty.PTY) {
 	case <-proc.Exited():
 	case <-time.After(2 * time.Second):
 		proc.Kill()
+		select {
+		case <-proc.Exited():
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+// ending counts the programs being started or, after a Close, ended.
+var ending struct {
+	sync.Mutex
+	count int
+	none  chan struct{} // closed when count returns to 0
+}
+
+func endingAdd() {
+	ending.Lock()
+	defer ending.Unlock()
+	if ending.count == 0 {
+		ending.none = make(chan struct{})
+	}
+	ending.count++
+}
+
+func endingDone() {
+	ending.Lock()
+	defer ending.Unlock()
+	if ending.count--; ending.count == 0 {
+		close(ending.none)
+	}
+}
+
+// WaitClosed waits until the programs of the terminals closed so far have
+// ended, for timeout at most, and reports whether they have. Close does not
+// wait for them, and ends by force, two seconds later, one that goes on
+// without its terminal: an app that quits right after closing a terminal
+// calls this first, or it may leave the program behind.
+func WaitClosed(timeout time.Duration) bool {
+	ending.Lock()
+	count, none := ending.count, ending.none
+	ending.Unlock()
+	if count == 0 {
+		return true
+	}
+	select {
+	case <-none:
+		return true
+	case <-time.After(timeout):
+		return false
 	}
 }
 

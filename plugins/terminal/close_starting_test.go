@@ -67,3 +67,36 @@ func TestCloseWhileStarting(t *testing.T) {
 	wait.For(t, "the program to end with its terminal", proc.Exited())
 	wait.For(t, "Done", term.Done())
 }
+
+// WaitClosed returns once the program of a closed terminal is gone, also one
+// that outlives the hangup, for an app that quits right after Close.
+func TestWaitClosed(t *testing.T) {
+	loadLib(t)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	term, err := New(Options{Command: []string{self, "-test.run=^TestOutlivesHangup$"}, Env: []string{outlivesHangup + "=" + l.Addr().String()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := l.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	term.Close()
+	if !WaitClosed(10 * time.Second) {
+		t.Fatal("the program goes on")
+	}
+	// Its end closes the connection.
+	conn.SetReadDeadline(time.Now().Add(time.Second))
+	if _, err := conn.Read(make([]byte, 1)); err == nil || os.IsTimeout(err) {
+		t.Fatalf("the program was still there: %v", err)
+	}
+}
