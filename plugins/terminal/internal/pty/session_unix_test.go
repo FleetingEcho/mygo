@@ -35,7 +35,12 @@ func job(t *testing.T, line string) (*PTY, int) {
 		pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
 		return pid != 0 && strings.HasSuffix(string(data), "\n")
 	})
-	t.Cleanup(func() { syscall.Kill(pid, syscall.SIGKILL) })
+	t.Cleanup(func() {
+		p.Close()
+		p.Kill()
+		syscall.Kill(-pid, syscall.SIGKILL)
+		syscall.Kill(pid, syscall.SIGKILL)
+	})
 	return p, pid
 }
 
@@ -63,26 +68,43 @@ func TestCloseEndsJobs(t *testing.T) {
 			t.Parallel()
 			p, pid := job(t, line)
 			hangUp(p)
-			for end := time.Now().Add(5 * time.Second); alive(pid); time.Sleep(10 * time.Millisecond) {
-				if time.Now().After(end) {
-					t.Fatal("the job outlived its terminal")
-				}
-			}
+			wait.Until(t, "the job to exit", func() bool { return !alive(pid) })
 		})
 	}
+}
+
+// Calling Close more than once (including concurrently with Ended) keeps the
+// foreground group recorded on the first Close.
+func TestDoubleCloseKeepsForegroundJob(t *testing.T) {
+	t.Parallel()
+	p, pid := job(t, `sh -c 'trap "" HUP; echo $$ >$OUT; sleep 30; :'`)
+	p.Close()
+	ended := p.Ended()
+	p.Close()
+	if len(p.savedJobs()) == 0 {
+		t.Fatal("second Close cleared recorded jobs")
+	}
+	p.Kill()
+	wait.Until(t, "the job to exit", func() bool { return !alive(pid) })
+	wait.For(t, "Ended to close", ended)
 }
 
 // What the user took off the terminal goes on without it.
 func TestCloseLeavesDetachedJobs(t *testing.T) {
 	for name, line := range map[string]string{
 		"nohup":  `nohup sh -c 'echo $$ >$OUT; exec sleep 30' >/dev/null 2>&1 &`,
-		"disown": `sh -c 'echo $$ >$OUT; exec sleep 30' & disown`,
+		"disown": `sh -c 'exec sleep 30' & pid=$! ; disown $pid; echo $pid >$OUT`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			p, pid := job(t, line)
-			hangUp(p)
-			time.Sleep(300 * time.Millisecond)
+			p.Close()
+			wait.For(t, "the shell to exit", p.Ended())
+			if jobs := p.savedJobs(); len(jobs) != 0 {
+				t.Fatalf("detached job recorded as terminal job: %v", jobs)
+			}
+			p.Kill()
+			time.Sleep(100 * time.Millisecond)
 			if !alive(pid) {
 				t.Fatal("the job ended with the terminal")
 			}

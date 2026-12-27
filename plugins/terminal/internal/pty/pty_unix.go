@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"sync"
 	"syscall"
 	"unsafe"
 )
@@ -18,9 +19,11 @@ type sys struct {
 	// wakeR and wakeW are a pipe that Close closes the write end of, to
 	// end a read's wait for output (waitReadable).
 	wakeR, wakeW *os.File
-	// jobs are the process groups that end with the terminal, as Close
-	// found them.
-	jobs []int
+	// jobs are the process groups that end with the terminal, as the first
+	// Close found them.
+	jobsMu  sync.Mutex
+	jobsSet bool
+	jobs    []int
 }
 
 // errClosed is what waitReadable returns once Close was called.
@@ -143,11 +146,7 @@ func (p *PTY) Foreground() int {
 // Close closes the terminal, which hangs up the processes that have it:
 // they get SIGHUP. It does not wait for them to exit (Ended).
 func (p *PTY) Close() error {
-	select {
-	case <-p.exited:
-	default:
-		p.jobs = terminalJobs(p.Pid(), p.Foreground())
-	}
+	p.recordJobs()
 	// First end a wait for output, which keeps the master open meanwhile.
 	p.wakeW.Close()
 	err := p.master.Close()

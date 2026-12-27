@@ -1556,12 +1556,13 @@ func (t *Terminal) Close() error {
 // killLater kills a program that was hung up and goes on after a moment: one
 // that ignores the hangup, or a shell on Windows that was only just starting.
 func killLater(proc *pty.PTY) {
+	ended := proc.Ended()
 	select {
-	case <-proc.Ended():
+	case <-ended:
 	case <-time.After(2 * time.Second):
 		proc.Kill()
 		select {
-		case <-proc.Exited():
+		case <-ended:
 		case <-time.After(time.Second):
 		}
 	}
