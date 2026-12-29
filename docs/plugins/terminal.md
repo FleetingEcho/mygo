@@ -166,7 +166,9 @@ term, err := terminal.New(terminal.Options{
   shell (`-zsh`), as terminal apps start it, so that it reads the user's
   profile: `$SHELL`, else `/bin/zsh` on macOS and `/bin/sh` elsewhere, and
   PowerShell on Windows.
-- `ShellIntegration: true` enables zsh prompt integration. A temporary
+- `ShellIntegration: true` enables zsh and fish prompt integration. fish marks
+  its prompt by itself from version 4; with `fish_handle_reflow` 0 its prompt
+  stays as it is. For zsh, a temporary
   `.zshenv` restores the original `ZDOTDIR` before sourcing the user's startup
   files and installs OSC 133 prompt markers after the user's prompt theme.
   Powerlevel10k is asked to emit its own markers for asynchronous redraws.

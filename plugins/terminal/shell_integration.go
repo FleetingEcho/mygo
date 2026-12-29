@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -30,6 +31,15 @@ type ShellStatus struct {
 // Ghostty's C API preserves prompts by default. zsh instead redraws the
 // whole prompt on SIGWINCH; the final C leaves the initial screen unmarked.
 const promptRedraw = "\x1b]133;A;redraw=1\a\x1b]133;C\a"
+
+// fishRedraws reports whether a fish started with env draws its prompt anew
+// on SIGWINCH, which it does unless told not to.
+func fishRedraws(env []string) bool {
+	return !slices.ContainsFunc(env, func(entry string) bool {
+		value, ok := strings.CutPrefix(entry, "fish_handle_reflow=")
+		return ok && value != "1"
+	})
+}
 
 func zshEnvironment(env []string) ([]string, string, error) {
 	dir, err := os.MkdirTemp("", "mygo-zsh-")
@@ -270,6 +280,11 @@ func (p *promptTracker) finish(end int, resume func(int) bool, query func(int)) 
 		p.status.Phase = ShellRunning
 	case 'D':
 		p.atPrompt = false
+		// Here rather than at the prompt that follows: fish turns on the modes
+		// of its own line editor between the two.
+		if p.inCommand && (resume == nil || resume(end)) {
+			p.inCommand = false
+		}
 		code, hasCode := strings.CutPrefix(mark, "D;")
 		if !hasCode && p.status.Phase != ShellRunning {
 			// An empty or interrupted line: the last command's result stays.

@@ -81,13 +81,18 @@ func TestShellIntegrationConnRestoresMouse(t *testing.T) {
 		t.Fatal("the first prompt cleared mouse reporting")
 	}
 
-	term.Feed([]byte("\x1b]133;C\a" + mouseOn + "\x1b]133;D;130\a\x1b]13"))
+	term.Feed([]byte("\x1b]133;C\a" + mouseOn + "\x1b]13"))
 	if !mouseTracking() {
-		t.Fatal("mouse reporting stopped before the prompt")
+		t.Fatal("mouse reporting stopped before the command ended")
 	}
-	term.Feed([]byte("3;A\x1b\\$ "))
+	term.Feed([]byte("3;D;130\a"))
 	if mouseTracking() {
 		t.Fatal("mouse reporting stayed on after the command returned")
+	}
+	// As fish does, the shell can set its modes between that and its prompt.
+	term.Feed([]byte(mouseOn + "\x1b]133;A\x1b\\$ "))
+	if !mouseTracking() {
+		t.Fatal("the modes the shell set before its prompt were cleared")
 	}
 
 	// The shell can set its own modes in the output after the prompt mark.
@@ -276,6 +281,70 @@ func TestShellIntegrationZshResize(t *testing.T) {
 
 // A resize clears zsh's prompt, for zsh to draw it anew. It does not when its
 // terminal has the size it knows again by the time it looks.
+// fish draws its prompt anew for a new width: the old one leaves nothing, also
+// where it is wider than the screen gets.
+func TestShellIntegrationFishResize(t *testing.T) {
+	fish, err := exec.LookPath("fish")
+	if runtime.GOOS == "windows" || err != nil {
+		t.Skip("fish is not installed")
+	}
+	loadLib(t)
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, "fish"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	config := "set -g fish_greeting\nfunction fish_prompt\n  printf 'top-%s-%s\\n> ' $COLUMNS (string repeat -n (math $COLUMNS - 12) x)\nend\n"
+	if err := os.WriteFile(filepath.Join(home, "fish", "config.fish"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	start := func(env ...string) *Terminal {
+		t.Helper()
+		term, err := New(Options{Command: []string{fish, "-l"}, ShellIntegration: true,
+			Env: append([]string{"XDG_CONFIG_HOME=" + home, "XDG_DATA_HOME=" + home}, env...)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { term.Close() })
+		term.Resize(100, 16)
+		return term
+	}
+	term := start()
+	shows := func(width string) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); !strings.Contains(term.Text(), "top-"+width+"-"); {
+			if time.Now().After(deadline) {
+				t.Fatalf("no prompt for %s columns: %q", width, term.Text())
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		time.Sleep(sizeRest)
+	}
+	shows("100")
+	term.mu.Lock()
+	marked := term.prompt.atPrompt
+	term.mu.Unlock()
+	if !marked {
+		t.Skip("this fish does not mark its prompt")
+	}
+	before := strings.TrimSpace(term.Text())
+	for range 3 {
+		term.Resize(40, 16)
+		shows("40")
+		if got := term.Text(); strings.Count(got, "top-") != 1 {
+			t.Fatalf("the prompt is there twice: %q", got)
+		}
+		term.Resize(100, 16)
+		shows("100")
+		if got := strings.TrimSpace(term.Text()); got != before {
+			t.Fatalf("the prompt is %q, was %q", got, before)
+		}
+	}
+	// One told to leave its prompt alone keeps it.
+	if start("fish_handle_reflow=0").opts.ShellIntegration {
+		t.Fatal("the prompt of a fish that does not draw it anew would be cleared")
+	}
+}
+
 func TestShellIntegrationZshResizeThereAndBack(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("requires a Unix zsh PTY")

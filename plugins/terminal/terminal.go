@@ -87,10 +87,13 @@ type Options struct {
 	Env []string
 	// ShellIntegration marks a local zsh's prompt so resizing can clear its
 	// old layout before zsh redraws it, including right and multiline prompts.
-	// User startup files are sourced normally and are never modified. Other
-	// local shells are unchanged. With Conn, the source must supply OSC 133
-	// markers and redraw its prompt on resize. A command start followed by
-	// a fresh prompt on the main screen also clears any modes the job left on.
+	// User startup files are sourced normally and are never modified. A local
+	// fish marks its prompt by itself (from version 4) and is treated alike,
+	// unless its fish_handle_reflow is 0 and it leaves its prompt as it is.
+	// Other local shells are unchanged. With Conn, the source must supply OSC
+	// 133 markers and redraw its prompt on resize. The end of a command, or a
+	// fresh prompt after one, on the main screen also clears any modes the job
+	// left on.
 	// The local zsh also reports its working directory (OSC 7) for Dir and
 	// OnDirChange, at each prompt and when it changes.
 	ShellIntegration bool
@@ -784,7 +787,8 @@ func New(opts Options) (*Terminal, error) {
 		dir, _ = os.UserHomeDir()
 	}
 	t.launch = &pty.Options{Path: path, Args: args, Dir: dir, Env: environment(opts.Env)}
-	if opts.ShellIntegration && filepath.Base(path) == "zsh" {
+	switch shell := filepath.Base(path); {
+	case opts.ShellIntegration && shell == "zsh":
 		t.launch.Env, t.shellDir, err = zshEnvironment(t.launch.Env)
 		if err != nil {
 			t.rs.Free()
@@ -792,7 +796,9 @@ func New(opts Options) (*Terminal, error) {
 			return nil, err
 		}
 		t.vtWrite([]byte(promptRedraw))
-	} else {
+	case opts.ShellIntegration && shell == "fish" && fishRedraws(t.launch.Env):
+		t.vtWrite([]byte(promptRedraw))
+	default:
 		// Other shells may not redraw their prompts: theirs stay.
 		t.opts.ShellIntegration = false
 	}
