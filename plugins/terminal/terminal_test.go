@@ -1899,6 +1899,61 @@ func TestOnClear(t *testing.T) {
 	}
 }
 
+// TestClearScreenKeepsTheLine: a clear keeps all the rows a command wrapped
+// onto, wherever the cursor is in it, and cuts nothing off that arrives in
+// parts around it.
+func TestClearScreenKeepsTheLine(t *testing.T) {
+	loadLib(t)
+	long := "$ " + strings.Repeat("abcdefghij", 5) // three rows of 20
+	kept := []string{long[:20], long[20:40], long[40:]}
+	for _, c := range []struct {
+		name, before, after string
+		rows                []string
+		x, y                int
+	}{
+		{"at its end", "old\r\n" + long, "", kept, 12, 2},
+		{"within it", "old\r\n" + long + "\x1b[3;5H", "", kept, 4, 1},
+		{"at the top already", long, "", kept, 12, 2},
+		{"after a full row of output", strings.Repeat("o", 20) + "\r\n$ ls", "", []string{"$ ls"}, 4, 0},
+		{"from the scrollback", strings.Repeat("old\r\n", 30) + long, "", kept, 12, 2},
+		{"in a color", "old\r\n$ \x1b[3", "1mred", []string{"$ red"}, 5, 0},
+		{"in a character", "old\r\n$ \xe4\xb8", "\xadx", []string{"$ 中x"}, 5, 0},
+		{"in a character at the top", "$ \xe4\xb8", "\xadx", []string{"$ 中x"}, 5, 0},
+		{"in a title", "old\r\n$ \x1b]2;ti", "tle\x07ls", []string{"$ ls"}, 4, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			term, err := New(Options{Conn: newPipe()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer term.Close()
+			term.Resize(20, 6)
+			term.Feed([]byte(c.before))
+			if !term.ClearScreen() {
+				t.Fatal("ClearScreen did not clear")
+			}
+			term.Feed([]byte(c.after))
+			if got, want := strings.TrimSpace(term.Text()), strings.Join(c.rows, ""); strings.ReplaceAll(got, "\n", "") != want {
+				t.Errorf("the screen shows %q, want %q", got, want)
+			}
+			for i, want := range c.rows {
+				if got := strings.TrimRight(term.RowText(i), " "); got != want {
+					t.Errorf("row %d shows %q, want %q", i, got, want)
+				}
+			}
+			if x, y := term.term.Cursor(); x != c.x || y != c.y {
+				t.Errorf("the cursor is at %d,%d, want %d,%d", x, y, c.x, c.y)
+			}
+			if n := term.term.ScrollbackRows(); n != 0 {
+				t.Errorf("%d rows are left in the scrollback", n)
+			}
+			if c.name == "in a title" && term.Title() != "title" {
+				t.Errorf("the title is %q", term.Title())
+			}
+		})
+	}
+}
+
 func TestAppearance(t *testing.T) {
 	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
