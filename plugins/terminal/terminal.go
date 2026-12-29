@@ -1492,7 +1492,9 @@ func (t *Terminal) ClearScreen() bool {
 		first--
 	}
 	unfinished := t.term.Unfinished()
-	seq := "\x1b[3J"
+	// CAN aborts any unfinished sequence without dispatching a partial OSC
+	// (title, notification, clipboard write) when \x1b[3J begins.
+	seq := "\x18\x1b[3J"
 	if first > 0 {
 		// Delete the rows above the line from the top.
 		seq += "\x1b[H\x1b[" + strconv.Itoa(first) + "M"

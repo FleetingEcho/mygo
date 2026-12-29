@@ -1892,9 +1892,15 @@ func TestClearScreenKeepsTheLine(t *testing.T) {
 		{"in a character", "old\r\n$ \xe4\xb8", "\xadx", []string{"$ 中x"}, 5, 0},
 		{"in a character at the top", "$ \xe4\xb8", "\xadx", []string{"$ 中x"}, 5, 0},
 		{"in a title", "old\r\n$ \x1b]2;ti", "tle\x07ls", []string{"$ ls"}, 4, 0},
+		{"in a notification", "old\r\n$ \x1b]9;hel", "lo\x07ls", []string{"$ ls"}, 4, 0},
+		{"in a clipboard write", "old\r\n$ \x1b]52;c;SGVs", "bG8=\x07ls", []string{"$ ls"}, 4, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			term, err := New(Options{Conn: newPipe()})
+			var notes []string
+			term, err := New(Options{
+				Conn:     newPipe(),
+				OnNotify: func(_, body string) { notes = append(notes, body) },
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1903,6 +1909,9 @@ func TestClearScreenKeepsTheLine(t *testing.T) {
 			term.Feed([]byte(c.before))
 			if !term.ClearScreen() {
 				t.Fatal("ClearScreen did not clear")
+			}
+			if c.name == "in a title" && term.Title() != "" {
+				t.Errorf("ClearScreen dispatched a partial title %q", term.Title())
 			}
 			term.Feed([]byte(c.after))
 			if got, want := strings.TrimSpace(term.Text()), strings.Join(c.rows, ""); strings.ReplaceAll(got, "\n", "") != want {
@@ -1921,6 +1930,17 @@ func TestClearScreenKeepsTheLine(t *testing.T) {
 			}
 			if c.name == "in a title" && term.Title() != "title" {
 				t.Errorf("the title is %q", term.Title())
+			}
+			if c.name == "in a notification" && (len(notes) != 1 || notes[0] != "hello") {
+				t.Errorf("notifications = %q, want [hello]", notes)
+			}
+			if c.name == "in a clipboard write" {
+				term.mu.Lock()
+				clips := append([]string(nil), term.clipOut...)
+				term.mu.Unlock()
+				if len(clips) != 1 || clips[0] != "Hello" {
+					t.Errorf("clipboard writes = %q, want [Hello]", clips)
+				}
 			}
 		})
 	}
