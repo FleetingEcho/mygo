@@ -297,7 +297,7 @@ func (v *view) resolve(s vt.Style) resolved {
 		r.fg = contrasted(r.fg, r.bg, v.contrast)
 	}
 	if s.Faint {
-		r.fg, r.shapeFg = r.fg.Alpha(0.5), r.shapeFg.Alpha(0.5)
+		r.fg, r.shapeFg = r.fg.Alpha(faintAlpha(r.fg, r.bg, v.contrast)), r.shapeFg.Alpha(0.5)
 	}
 	if s.Bold {
 		r.variant |= 1
@@ -331,6 +331,21 @@ func contrasted(fg, bg style.Color, ratio float32) style.Color {
 		}
 	}
 	return fg.Mix(to, hi)
+}
+
+// faintAlpha returns how much of fg faint text keeps over bg: half, or more
+// where half has less than the minimum contrast, no more than reaches it.
+func faintAlpha(fg, bg style.Color, ratio float32) float32 {
+	if ratio <= 1 {
+		return 0.5
+	}
+	lb := luminance(bg)
+	for a := float32(0.5); a < 1; a += 0.05 {
+		if contrast(luminance(bg.Mix(fg, a)), lb) >= ratio {
+			return a
+		}
+	}
+	return 1
 }
 
 // luminance returns the relative luminance of an sRGB color, from 0 for
