@@ -47,6 +47,11 @@ type Font struct {
 	// on macOS, as ui.Font.Antialiased does. It changes nothing on Linux
 	// and Windows.
 	Antialiased bool
+	// Icons is the font of the icons Family lacks. They are sized by their
+	// outlines, not their advances, and take up to one and a half cells
+	// where a space follows, as in prompts and file lists. Without it they
+	// are text of whatever font has them, shrunk to their cell.
+	Icons *IconFont
 }
 
 // fontKey is a Font at a scale, with the defaults, comparable.
@@ -59,16 +64,20 @@ type fontKey struct {
 	lineHeight float32
 	thicken    bool
 	flat       bool
+	icons      *IconFont
 	scale      float32
 }
 
 func (f *Font) key(scale float32) fontKey {
-	k := fontKey{family: f.Family, size: f.Size, weight: f.Weight, features: featureList(f.Features), cellWidth: f.CellWidth, lineHeight: f.LineHeight, thicken: f.Thicken, flat: f.Antialiased, scale: scale}
+	k := fontKey{family: f.Family, size: f.Size, weight: f.Weight, features: featureList(f.Features), cellWidth: f.CellWidth, lineHeight: f.LineHeight, thicken: f.Thicken, flat: f.Antialiased, icons: f.Icons, scale: scale}
 	if runtime.GOOS == "darwin" {
 		k.features = unkerned(k.features)
 	}
 	if strings.TrimSpace(k.family) == "" {
 		k.family = "monospace"
+	}
+	if k.icons != nil {
+		k.family += ", " + k.icons.family
 	}
 	if k.size <= 0 {
 		k.size = 13

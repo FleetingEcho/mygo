@@ -460,6 +460,13 @@ func (v *view) buildRow(line *rowCache, rs *vt.RenderState, cells []vt.Cell, col
 			line.boxes = append(line.boxes, boxCell{x, cp, st.fg})
 			cp = ' '
 		}
+		if w == 1 && !c.Grapheme && isIcon(cp) {
+			next := x + 1
+			spill := next >= len(cells) || next >= cols || blank(cells[next])
+			if v.addIcon(line, cp, x, spill, st.fg) {
+				cp = ' '
+			}
+		}
 		if len(run.text) > 0 && (st.variant != run.variant || st.fg != run.fg) {
 			if cp == ' ' {
 				// A space draws nothing: it can join any run.
