@@ -887,7 +887,9 @@ func (st *State) Diagnostics() []Diagnostic { return slices.Clone(st.ed.diags) }
 // starts at offset start (the request's Offset less its Prefix), or -1
 // for the word there now. An item with Range set replaces that byte
 // range instead of the word up to the caret, and may extend past it.
-// Typing filters them; an empty list closes them.
+// Typing filters them; an empty list closes them. The items are read as the
+// list shows and one is inserted, so that an app may fill in what it learns
+// later of one, as its Documentation and Additional; its Range is read now.
 func (st *State) ShowCompletions(start int, items []Completion) {
 	st.ensure()
 	st.ed.sync()

@@ -133,13 +133,26 @@ type completions struct {
 	request  bool // a request is out
 	scrollTo bool
 	emptyOK  bool // the list opened with no prefix, as after a dot
+	// ranges are the items' Range where the edits since moved them, nil for
+	// none: the items are the app's, which may add to them while they show.
+	ranges []*Range
+}
+
+// item returns item i of the list, with its Range where it is now.
+func (cc *completions) item(i int) Completion {
+	it := cc.items[i]
+	if it.Range = nil; i < len(cc.ranges) && cc.ranges[i] != nil {
+		r := *cc.ranges[i]
+		it.Range = &r
+	}
+	return it
 }
 
 func (cc *completions) open() bool { return cc.shown && len(cc.filtered) > 0 }
 
 func (cc *completions) close() {
 	cc.shown = false
-	cc.items, cc.filtered = nil, nil
+	cc.items, cc.ranges, cc.filtered = nil, nil, nil
 	cc.request = false
 }
 
@@ -154,8 +167,8 @@ func (cc *completions) moved(cs []change) {
 	caret := cc.caret
 	cc.at = mapOffset(cc.at, cs, biasLeft)
 	cc.caret = mapOffset(cc.caret, cs, biasRight)
-	for i := range cc.items {
-		if r := cc.items[i].Range; r != nil {
+	for _, r := range cc.ranges {
+		if r != nil {
 			endBias := biasLeft
 			if r.End <= caret {
 				endBias = biasRight
@@ -240,21 +253,18 @@ func (ed *editor) showCompletions(at int, items []Completion) {
 		start = at
 	}
 	n := ed.view.text.Len()
-	copied := make([]Completion, len(items))
-	var ranges []Range
+	var ranges []*Range
 	for i, it := range items {
-		copied[i] = it
 		if it.Range != nil {
 			if ranges == nil {
-				ranges = make([]Range, len(items))
+				ranges = make([]*Range, len(items))
 			}
 			a := max(0, min(it.Range.Start, n))
 			z := max(a, min(it.Range.End, n))
-			ranges[i] = Range{Start: a, End: z}
-			copied[i].Range = &ranges[i]
+			ranges[i] = &Range{Start: a, End: z}
 		}
 	}
-	cc.shown, cc.at, cc.caret, cc.items, cc.request = true, start, p.head, copied, false
+	cc.shown, cc.at, cc.caret, cc.items, cc.ranges, cc.request = true, start, p.head, items, ranges, false
 	cc.emptyOK = start == p.head
 	cc.filter(ed.slice(start, p.head))
 	if len(cc.filtered) == 0 {
@@ -347,7 +357,7 @@ func (ed *editor) acceptCompletion() bool {
 	if !cc.open() {
 		return false
 	}
-	it := cc.items[cc.filtered[cc.selected]]
+	it := cc.item(cc.filtered[cc.selected])
 	ins := it.Insert
 	if ins == "" {
 		ins = it.Label

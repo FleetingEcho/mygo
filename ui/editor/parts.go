@@ -973,12 +973,7 @@ func (m *CompletionMenu) Items() []Completion {
 	cc := &m.ed.complete
 	out := make([]Completion, len(cc.filtered))
 	for i, idx := range cc.filtered {
-		it := cc.items[idx]
-		if it.Range != nil {
-			r := *it.Range
-			it.Range = &r
-		}
-		out[i] = it
+		out[i] = cc.item(idx)
 	}
 	return out
 }

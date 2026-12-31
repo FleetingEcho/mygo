@@ -45,3 +45,19 @@ func TestCompletionAdditionalEditsWithASnippet(t *testing.T) {
 	ct.key(0, ui.KeyTab)
 	ct.want("import fmt\nprint(name)|")
 }
+
+// A language server tells of an import only when asked about the completion
+// chosen, with the list already open.
+func TestCompletionFilledInWhileShown(t *testing.T) {
+	ct := newEditorTest(t, "", "foo ba|")
+	items := []Completion{{Label: "bar", Range: &Range{Start: 4, End: 6}}}
+	ct.st.ShowCompletions(-1, items)
+	ct.tt.Frame()
+	items[0].Additional = []Edit{{Start: 0, End: 0, Text: "import x\n"}}
+	ct.typ("r")
+	if r := *items[0].Range; r != (Range{Start: 4, End: 6}) {
+		t.Fatalf("the app's range moved to %v", r)
+	}
+	ct.key(0, ui.KeyTab)
+	ct.want("import x\nfoo bar|")
+}
