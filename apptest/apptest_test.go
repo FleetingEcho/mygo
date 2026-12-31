@@ -75,6 +75,22 @@ func TestAnswerDialogs(t *testing.T) {
 	}
 }
 
+// TestDialogAfterPrint: the page HTMLToPDF prints is no window of the app's,
+// and the dialogs after it still find theirs.
+func TestDialogAfterPrint(t *testing.T) {
+	start(t)
+	if _, err := mygo.HTMLToPDF(t.Context(), "", mygo.PDFOptions{}); err == nil {
+		t.Fatal("the fake desktop printed a page")
+	}
+	w := mygo.NewWindow(mygo.WindowOptions{})
+	if _, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: w}); err != nil {
+		t.Fatal(err)
+	}
+	if got := apptest.Dialogs(); len(got) != 1 || got[0].Open == nil || got[0].Open.Parent != w {
+		t.Errorf("Dialogs() = %+v, want one over the window", got)
+	}
+}
+
 // TestUnansweredDialogs: a dialog no Answer call answered is canceled,
 // the question by Escape, which chooses Cancel; answers are used in order
 // and Reset drops those left.

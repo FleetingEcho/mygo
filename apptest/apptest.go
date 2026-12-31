@@ -270,12 +270,13 @@ func Dialogs() []Dialog {
 
 // parentOf returns the window of a native one, or nil. The fake backend
 // lists native windows in the order it made them, as OnWindowCreated
-// reported them. Main thread only.
+// reported them, but the unlisted ones. Main thread only.
 func parentOf(nw platform.Window) *mygo.Window {
 	if nw == nil {
 		return nil
 	}
-	i := slices.IndexFunc(backend().Windows(), func(w *fake.Window) bool { return platform.Window(w) == nw })
+	listed := slices.DeleteFunc(slices.Clone(backend().Windows()), func(w *fake.Window) bool { return w.Opts.Unlisted })
+	i := slices.IndexFunc(listed, func(w *fake.Window) bool { return platform.Window(w) == nw })
 	mu.Lock()
 	defer mu.Unlock()
 	if i < 0 || i >= len(windows) {

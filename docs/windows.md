@@ -1352,6 +1352,21 @@ and appends corrected text maps to the PDF, which leaves its pages as they
 were. Text in a font that is not installed, such as a web font, keeps the
 radicals.
 
+`HTMLToPDF` prints HTML that no window shows, such as an invoice or a
+document exported to HTML:
+
+```go
+pdf, err := mygo.HTMLToPDF(ctx, "<h1>Invoice</h1>", mygo.PDFOptions{PageSize: mygo.PageA4})
+```
+
+It prints once the page has loaded, pictures included. Relative URLs lead
+nowhere: put what the page needs in it, as `data:` URLs, or give whole
+addresses. The page cannot call Go, but its scripts run and it may load from
+the network. For HTML you did not write, forbid both with a
+Content-Security-Policy. The page is not one of `Windows()`, and an app
+without windows keeps running after it. Phones and browsers cannot print to
+PDF and return `errors.ErrUnsupported`.
+
 ### Downloads
 
 A page downloads a file when it follows a link with the `download`

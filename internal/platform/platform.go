@@ -458,6 +458,9 @@ type JumpListTask struct {
 // WindowOptions configures a native window and its webview. The public
 // package fills in all defaults before calling NewWindow.
 type WindowOptions struct {
+	// Unlisted is set for a hidden window of the core's own, which the app
+	// does not know of (HTMLToPDF). Backends need not look at it.
+	Unlisted       bool
 	Title          string
 	X, Y           int
 	Width, Height  int
@@ -1348,7 +1351,7 @@ const (
 // MenuItem is a snapshot of a menu item. ID identifies the public item the
 // native item was built from.
 type MenuItem struct {
-	ID             int
+	ID int
 	// Key is the application's MenuItem.ID when set, used to match items
 	// across menu updates without replacing the native items.
 	Key            string

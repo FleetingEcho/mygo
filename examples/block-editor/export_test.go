@@ -66,7 +66,7 @@ func TestPrintPDF(t *testing.T) {
 	}
 	page := exportPage(content, "Note", true)
 	windows := len(mygo.Windows())
-	pdf, err := printPDF(t.Context(), page, mygo.PageA4)
+	pdf, err := mygo.HTMLToPDF(t.Context(), page, pdfOptions(mygo.PageA4))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestPrintPDF(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := printPDF(ctx, page, mygo.PageA4); !errors.Is(err, context.Canceled) {
+	if _, err := mygo.HTMLToPDF(ctx, page, pdfOptions(mygo.PageA4)); !errors.Is(err, context.Canceled) {
 		t.Errorf("canceled: %v", err)
 	}
 	if n := len(mygo.Windows()); n != windows {

@@ -875,6 +875,14 @@ png, err := win.CapturePage() // what the window shows, as a PNG
 
 PDF 的文本会像页面的文本一样复制和搜索。在 macOS 上，WebKit 打印的 PDF 会为许多汉字命名部首，例如用 ⼈（U+2F08）表示 人，系统字体会用相同的字形绘制它们。`PrintToPDF` 向已安装的字体询问其字形是哪些字符，并向 PDF 追加修正后的文本映射，同时不改变 PDF 页面的外观。未安装字体中的文本（如 Web 字体）保留部首。
 
+`HTMLToPDF` 打印没有窗口显示的 HTML，例如发票，或导出为 HTML 的文档：
+
+```go
+pdf, err := mygo.HTMLToPDF(ctx, "<h1>Invoice</h1>", mygo.PDFOptions{PageSize: mygo.PageA4})
+```
+
+它在页面加载完成（包括图片）后打印。相对 URL 无法解析：请把页面所需内容以 `data:` URL 放入页面，或使用完整地址。页面不能调用 Go，但其脚本会运行，也可以从网络加载内容。对于不是你自己写的 HTML，请用 Content-Security-Policy 禁止这两者。该页面不在 `Windows()` 中，没有窗口的应用在打印后会继续运行。手机和浏览器无法打印为 PDF，会返回 `errors.ErrUnsupported`。
+
 ### 下载
 
 页面在跟随带 `download` 属性的链接，或收到无法显示的响应（如附件）时下载文件。默认情况下文件进入“下载”目录，使用页面或服务器建议的名称。`OnWillDownload` 选择另一个路径或取消下载，`OnDownloadDone` 报告它如何结束：

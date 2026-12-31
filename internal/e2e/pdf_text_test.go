@@ -11,10 +11,12 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"unicode/utf16"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/internal/wait"
 )
 
 // The PDFs that WebKit prints on macOS name radicals for many Chinese
@@ -42,6 +44,37 @@ func TestPrintToPDFText(t *testing.T) {
 				t.Errorf("the PDF's text has %q (%U), which the page does not", r, r)
 			}
 		}
+	}
+}
+
+// HTMLToPDF prints in a web view that is none of the app's windows: from the
+// main thread too, and more than one page at a time.
+func TestHTMLToPDF(t *testing.T) {
+	before := len(mygo.Windows())
+	defer mygo.App.OnWindowCreated(func(*mygo.Window) { t.Error("the app heard of a window") })()
+	pages := regexp.MustCompile(`/Type\s*/Page[^s]`)
+	// The script writes the last page: scripts run, and the load waits.
+	const page = `<style>p ~ p { page-break-before: always }</style><p>one</p><p>two</p><script>document.body.append(Object.assign(document.createElement("p"), {textContent: "three"}))</script>`
+	check := func(pdf []byte, err error) {
+		if err != nil {
+			t.Error(err)
+		} else if n := len(pages.FindAll(pdf, -1)); !bytes.HasPrefix(pdf, []byte("%PDF-")) || n != 3 {
+			t.Errorf("%d pages, want 3: %.20q", n, pdf)
+		}
+	}
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Go(func() { check(mygo.HTMLToPDF(t.Context(), page, mygo.PDFOptions{PageSize: mygo.PageA4})) })
+	}
+	wg.Wait()
+	done := make(chan struct{})
+	mygo.App.WhenReady(func() {
+		defer close(done)
+		check(mygo.HTMLToPDF(t.Context(), page, mygo.PDFOptions{}))
+	})
+	wait.For(t, "the main thread to print", done)
+	if n := len(mygo.Windows()); n != before {
+		t.Errorf("%d windows, want %d", n, before)
 	}
 }
 

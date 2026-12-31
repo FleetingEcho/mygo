@@ -110,7 +110,7 @@ func export(ctx context.Context, win *mygo.Window, content file, name, path, for
 	}
 	data := []byte(exportPage(content, name, format == "pdf"))
 	if format == "pdf" {
-		if data, err = printPDF(ctx, string(data), size); err != nil {
+		if data, err = mygo.HTMLToPDF(ctx, string(data), pdfOptions(size)); err != nil {
 			return err
 		}
 	}
@@ -172,68 +172,8 @@ func printsPDF() bool {
 	return runtime.GOOS == "windows" || runtime.GOOS == "darwin" || runtime.GOOS == "linux"
 }
 
-// printAddress is where the page to print says it is. Nothing is asked of it:
-// the page comes from memory, and refers to nothing.
-const printAddress = "https://print.invalid/"
-
-// printPDF prints a page of HTML in a window that never shows, which goes
-// when it is done, fails or ctx ends.
-func printPDF(ctx context.Context, page string, size mygo.PageSize) ([]byte, error) {
-	if !printsPDF() {
-		return nil, errNoPDF
-	}
-	win := mygo.NewWindow(mygo.WindowOptions{Hidden: true, Width: 800, Height: 1000})
-	defer win.Destroy()
-	// A system without a web view says so here, and not when loading.
-	if _, err := win.Page().EvalContext(ctx, "0"); err != nil {
-		return nil, err
-	}
-	loaded := make(chan error, 1)
-	tell := func(err error) {
-		select {
-		case loaded <- err:
-		default:
-		}
-	}
-	win.Page().OnDidFinishLoad(func() {
-		// Not the blank page's, which the window opens with.
-		if strings.HasPrefix(win.Page().URL(), printAddress) {
-			tell(nil)
-		}
-	})
-	win.Page().OnDidFailLoad(func(err *mygo.LoadError) { tell(err) })
-	win.Page().OnRenderProcessGone(func(reason string) { tell(errors.New("the page to print is gone: " + reason)) })
-	win.OnClosed(func() { tell(errors.New("the page to print was closed")) })
-	win.Page().LoadHTML(page, printAddress)
-	select {
-	case err := <-loaded:
-		if err != nil {
-			return nil, err
-		}
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-	type result struct {
-		pdf []byte
-		err error
-	}
-	printed := make(chan result, 1)
-	go func() {
-		pdf, err := win.Page().PrintToPDF(mygo.PDFOptions{PageSize: size, Background: true,
-			Margins: &mygo.Margins{Top: 0.75, Right: 0.75, Bottom: 0.75, Left: 0.75}})
-		printed <- result{pdf, err}
-	}()
-	select {
-	case r := <-printed:
-		if r.err == nil && len(r.pdf) == 0 {
-			r.err = errors.New("the printed PDF is empty")
-		}
-		return r.pdf, r.err
-	case err := <-loaded: // gone while printing
-		return nil, err
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
+func pdfOptions(size mygo.PageSize) mygo.PDFOptions {
+	return mygo.PDFOptions{PageSize: size, Background: true, Margins: &mygo.Margins{Top: 0.75, Right: 0.75, Bottom: 0.75, Left: 0.75}}
 }
 
 // paperSize returns the paper of the region of the user's formats: Letter in

@@ -477,6 +477,8 @@ type Window struct {
 	// current page. Main thread only.
 	untrusted bool
 	origin    string
+	// unlisted makes the window none of the app's: see newPrintWindow.
+	unlisted bool
 	// html is the document LoadHTML loaded, while it is the page's or
 	// about to be. Main thread only.
 	html *htmlDocument
@@ -2552,7 +2554,7 @@ func (h *windowHandler) Closed() {
 	cancel()
 
 	fire(&w.onClosed)
-	if closingParents == 0 && len(Windows()) == 0 {
+	if !w.unlisted && closingParents == 0 && len(Windows()) == 0 {
 		App.lastWindowClosed()
 	}
 }

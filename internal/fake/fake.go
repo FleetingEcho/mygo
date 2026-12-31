@@ -178,6 +178,9 @@ type Backend struct {
 	// OnNotification, when set, handles delivery on the main thread, allowing
 	// tests to model an authorization answer that arrives asynchronously.
 	OnNotification func(*platform.Notification, func(error))
+	// OnNewWindow, when set, is called with each window as it is made,
+	// before the core has it.
+	OnNewWindow func(*Window)
 	// NoWebView makes WebViewAvailable report no system webview, as a
 	// machine without one does.
 	NoWebView bool
@@ -435,6 +438,9 @@ func (b *Backend) NewWindow(o *platform.WindowOptions, h platform.WindowHandler)
 	b.mu.Lock()
 	b.windows = append(b.windows, w)
 	b.mu.Unlock()
+	if b.OnNewWindow != nil {
+		b.OnNewWindow(w)
+	}
 	return w, nil
 }
 

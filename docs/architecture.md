@@ -6904,7 +6904,8 @@ binaries can run headlessly under `plugins/automation`. It answers dialogs
 through the fake's `OnOpenDialog`, `OnSaveDialog` and `OnMessageBox`, and
 finds a dialog's `*Window` by the order in which the fake made native
 windows and `App.OnWindowCreated` reported them, as one function
-(`newWindow`) does both.
+(`newWindow`) does both; the hidden windows of `HTMLToPDF`, which are
+not reported, are left out (`platform.WindowOptions.Unlisted`).
 
 Linux GUI tests run in a container, since no cgo means the test binary
 cross-compiles:
@@ -7388,7 +7389,7 @@ fails the publish job with a 404, and the packages after it still go out.
 | jump list | ignored | ignored | `ICustomDestinationList`, committed whole from what `App.JumpList` keeps: the Recent category, `AddUserTasks` with an `IShellLinkW` per task (`PKEY_Title`, description, working directory, arguments quoted with `syscall.EscapeArg`), `CommitList` |
 | share sheet (`Window.Share`, through `platform.Sharer`, which only it asserts) | `NSSharingServicePicker` of NSStrings and NSURLs, shown from the anchor in the content view | none: `ErrUnsupported` | `IDataTransferManagerInterop` of the window: `ShowShareUIForWindow`, with an agile `DataRequested` delegate that fills the `DataPackage` (title, `SetText`, `SetWebLink`, `SetStorageItemsReadOnly` of an `IIterable<IStorageItem>` MyGo implements, of StorageFiles and StorageFolders made on an MTA thread first) |
 | Dock menu | `applicationDockMenu:` | ignored | ignored |
-| PrintToPDF | `printOperationWithPrintInfo:` save job (`NSJobSavingURL`), fit to width; the core rewrites the radicals the text names to the ideographs the fonts draw (`pdf_text.go`) | `WebKitPrintOperation` to GTK's "Print to File" | DevTools `Page.printToPDF` |
+| PrintToPDF | `printOperationWithPrintInfo:` save job (`NSJobSavingURL`), fit to width; the core rewrites the radicals the text names to the ideographs the fonts draw (`pdf_text.go`). `HTMLToPDF` prints in a hidden window that no list holds and `OnWindowCreated` does not report (`Window.unlisted`) | `WebKitPrintOperation` to GTK's "Print to File" | DevTools `Page.printToPDF` |
 | power events | NSWorkspace sleep/wake, `com.apple.screenIsLocked` distributed notifications | logind `PrepareForSleep` (system bus), screen saver `ActiveChanged` (GNOME, freedesktop) | `WM_POWERBROADCAST`, `WM_WTSSESSION_CHANGE` |
 | Now Playing and media keys | `MPNowPlayingInfoCenter` (its `nowPlayingInfo` and `playbackState`; artwork as an `MPMediaItemArtwork` decoding the bytes it holds when asked) and the targets of `MPRemoteCommandCenter`'s commands, enabled as the info offers them; MediaPlayer.framework loads with the first `Set` | an MPRIS player (`org.mpris.MediaPlayer2` and `.Player` at `/org/mpris/MediaPlayer2`, exported with `g_dbus_connection_register_object`), whose bus name `org.mpris.MediaPlayer2.<app>.instance<pid>` is owned only while it shows something; `PropertiesChanged` on each change, `Seeked` when the position jumps; `xesam:artist` lists `Artists`; the artwork goes to a file in `$XDG_RUNTIME_DIR` for `mpris:artUrl`; `Raise` reaches the core as `platform.MediaRaise`, which shows and focuses the window that had the keyboard last | the `SystemMediaTransportControls` of the application window (`ISystemMediaTransportControlsInterop::GetForWindow`), with agile event handlers, a `RandomAccessStreamReference` over a memory stream for the thumbnail, and the timeline properties for position and seeking |
 | KeepAwake | `NSProcessInfo` activity (shows in `pmset -g assertions`) | XDG portal `Inhibit`, else `org.freedesktop.ScreenSaver.Inhibit` | `PowerCreateRequest` |

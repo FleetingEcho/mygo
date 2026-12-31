@@ -247,9 +247,17 @@ is plain text unless `Page` gives its address. With a large document, take
 `doc.Text()` on the main thread and call `mdeditor.ExportHTML` on another
 goroutine.
 
-`Print` makes a page that loads nothing, for a PDF. The block editor's
-File > Export prints it in a hidden window with `Page.PrintToPDF`, on Windows,
-macOS and Linux. Videos and pictures of the web then show their names.
+`Print` makes a page that loads nothing, for a PDF. Videos and pictures of
+the web then show their names. `mygo.HTMLToPDF` prints it, on Windows, macOS
+and Linux, as the block editor's File > Export does:
+
+```go
+page := doc.ExportHTML(mdeditor.ExportOptions{Name: "Notes", Print: true})
+pdf, err := mygo.HTMLToPDF(ctx, page, mygo.PDFOptions{PageSize: mygo.PageA4, Background: true})
+```
+
+Call it on another goroutine than the main one, with a context that ends as
+the document closes.
 
 ## Cell ranges, writing modes and navigation
 
