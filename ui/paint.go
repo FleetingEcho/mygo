@@ -754,6 +754,13 @@ type paintMark struct {
 
 // markPainted ends painting, and marks again what was marked while it
 // painted, for the next frame.
+//
+// The marks made while painting stopped at the first ancestor marked, which
+// may have painted since and forgotten its own: those under it, painted
+// before the marks, kept theirs, and mark would stop at them. So the marks
+// go up to the root here, whatever is marked on the way: a node marked
+// under a clean one would hold back every later mark around it, and what
+// asks to repaint there would not until something else painted it.
 func (e *engine) markPainted() {
 	e.painting = false
 	marks := e.paintMarks
@@ -761,6 +768,11 @@ func (e *engine) markPainted() {
 	for _, m := range marks {
 		if int(m.id) < len(e.nodes) && e.n(m.id).gen == m.gen {
 			e.mark(m.id, m.bits)
+			if m.bits&(dirtyPaint|dirtyRedraw) != 0 {
+				for p := e.n(m.id).parent; p != 0; p = e.nodes[p].parent {
+					e.nodes[p].dirty |= dirtyPaint << 16
+				}
+			}
 		}
 	}
 }

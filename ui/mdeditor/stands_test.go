@@ -1,6 +1,7 @@
 package mdeditor
 
 import (
+	"bytes"
 	"image/png"
 	"os"
 	"strings"
@@ -342,5 +343,35 @@ func TestDiagramZoom(t *testing.T) {
 	e.frame()
 	if _, ok := e.tt.Find("Mermaid"); !ok {
 		t.Fatal("a click showed the source")
+	}
+}
+
+// A drag of a diagram shows each of its steps, whatever the window shows of
+// the document: the press moves the caret, which the scrollbar may be the
+// first to notice, as it paints.
+func TestDiagramDragShows(t *testing.T) {
+	const source = "Intro.\n\n```mermaid\ngraph TD\n  A[Start] --> B[Middle] --> C[End]\n```\n\nLast.\n"
+	for _, height := range []float32{300, 1500} {
+		doc := NewDocument(source)
+		tt := ui.NewTester(func() { Editor(doc, Options{Preset: Notion}) }, 1000, height)
+		tt.Frame()
+		box, ok := tt.Find("Mermaid")
+		if !ok {
+			t.Fatal("no diagram")
+		}
+		at := ui.Point{X: box.X + box.W/2, Y: box.Y + 60}
+		tt.Press(at, 0)
+		last := tt.Image()
+		for i := range 5 {
+			at.X, at.Y = at.X+9, at.Y+5
+			tt.MoveTo(at)
+			now := tt.Image()
+			if bytes.Equal(now.Pix, last.Pix) {
+				t.Errorf("in a window %v high, step %d of the drag does not show", height, i)
+			}
+			last = now
+		}
+		tt.Release(at)
+		tt.Close()
 	}
 }

@@ -137,7 +137,10 @@ func (state *editorState) diagramElement(source string, first int) ui.Element {
 				// dim in a window in the background, as the accent does.
 				colors := mermaid.ThemeOf(t)
 				colors.Border = state.c.Theme().Accent
-				d.Draw(p, r.X+(r.W-w)/2+view.x, r.Y+(r.H-h)/2+view.y, colors)
+				// On whole pixels, a drag moves the lines and texts drawn
+				// before: between them, each step would draw them anew.
+				px := func(v float32) float32 { return float32(math.Round(float64(v*p.Scale()))) / p.Scale() }
+				d.Draw(p, px(r.X+(r.W-w)/2+view.x), px(r.Y+(r.H-h)/2+view.y), colors)
 			})
 			p.Border(r, t.Border, 1, 8)
 		})
