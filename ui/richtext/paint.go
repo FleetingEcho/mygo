@@ -167,7 +167,7 @@ func (ed *editor) backdrop(th *ui.Theme, st ParagraphStyle) style.Color {
 	if st.CodeBlock {
 		under = th.Resolve(lk.CodeBlockBackground).Over(under)
 	}
-	if st.Row == HeaderRow {
+	if st.headerRow() {
 		under = th.Resolve(lk.TableHeaderBackground).Over(under)
 	}
 	return under
@@ -213,6 +213,12 @@ func (ed *editor) paintBlock(p *ui.Painter, pv *paraView, r ui.Rect) {
 		// indent level, below the app's margin (Space).
 		radius := lk.size * lk.CalloutRadius
 		m := ctx.margin
+		look := ed.calloutLook(st)
+		back := lk.CalloutBackground
+		if look.Color.IsSet() {
+			back = look.Color.Alpha(0.09)
+		}
+		indent := float32(ctx.quoteBase) * lk.indent
 		box := ui.Rect{X: r.X + indent, Y: r.Y + m, W: r.W - indent, H: r.H - m}
 		fill := box
 		if !ctx.calloutFirst {
@@ -221,7 +227,22 @@ func (ed *editor) paintBlock(p *ui.Painter, pv *paraView, r ui.Rect) {
 		if !ctx.calloutLast {
 			fill.H += 2 * radius
 		}
-		p.Clip(box, 0, func() { p.Fill(fill, lk.CalloutBackground, radius) })
+		p.Clip(box, 0, func() { p.Fill(fill, back, radius) })
+		if ctx.calloutTitle > 0 {
+			ink := look.Color
+			if !ink.IsSet() {
+				ink = lk.Text
+			}
+			x := box.X + float32(st.quoteDepth())*lk.quoteIndent() + lk.size*lk.CalloutPadding[0]
+			y := box.Y + lk.size*lk.CalloutPadding[1]
+			title := ed.ts.Layout(text.Params{Text: look.Title, Style: text.Style{Family: lk.family, Size: lk.size, Weight: 600}})
+			if look.Icon != nil {
+				side := lk.size * 1.1
+				p.Icon(look.Icon, ui.Rect{X: x, Y: y + (title.Height-side)/2, W: side, H: side}, ink)
+				x += side + lk.size*0.45
+			}
+			p.Text(title, x, y, ink)
+		}
 	}
 	if st.CodeBlock {
 		// One block for the paragraphs of code next to each other, rounded
@@ -248,9 +269,12 @@ func (ed *editor) paintBlock(p *ui.Painter, pv *paraView, r ui.Rect) {
 		if ctx.quoteAbove == 0 {
 			top, h = top+ctx.barTop, h-ctx.barTop
 		}
-		w := lk.QuoteBarWidth
+		w, ink := lk.QuoteBarWidth, lk.QuoteBar
+		if look := ed.calloutLook(st); st.Callout != "" && look.Color.IsSet() {
+			ink = look.Color
+		}
 		for level := range depth {
-			bar := ui.Rect{X: r.X + indent + float32(level)*lk.quoteIndent(), Y: top, W: w, H: h}
+			bar := ui.Rect{X: r.X + float32(ctx.quoteBase)*lk.indent + float32(level)*lk.quoteIndent(), Y: top, W: w, H: h}
 			// Rounded only at the ends of its quotation.
 			radii := [4]float32{w / 2, w / 2, w / 2, w / 2}
 			if ctx.quoteAbove > level {
@@ -259,7 +283,7 @@ func (ed *editor) paintBlock(p *ui.Painter, pv *paraView, r ui.Rect) {
 			if ctx.quoteBelow > level {
 				radii[2], radii[3] = 0, 0
 			}
-			p.FillRadii(bar, radii, lk.QuoteBar)
+			p.FillRadii(bar, radii, ink)
 		}
 	}
 }
@@ -335,7 +359,10 @@ func (ed *editor) paintObjects(p *ui.Painter, pv *paraView, l *text.Layout, x, y
 			}
 			picture := at.Image
 			if at.wantsPicture() && ed.opts.Picture != nil {
-				picture, _, _ = ed.opts.Picture(at)
+				var width float32
+				if picture, width, _ = ed.opts.Picture(at); width < 0 {
+					continue // hidden
+				}
 			}
 			switch {
 			case at.Draw != nil:

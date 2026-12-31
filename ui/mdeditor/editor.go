@@ -485,6 +485,7 @@ func buildText(state *editorState, key textKey) {
 					OnImageDoubleClick:      state.openPreview,
 					AutoPair:                !opts.NoAutoPair,
 					Object:                  objectRenderer(doc, state),
+					Callout:                 state.callout,
 					Spans: func(p int, st richtext.ParagraphStyle, spans []ui.Span) []ui.Span {
 						spans = codeSpans(p, st, spans)
 						spans = findHighlight(p, st, spans)

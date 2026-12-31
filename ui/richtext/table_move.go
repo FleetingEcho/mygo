@@ -135,12 +135,10 @@ func moveItem[T any](items []T, from, to int) {
 // row at a time preserves paragraph IDs and the table's surrounding text.
 func (e *Edit) moveTableColumn(first, last, from, to int) {
 	t := e.Text()
-	cols := []byte(tableColumns(t, first, last))
+	cols := tableColumns(t, first, last)
 	if from >= len(cols) || to >= len(cols) {
 		return
 	}
-	moveItem(cols, from, to)
-	alignment := string(cols)
 	for i := last; i >= first; i-- {
 		start := t.paraStart(i)
 		para := seqAt(t.seq(), i)
@@ -155,7 +153,9 @@ func (e *Edit) moveTableColumn(first, last, from, to int) {
 		}
 		moveItem(cells, from, to)
 		out := Paragraph{Style: para.style}
-		out.Style.Columns, out.Style.CellSpans = alignment, ""
+		own := []byte(para.style.rowColumns(cols))
+		moveItem(own, from, to)
+		out.Style.Columns, out.Style.CellSpans = string(own), ""
 		for k, rs := range cells {
 			if k > 0 {
 				out.Runs = append(out.Runs, Run{Text: "\t"})

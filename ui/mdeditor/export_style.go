@@ -26,9 +26,13 @@ img:not([style]) { height: auto; }
 hr { border: 0; border-top: 1px solid var(--border); margin: 2em 0; }
 blockquote { padding: 0 0 0 1em; border-left: 3px solid var(--border); color: var(--muted); }
 blockquote > :last-child, li > p:last-child { margin-bottom: 0; }
-.callout { --kind: #2563eb; padding: .75em 1em; border-left-color: var(--kind); background: var(--surface); color: inherit; }
+.callout { --kind: #0969da; padding: .75em 1em; border-left-color: var(--kind); background: var(--surface); color: inherit; }
 .callout-title { margin: 0 0 .25em; font-weight: 600; color: var(--kind); }
-.tip, .success { --kind: #16a34a; } .important { --kind: #9333ea; } .warning { --kind: #d97706; } .caution, .danger { --kind: #dc2626; }
+.tip, .success { --kind: #1a7f37; } .important { --kind: #8250df; } .warning { --kind: #9a6700; } .caution, .danger { --kind: #d1242f; }
+@media screen and (prefers-color-scheme: dark) {
+  .callout { --kind: #4493f8; }
+  .tip, .success { --kind: #3fb950; } .important { --kind: #ab7df8; } .warning { --kind: #d29922; } .caution, .danger { --kind: #f85149; }
+}
 code, kbd, samp, pre { font-family: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace; font-size: .9em; }
 code, kbd { padding: .1em .35em; border-radius: 4px; background: var(--surface); }
 pre { padding: 1em; overflow-x: auto; border-radius: 6px; background: var(--surface); line-height: 1.5; }

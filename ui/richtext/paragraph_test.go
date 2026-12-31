@@ -192,7 +192,7 @@ func TestFirstLineIndentAttachment(t *testing.T) {
 }
 
 // TestParagraphSpacing checks that Theme.ParagraphSpacing goes between
-// body paragraphs and around code, and that the caret and the paragraphs' boxes
+// body paragraphs and around lists and code, and that the caret and the paragraphs' boxes
 // stay with the text painted.
 func TestParagraphSpacing(t *testing.T) {
 	text := TextOf(
@@ -200,15 +200,15 @@ func TestParagraphSpacing(t *testing.T) {
 		para("Two"), // spaced
 		Paragraph{Style: ParagraphStyle{Heading: 2}, Runs: []Run{{Text: "Heading"}}},
 		para("Three"),
+		Paragraph{Style: ParagraphStyle{List: Bullets}, Runs: []Run{{Text: "Item"}}}, // spaced
 		Paragraph{Style: ParagraphStyle{List: Bullets}, Runs: []Run{{Text: "Item"}}},
-		Paragraph{Style: ParagraphStyle{List: Bullets}, Runs: []Run{{Text: "Item"}}},
-		para("Four"),
+		para("Four"), // spaced
 		Paragraph{Style: ParagraphStyle{Align: AlignCenter}, Runs: []Run{{Text: "* * *"}}}, // spaced
 		Paragraph{Style: ParagraphStyle{Quote: true}, Runs: []Run{{Text: "Quoted"}}},       // spaced
 		Paragraph{Style: ParagraphStyle{CodeBlock: true}, Runs: []Run{{Text: "code"}}},
 		para("Five"),
 	)
-	spaced := map[int]bool{1: true, 7: true, 8: true, 9: true, 10: true}
+	spaced := map[int]bool{1: true, 4: true, 6: true, 7: true, 8: true, 9: true, 10: true}
 	doc := NewDocument(text)
 	tt, boxes := proseTester(t, doc, &Theme{ParagraphSpacing: 1}, 400)
 	plain := NewDocument(text)
@@ -499,7 +499,7 @@ func TestSpacingBetweenCodeAndCalloutBackgrounds(t *testing.T) {
 	text := TextOf(para("intro"), note, note, para("body"), code, code, note, item, code, item, note)
 	_, plain := proseTester(t, NewDocument(text), nil, 600)
 	_, spaced := proseTester(t, NewDocument(text), &Theme{ParagraphSpacing: 0.8}, 600)
-	offsets := []float32{0, 8, 8, 16, 24, 24, 32, 40, 48, 56, 64}
+	offsets := []float32{0, 8, 16, 24, 32, 32, 40, 48, 56, 64, 72}
 	if len(*plain) != len(offsets) || len(*spaced) != len(offsets) {
 		t.Fatalf("got %d and %d visible paragraphs, want %d", len(*plain), len(*spaced), len(offsets))
 	}

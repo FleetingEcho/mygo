@@ -11,7 +11,10 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 )
 
-type emojiEntry struct{ name, char string }
+type emojiEntry struct {
+	name, char string
+	rare       bool // listed after the common ones
+}
 
 var (
 	emojiOnce    sync.Once
@@ -22,12 +25,14 @@ var (
 func emojiList() []emojiEntry {
 	emojiOnce.Do(func() {
 		emojiByName = map[string]string{}
+		rare := false
 		for _, line := range strings.Split(emojiTable, "\n") {
 			name, char, ok := strings.Cut(line, " ")
 			if !ok || name == "" {
+				rare = true
 				continue
 			}
-			emojiEntries = append(emojiEntries, emojiEntry{name, char})
+			emojiEntries = append(emojiEntries, emojiEntry{name, char, rare})
 			emojiByName[name] = char
 		}
 	})
@@ -81,7 +86,12 @@ func emojiMatches(query string) []emojiEntry {
 			inside = append(inside, e)
 		}
 	}
-	sort.SliceStable(prefix, func(i, j int) bool { return len(prefix[i].name) < len(prefix[j].name) })
+	sort.SliceStable(prefix, func(i, j int) bool {
+		if a, b := prefix[i], prefix[j]; a.rare != b.rare {
+			return b.rare
+		}
+		return len(prefix[i].name) < len(prefix[j].name)
+	})
 	return append(prefix, inside...)[:min(emojiMaxRows, len(prefix)+len(inside))]
 }
 
@@ -163,6 +173,13 @@ func emojiByNameLookup(name string) (string, bool) {
 	emojiList()
 	char, ok := emojiByName[strings.ToLower(name)]
 	return char, ok
+}
+
+// emojiNamed returns the emoji a shortcode of the document names, or "", as
+// GitHub reads them: in lower case.
+func emojiNamed(name string) string {
+	emojiList()
+	return emojiByName[name]
 }
 
 func chooseEmoji(doc *Document, state *editorState, entry emojiEntry) {

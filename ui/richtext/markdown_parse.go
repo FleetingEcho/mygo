@@ -49,7 +49,7 @@ func readMarkdown(s string, o MarkdownOptions) Text {
 		d = parser.New(o.extensions())
 	}
 	d.Set(s)
-	text := parseMarkdownDocument(d, o.PreserveSoftBreaks, nil)
+	text := parseMarkdownDocument(d, o, nil)
 	d.Set("")
 	pool.Put(d)
 	return text
@@ -61,8 +61,8 @@ var parserPool, extendedParserPool, mdxParserPool sync.Pool
 
 // parseMarkdownDocument projects an already parsed chunk, retaining the
 // parser's shared cross-chunk reference scope.
-func parseMarkdownDocument(d *parser.Document, preserveSoftBreaks bool, paragraphStarts *[]int) Text {
-	m := mdReader{d: d, preserveSoftBreaks: preserveSoftBreaks, paragraphStarts: paragraphStarts,
+func parseMarkdownDocument(d *parser.Document, o MarkdownOptions, paragraphStarts *[]int) Text {
+	m := mdReader{d: d, preserveSoftBreaks: o.PreserveSoftBreaks, emoji: o.Emoji, paragraphStarts: paragraphStarts,
 		extended: d.Extensions()&parser.ExtDollarsOnly != 0}
 	m.b.buf.Grow(d.SourceLen())
 	if blocks := d.Len(); blocks > 1 {
@@ -78,7 +78,8 @@ type mdReader struct {
 	d                  *parser.Document
 	b                  textBuilder
 	preserveSoftBreaks bool
-	extended           bool // read math, footnotes and [TOC] as objects
+	extended           bool                // read math, footnotes and [TOC] as objects
+	emoji              func(string) string // MarkdownOptions.Emoji
 	paragraphStarts    *[]int
 	inlineEnd          int
 	lineBreak          string // what a hard line break adds, "\n" if empty
@@ -287,8 +288,8 @@ func (m *mdReader) block(i int, st ParagraphStyle, depth int) {
 		st.Heading = 0
 		m.object(st, DisplayMathObject, strings.TrimSpace(m.d.Lines(i)), b.Start)
 	case parser.Heading:
-		// A heading is no item, as SetHeading and ParseHTML make it.
-		st.Heading, st.List, st.Checked = b.Level, NoList, false
+		// The first of an item stays one: "- ### Title".
+		st.Heading = b.Level
 		m.inlinePara(st, m.d.Inlines(i), b.Start)
 	case parser.ThematicBreak:
 		st.Rule, st.Heading, st.List, st.Checked, st.CodeBlock = true, 0, NoList, false, false
@@ -339,8 +340,13 @@ func (m *mdReader) block(i int, st ParagraphStyle, depth int) {
 			}
 			p.Style.Indent += st.Indent
 			m.start(p.Style, b.Start)
+			add := func(s string, a Attributes) { m.b.add(s, a) }
 			for _, r := range p.Runs {
-				m.b.add(r.Text, r.Attributes)
+				if r.Attributes.Attachment != nil || r.Attributes.Code || p.Style.CodeBlock {
+					add(r.Text, r.Attributes)
+				} else {
+					m.text(r.Text, r.Attributes, add)
+				}
 			}
 		}
 	case parser.Quote:
@@ -366,8 +372,13 @@ func (m *mdReader) block(i int, st ParagraphStyle, depth int) {
 		if b.Ordered {
 			kind = Numbers
 		}
+		first := true
 		for it := range m.d.Children(i) {
-			ist := ParagraphStyle{List: kind, Indent: depth + 1, Quote: st.Quote, QuoteDepth: st.QuoteDepth}
+			ist := ParagraphStyle{List: kind, Indent: depth + 1, Quote: st.Quote, QuoteDepth: st.QuoteDepth, Callout: st.Callout}
+			if first && b.Ordered {
+				ist.Start = b.Number
+			}
+			first = false
 			if task := m.d.Block(it).Task; task != parser.NoTask {
 				ist.List, ist.Checked = Tasks, task == parser.Checked
 			} else if checked, ok := m.bareTask(it); ok {
@@ -478,7 +489,7 @@ var plainTags = map[string]bool{"abbr": true, "bdi": true, "bdo": true, "data": 
 
 // needsSource reports whether reading the block of HTML s as text would lose
 // some of it altogether: a comment, an element the text does not show, a
-// container that goes on after the block or ends in it, or a block that shows
+// container or a heading that goes on after the block or ends in it, or a block that shows
 // nothing.
 func needsSource(s string) bool {
 	containers := 0
@@ -505,7 +516,7 @@ func needsSource(s string) bool {
 				return true
 			}
 		}
-		if tag == "div" || tag == "center" {
+		if tag == "div" || tag == "center" || len(tag) == 2 && tag[0] == 'h' && tag[1] != 'r' {
 			if after[0] != '/' {
 				containers++
 			} else if containers--; containers < 0 {
@@ -543,7 +554,7 @@ func isASCIIAlnum(c byte) bool {
 // item adds a list item: its first paragraph in the item's style ist, and
 // what follows indented under it.
 func (m *mdReader) item(i int, ist ParagraphStyle, depth int) {
-	under := ParagraphStyle{Indent: depth + 1, Quote: ist.Quote, QuoteDepth: ist.QuoteDepth}
+	under := ParagraphStyle{Indent: depth + 1, Quote: ist.Quote, QuoteDepth: ist.QuoteDepth, Callout: ist.Callout}
 	first := true
 	for k := range m.d.Children(i) {
 		b := m.d.Block(k)
@@ -595,7 +606,7 @@ func inlineImage(tag string) (*Attachment, bool) {
 		switch attr.Key {
 		case "src", "alt", "title":
 		case "width", "height":
-			if imageSide(attr.Val) == 0 {
+			if imageSide(attr.Val) == 0 && (attr.Key != "width" || imagePercent(attr.Val) == 0) {
 				return nil, false
 			}
 		case "style":
@@ -692,7 +703,7 @@ func (m *mdReader) inlinePara(st ParagraphStyle, in []parser.Inline, sourceOffse
 			}
 			m.b.end()
 			if st.List != NoList {
-				st = ParagraphStyle{Indent: st.Indent + 1, Quote: st.Quote, QuoteDepth: st.QuoteDepth}
+				st = ParagraphStyle{Indent: st.Indent + 1, Quote: st.Quote, QuoteDepth: st.QuoteDepth, Callout: st.Callout}
 			}
 			m.start(st, m.inlineEnd)
 			s = rest
@@ -740,7 +751,7 @@ func (m *mdReader) inlines(in []parser.Inline, from, to int, a Attributes, softB
 		x := a
 		switch n.Kind {
 		case parser.Text:
-			add(n.Text, a)
+			m.text(n.Text, a, add)
 		case parser.SoftBreak:
 			if softBreak == softLine {
 				x.SoftBreak = true
@@ -796,6 +807,30 @@ func (m *mdReader) inlines(in []parser.Inline, from, to int, a Attributes, softB
 			x.Attachment = NewObject(MathObject, strings.TrimSpace(n.Text))
 			emit(string(ObjectReplacement), x)
 		}
+	}
+}
+
+// text adds s, the emoji its shortcodes name as objects.
+func (m *mdReader) text(s string, a Attributes, add func(string, Attributes)) {
+	if m.emoji == nil {
+		add(s, a)
+		return
+	}
+	for {
+		from, to, name, char := nextEmoji(s, m.emoji)
+		if to == 0 {
+			break
+		}
+		if from > 0 {
+			add(s[:from], a)
+		}
+		x := a
+		x.Attachment = newEmoji(name, char)
+		add(string(ObjectReplacement), x)
+		s = s[to:]
+	}
+	if s != "" {
+		add(s, a)
 	}
 }
 

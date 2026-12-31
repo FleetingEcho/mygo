@@ -142,7 +142,7 @@ func replaceAttachment(doc *Document, at int, attachment, expected *richtext.Att
 	cloned.Image = attachment.Image
 	cloned.Name, cloned.URL = attachment.Name, attachment.URL
 	// Another picture: not the title, the size or the zoom of the one before.
-	cloned.Title, cloned.Zoom, cloned.Sized = "", 0, false
+	cloned.Title, cloned.Zoom, cloned.Percent, cloned.Sized = "", 0, 0, false
 	if attachment.Width > 0 {
 		cloned.Width = attachment.Width
 	}

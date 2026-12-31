@@ -175,6 +175,12 @@ func tableEnd(paras []Paragraph, i int) int {
 	return j
 }
 
+// headerRow reports whether the row shows as its table's header: the first of a
+// table of HTML with no <th> starts the table and is a row like the others.
+func (s ParagraphStyle) headerRow() bool {
+	return s.Row == HeaderRow && (s.HTMLTable == NotHTMLTable || s.HTMLTable.headed())
+}
+
 // writeHTMLTable writes the rows as a <table>, a row and a cell to a line, so
 // that a table the document had as HTML stays one.
 func writeHTMLTable(b *strings.Builder, rows []Paragraph, quote string) {
@@ -197,8 +203,8 @@ func writeHTMLTable(b *strings.Builder, rows []Paragraph, quote string) {
 			if span > 1 {
 				b.WriteString(` colspan="` + strconv.Itoa(span) + `"`)
 			}
-			if k < len(rows[0].Style.Columns) {
-				switch rows[0].Style.Columns[k] {
+			if columns := rows[i].Style.Columns; k < len(columns) {
+				switch columns[k] {
 				case 'c':
 					b.WriteString(` align="center"`)
 				case 'r':

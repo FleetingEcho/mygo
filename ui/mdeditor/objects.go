@@ -12,9 +12,9 @@ import (
 	"github.com/egoist/mygo/ui/tex"
 )
 
-// markdownOptions are how the editor reads Markdown: with math, footnotes and
-// tables of contents.
-var markdownOptions = richtext.MarkdownOptions{Extensions: true, PreserveSoftBreaks: true}
+// markdownOptions are how the editor reads Markdown: with math, footnotes,
+// tables of contents and the shortcodes of emoji.
+var markdownOptions = richtext.MarkdownOptions{Extensions: true, PreserveSoftBreaks: true, Emoji: emojiNamed}
 
 // objectState is what the editor keeps of math, footnotes and the contents.
 type objectState struct {
@@ -73,6 +73,8 @@ func objectRenderer(doc *Document, state *editorState) func(*richtext.Attachment
 			state.objects.contentsShown = true
 			headings := state.objects.headings.Update(doc.Rich())
 			return contentsBox(headings, ctx, msg, t.Text, muted), true
+		case richtext.EmojiObject:
+			return textBox(at.Name, style.FontSize(ctx.Size), t.Text, 0), true
 		case richtext.HTMLObject:
 			if hiddenTag(at.Source) {
 				return richtext.ObjectBox{Ascent: 1, Draw: func(*ui.Painter, float32, float32, style.Color) {}}, true
@@ -260,7 +262,7 @@ func currentObject(doc *Document) (int, *richtext.Attachment) {
 		if i < 0 || i >= text.Len() {
 			return nil
 		}
-		if a := text.AttributesAt(i).Attachment; a != nil && a.Kind != richtext.ImageObject && a.Kind != richtext.ContentsObject && a.Kind != richtext.HTMLObject {
+		if a := text.AttributesAt(i).Attachment; a != nil && a.Kind != richtext.ImageObject && a.Kind != richtext.ContentsObject && a.Kind != richtext.HTMLObject && a.Kind != richtext.EmojiObject {
 			return a
 		}
 		return nil

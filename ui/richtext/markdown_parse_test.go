@@ -395,9 +395,9 @@ func TestMarkdownBlankCodeSpan(t *testing.T) {
 	}
 }
 
-// TestMarkdownHeadingInItem reads a heading that starts a list item as a
-// heading, as SetHeading and ParseHTML make one, not as a paragraph both
-// heading and item, which Markdown wrote as a heading and HTML as an item.
+// TestMarkdownHeadingInItem reads a heading that starts a list item as both,
+// which Markdown and HTML write as both, so that what is under the item stays
+// under it.
 func TestMarkdownHeadingInItem(t *testing.T) {
 	para := func(st ParagraphStyle, s string) Paragraph {
 		return Paragraph{Style: st, Runs: []Run{{Text: s}}}
@@ -406,10 +406,11 @@ func TestMarkdownHeadingInItem(t *testing.T) {
 		md   string
 		want Text
 	}{
-		{"- # a", TextOf(para(ParagraphStyle{Heading: 1}, "a"))},
-		{"1. ## a\n2. b", TextOf(para(ParagraphStyle{Heading: 2}, "a"), para(ParagraphStyle{List: Numbers}, "b"))},
-		{"- [ ] # a", TextOf(para(ParagraphStyle{Heading: 1}, "a"))},
-		{"> - # a", TextOf(para(ParagraphStyle{Heading: 1, Quote: true}, "a"))},
+		{"- # a", TextOf(para(ParagraphStyle{Heading: 1, List: Bullets}, "a"))},
+		{"1. ## a\n2. b", TextOf(para(ParagraphStyle{Heading: 2, List: Numbers}, "a"), para(ParagraphStyle{List: Numbers}, "b"))},
+		{"- [ ] # a", TextOf(para(ParagraphStyle{Heading: 1, List: Tasks}, "a"))},
+		{"- ### a\n    - b\n\n        c", TextOf(para(ParagraphStyle{Heading: 3, List: Bullets}, "a"), para(ParagraphStyle{List: Bullets, Indent: 1}, "b"), para(ParagraphStyle{Indent: 2}, "c"))},
+		{"> - # a", TextOf(para(ParagraphStyle{Heading: 1, List: Bullets, Quote: true}, "a"))},
 	} {
 		got := ParseMarkdown(c.md)
 		if dump(got) != dump(c.want) {

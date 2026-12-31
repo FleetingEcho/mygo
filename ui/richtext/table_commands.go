@@ -53,7 +53,6 @@ func (d *Document) AddTableColumnAfter() {
 		a, z := tableBounds(text, p)
 		cols := tableColumns(text, a, z)
 		column := strings.Count(text.Slice(text.paraStart(p), d.caret).String(), "\t") + 1
-		updated := cols[:column] + "-" + cols[column:]
 		for i := z; i >= a; i-- {
 			start := text.paraStart(i)
 			line := rope.TextOf(text.text).Line(i)
@@ -65,7 +64,10 @@ func (d *Document) AddTableColumnAfter() {
 			}
 			end := start + cellStart(line, column) - 1
 			e.ReplaceString(end, end, "\t", Attributes{})
-			e.FormatParagraphs(start, start, func(s *ParagraphStyle) { s.Columns = updated })
+			e.FormatParagraphs(start, start, func(s *ParagraphStyle) {
+				own := s.rowColumns(cols)
+				s.Columns = own[:column] + "-" + own[column:]
+			})
 		}
 		text = e.Text()
 		caret := text.paraStart(p) + cellStart(rope.TextOf(text.text).Line(p), column)
@@ -85,7 +87,6 @@ func (d *Document) AddTableColumnBefore() {
 		a, z := tableBounds(text, p)
 		cols := tableColumns(text, a, z)
 		column := strings.Count(text.Slice(text.paraStart(p), d.caret).String(), "\t")
-		updated := cols[:column] + "-" + cols[column:]
 		for i := z; i >= a; i-- {
 			start := text.paraStart(i)
 			line := rope.TextOf(text.text).Line(i)
@@ -97,7 +98,10 @@ func (d *Document) AddTableColumnBefore() {
 			}
 			at := start + cellStart(line, column)
 			e.ReplaceString(at, at, "\t", Attributes{})
-			e.FormatParagraphs(start, start, func(s *ParagraphStyle) { s.Columns = updated })
+			e.FormatParagraphs(start, start, func(s *ParagraphStyle) {
+				own := s.rowColumns(cols)
+				s.Columns = own[:column] + "-" + own[column:]
+			})
 		}
 		text = e.Text()
 		caret := text.paraStart(p) + cellStart(rope.TextOf(text.text).Line(p), column)
@@ -119,7 +123,7 @@ func (d *Document) DeleteTableRow() {
 		e.deleteTableRows(p, p)
 		if promote {
 			at, _ := e.Selection()
-			e.FormatParagraphs(at, at, func(s *ParagraphStyle) { s.Row, s.Columns = HeaderRow, style.Columns })
+			e.FormatParagraphs(at, at, func(s *ParagraphStyle) { s.Row, s.Columns = HeaderRow, s.rowColumns(style.Columns) })
 		}
 	})
 }
@@ -140,7 +144,6 @@ func (d *Document) DeleteTableColumn() {
 			return
 		}
 		column := strings.Count(text.Slice(text.paraStart(p), d.caret).String(), "\t")
-		updated := cols[:column] + cols[column+1:]
 		lines := rope.TextOf(text.text)
 		for i := z; i >= a; i-- {
 			start, line := text.paraStart(i), lines.Line(i)
@@ -157,7 +160,10 @@ func (d *Document) DeleteTableColumn() {
 					e.ReplaceString(start+from, start+to, "", Attributes{})
 				}
 			}
-			e.FormatParagraphs(start, start, func(s *ParagraphStyle) { s.Columns = updated })
+			e.FormatParagraphs(start, start, func(s *ParagraphStyle) {
+				own := s.rowColumns(cols)
+				s.Columns = own[:column] + own[column+1:]
+			})
 		}
 		text = e.Text()
 		line := rope.TextOf(text.text).Line(p)
@@ -214,6 +220,16 @@ func tableColumns(t Text, a, z int) string {
 	return cols + strings.Repeat("-", n-len(cols))
 }
 
+// rowColumns returns how a row of style s aligns its cells, in a table whose
+// columns are cols: as they are, but for a row of HTML's, which has its own.
+func (s ParagraphStyle) rowColumns(cols string) string {
+	if s.HTMLTable == NotHTMLTable {
+		return cols
+	}
+	n := min(len(s.Columns), len(cols))
+	return s.Columns[:n] + strings.Repeat("-", len(cols)-n)
+}
+
 func cellStart(line string, column int) int {
 	start := 0
 	for range column {
@@ -243,7 +259,7 @@ func (d *Document) alignColumns(a Alignment) bool {
 		return false
 	}
 	k, end := d.text.columnAt(from), d.text.columnAt(to)
-	cols := []byte(tableColumns(d.text, top, bottom))
+	cols := tableColumns(d.text, top, bottom)
 	if first != last {
 		// Rows between hold every column.
 		k, end = 0, len(cols)-1
@@ -255,14 +271,17 @@ func (d *Document) alignColumns(a Alignment) bool {
 	case AlignEnd:
 		letter = 'r'
 	}
-	for ; k <= end && k < len(cols); k++ {
-		cols[k] = letter
-	}
 	anchor, caret, typing := d.anchor, d.caret, d.typing
 	start := d.text.paraStart(top)
 	_, stop := d.text.ParagraphRange(d.text.paraStart(bottom))
 	d.edit(false, func(e *Edit) {
-		e.FormatParagraphs(start, stop, func(s *ParagraphStyle) { s.Columns = string(cols) })
+		e.FormatParagraphs(start, stop, func(s *ParagraphStyle) {
+			own := []byte(s.rowColumns(cols))
+			for i := k; i <= end && i < len(own); i++ {
+				own[i] = letter
+			}
+			s.Columns = string(own)
+		})
 	})
 	d.anchor, d.caret, d.typing = anchor, caret, typing
 	return true

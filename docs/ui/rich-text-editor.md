@@ -75,6 +75,9 @@ depth `0` means depth `1`). `ParagraphStyle.Align` uses `richtext.Alignment`
 Lists and tables are stored flat: a list item's `Indent` is its nesting level,
 and table rows are paragraphs whose `Row` is `HeaderRow` or `BodyRow` with
 tab-separated cells and `Columns` alignment string (`l`, `c`, `r`, or `-`).
+`Start` is the number a numbered list begins at, on its first item, when it is
+not 1. `Callout` is the kind of a GitHub alert (`NOTE`, `TIP`), whose lists and
+headings have it too.
 
 `ParagraphStyle.ID` lets you attach stable application IDs to paragraphs that
 follow edits, survive undo/redo, and serialize to JSON. Use
@@ -269,7 +272,11 @@ task's text that many ems past its list's indent, its check box in the first em
 of that room, lined up with a bullet's text (zero keeps the box in the indent).
 `FirstLineIndent` indents
 the first line of body paragraphs, and `ParagraphSpacing` adds space between
-them.
+them and around lists, code and alerts.
+
+`EditorOptions.Callout` gives the alerts of a kind their title, icon and color
+(`richtext.CalloutLook`). Without it an alert has the theme's colors and no
+title.
 
 ## Geometry and scrolling
 
@@ -387,6 +394,10 @@ the editor shows as line breaks), and inline HTML the editor doesn't show,
 which it keeps as text. `Markdown()` adds a backslash only where a character
 would otherwise read as Markdown, so the editor can stand in for a plain text
 field whose Markdown is sent as typed.
+
+`MarkdownOptions.Emoji` names the emoji of shortcodes: with it `:rocket:` shows
+as 🚀 and is written back as `:rocket:`. In code it stays text. An image's
+`width="50%"` is `Attachment.Percent`, a share of the line it is in.
 
 ## Accessibility
 

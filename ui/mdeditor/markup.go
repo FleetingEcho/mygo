@@ -61,7 +61,8 @@ func readMarkup(source string) (kind standKind, tags []alignTag, ok bool) {
 		if sourceTags[name] {
 			return 0, nil, false
 		}
-		if name != "div" && name != "center" {
+		heading := len(name) == 2 && name[0] == 'h' && name[1] >= '1' && name[1] <= '6'
+		if name != "div" && name != "center" && !heading {
 			continue
 		}
 		tag := alignTag{open: m[1] == ""}
@@ -165,7 +166,20 @@ func (state *editorState) showsPage(p int) bool {
 
 // pageText is what the HTML of source shows.
 func pageText(source string) richtext.Text {
-	return richtext.ParseHTML(htmlComment.ReplaceAllString(source, ""))
+	text := richtext.ParseHTML(htmlComment.ReplaceAllString(source, ""))
+	if !strings.Contains(source, ":") {
+		return text
+	}
+	var paras []richtext.Paragraph
+	for _, p := range text.Paragraphs() {
+		for i, r := range p.Runs {
+			if !r.Attributes.Code && !p.Style.CodeBlock {
+				p.Runs[i].Text = richtext.ExpandEmoji(r.Text, emojiNamed)
+			}
+		}
+		paras = append(paras, p)
+	}
+	return richtext.TextOf(paras...)
 }
 
 // pageStand draws the HTML of g.
@@ -188,6 +202,7 @@ func (state *editorState) pageStand(g *standGroup) richtext.Stand {
 				Theme:   theme,
 				OnLink:  func(link string) { openClicked(state.doc, state, link) },
 				Align:   func(int) richtext.Alignment { return align },
+				Callout: state.callout,
 				Picture: state.picture, PictureVersion: state.loader.version.Get,
 			}).Style(style.Width(style.Fill), style.Grow(0), style.NoShrink(true), style.MinHeight(0)).FocusRing(false)
 			if state.readOnly {
@@ -228,11 +243,12 @@ func (state *editorState) pagePictures(p int, add func(url string)) {
 		text := pageText(g.source)
 		for _, run := range text.Runs(0, text.Len()) {
 			if a := run.Attributes.Attachment; a != nil {
-				g.pictures = append(g.pictures, a.URL)
+				g.pictures = append(g.pictures, a)
 			}
 		}
 	}
-	for _, url := range g.pictures {
+	for _, a := range g.pictures {
+		url, _ := state.schemePicture(a)
 		add(url)
 	}
 }

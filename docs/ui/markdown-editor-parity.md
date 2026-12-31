@@ -20,7 +20,8 @@ A test name identifies automated coverage. Items marked **manual** or
 | External edits | Change a dirty file in another application, then save, cancel and close. Check both versions before overwriting. | **Manual** |
 | Reading position | Reopen a file after changing the window size. Restore the visible paragraph and caret. | `TestPositionSurvivesSizeAndEdits`, `TestReopening` |
 | Heading folding | Collapse a section through the next heading of equal or higher rank. Keep its source untouched. | `TestHeadingFolds`, `TestFoldedSectionIsOneBlock` |
-| Details blocks | Open a `<details>` block, edit what it holds and fold it again. Keep its source untouched. | `TestDetailsOpen` |
+| Details blocks | Open a `<details>` block, edit what it holds and fold it again. Keep its source untouched. | `TestDetailsOpen`, `TestDetailsBesideHTML` |
+| GitHub READMEs | Open a README with alerts, badges, `:rocket:`, lists around code and tables of HTML. It shows as on GitHub, and saving leaves the file as it was. | `TestReadmeMarkdownRoundTrips`, `TestReadmeStructure`, `TestExportReadme` |
 
 ## Blocks and tables
 
@@ -280,6 +281,20 @@ the document closes.
   distinct relative images under the document folder on open. It never
   fetches remote URLs or automatically opens absolute paths. See
   `TestOpenPreviewByDoubleClick`, `TestPreviewImage` and `TestPicturesOfTheFolder`.
+
+## GitHub's Markdown
+
+READMEs show as GitHub shows them, but for these:
+
+- A line break in a paragraph stays one, as in Typora. Between pictures it is a
+  space, so badges flow in a line.
+- Markdown after a blank line within an HTML `<table>` shows below the table,
+  not in its cell.
+- References to issues and commits keep their full address.
+- `<kbd>` has no key around it.
+
+A picture for one color scheme, by `<picture>` or `#gh-dark-mode-only`, shows
+in that scheme alone.
 
 ## Folding, diagrams and media
 

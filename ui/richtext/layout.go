@@ -37,7 +37,9 @@ type look struct {
 // app has for it when it has none.
 func (lk *look) sizeOf(at *Attachment) (w, h float32) {
 	if at.wantsPicture() && lk.picture != nil {
-		if _, w, h := lk.picture(at); w > 0 && h > 0 {
+		if _, w, h := lk.picture(at); w < 0 {
+			return 1, 1 // hidden
+		} else if w > 0 && h > 0 {
 			return at.boxOf(w, h)
 		}
 	}
@@ -106,7 +108,11 @@ type paraContext struct {
 	// quoteAbove and quoteBelow are the depths of quotation around it.
 	codeFirst, codeLast       bool
 	calloutFirst, calloutLast bool
-	quoteAbove, quoteBelow    int
+	// calloutTitle is the room of an alert's title, above its first
+	// paragraph; quoteBase the indentation of the quotation it is in.
+	calloutTitle           float32
+	quoteBase              int
+	quoteAbove, quoteBelow int
 	// barTop is how far below its top the bars of a quotation it starts
 	// start.
 	barTop float32
@@ -319,6 +325,15 @@ func body(st ParagraphStyle) bool {
 	return st.Heading == 0 && st.List == NoList && !st.CodeBlock && !st.Rule && st.Callout == "" && st.Row == NoRow
 }
 
+// listed reports whether a paragraph of style st is a plain item of a list,
+// which Theme.ParagraphSpacing sets apart from the body's text around the list.
+func listed(st ParagraphStyle) bool {
+	return st.List != NoList && st.Heading == 0 && st.Callout == ""
+}
+
+// isPicture reports whether a run of attributes a is an image.
+func isPicture(a Attributes) bool { return a.Attachment != nil && a.Attachment.Kind == ImageObject }
+
 // startsWithTag reports whether para starts with a tag kept as its source.
 func startsWithTag(para *richPara) bool {
 	for r := range eachRun(para.runs) {
@@ -396,17 +411,35 @@ func (ed *editor) context(t Text, p int, para *richPara) paraContext {
 		}
 	}
 	var c paraContext
+	quoteFirst, nextQuoteFirst := false, true
+	if st.Quote {
+		styleAt := func(i int) ParagraphStyle { return seqAt(t.seq(), i).style }
+		c.quoteBase, quoteFirst = quoteBase(p, styleAt)
+		if p+1 < n {
+			_, nextQuoteFirst = quoteBase(p+1, styleAt)
+		}
+	}
 	switch {
 	case st.Callout != "":
-		c.calloutFirst = prev == nil || !sameCallout(prev.style, st)
-		c.calloutLast = next == nil || !sameCallout(st, next.style)
+		c.calloutFirst = quoteFirst
+		c.calloutLast = nextQuoteFirst
 		if c.calloutFirst {
 			c.above = lk.size * lk.CalloutPadding[1]
+			if ed.calloutLook(st).Title != "" {
+				c.calloutTitle = lk.size * calloutTitleHeight
+				c.above += c.calloutTitle
+			}
+		} else if prev != nil && lk.ParagraphSpacing > 0 && (st.List == NoList || prev.style.List == NoList) {
+			c.above = lk.size * lk.ParagraphSpacing
 		}
 		if c.calloutLast {
 			c.below = lk.size * lk.CalloutPadding[1]
 		}
 	case body(st):
+		if lk.ParagraphSpacing > 0 && prev != nil && (body(prev.style) || listed(prev.style)) {
+			c.above = lk.size * lk.ParagraphSpacing
+		}
+	case listed(st):
 		if lk.ParagraphSpacing > 0 && prev != nil && body(prev.style) {
 			c.above = lk.size * lk.ParagraphSpacing
 		}
@@ -475,6 +508,15 @@ func (ed *editor) context(t Text, p int, para *richPara) paraContext {
 	if next != nil {
 		c.quoteBelow = next.style.quoteDepth()
 	}
+	if st.quoteDepth() == 1 {
+		// The bar of an alert is not that of what is next to it.
+		if quoteFirst {
+			c.quoteAbove = 0
+		}
+		if nextQuoteFirst {
+			c.quoteBelow = 0
+		}
+	}
 	if st.quoteDepth() > 0 && c.quoteAbove == 0 {
 		// The room above the first paragraph of a quotation is outside
 		// it. A heading that starts one keeps outside only Space's room
@@ -482,6 +524,9 @@ func (ed *editor) context(t Text, p int, para *richPara) paraContext {
 		// its room inside, so that the room above the quotation matches
 		// the spacing below it.
 		c.barTop = c.margin + c.above
+		if st.Callout != "" {
+			c.barTop = c.margin // beside its title and its padding
+		}
 		if st.Heading > 0 {
 			var gap float32
 			if lk.ParagraphSpacing > 0 && prev != nil && body(prev.style) {
@@ -523,15 +568,15 @@ func (ed *editor) listNumber(t Text, p int) int {
 	}
 	s := t.seq()
 	st := seqAt(s, p).style
-	n := 1
+	n := max(st.Start, 1)
 	if p > 0 {
 		seqEachBack(s, p-1, func(q int, rp *richPara) bool {
 			qs := rp.style
+			if qs.Indent > st.Indent {
+				return true // under the item before, a list or not
+			}
 			if qs.List == NoList || qs.Indent < st.Indent {
 				return false
-			}
-			if qs.Indent > st.Indent {
-				return true
 			}
 			if qs.List == Numbers {
 				n = ed.listNumber(t, q) + 1
@@ -637,16 +682,16 @@ func (lk *look) runLookOf(a Attributes, st ParagraphStyle) (runLook, text.Span) 
 	if a.Code && !st.CodeBlock && !r.color.IsSet() && lk.InlineCode.IsSet() {
 		r.color = lk.InlineCode
 	}
-	if st.Quote && !r.color.IsSet() {
-		r.color = lk.QuoteText
-	}
 	if st.Callout != "" && !r.color.IsSet() {
 		r.color = lk.CalloutText
+	}
+	if st.Quote && !r.color.IsSet() {
+		r.color = lk.QuoteText
 	}
 	if (a.Code || st.CodeBlock) && !r.color.IsSet() {
 		r.color = lk.Code
 	}
-	if st.Row == HeaderRow && sp.Weight == 0 {
+	if st.headerRow() && sp.Weight == 0 {
 		sp.Weight = lk.TableHeaderWeight
 	}
 	if st.Heading > 0 && !r.color.IsSet() {
@@ -673,6 +718,9 @@ func (lk *look) runLookOf(a Attributes, st ParagraphStyle) (runLook, text.Span) 
 	if at := a.Attachment; at != nil {
 		r.attachment = at
 		r.ow, r.oh = lk.sizeOf(at)
+		if at.Kind == ImageObject {
+			r.under, r.strike = false, false
+		}
 	}
 	return r, sp
 }
@@ -767,6 +815,13 @@ func (ed *editor) layout(pv *paraView, p int, para *richPara, width float32) {
 			}
 			r.ow, r.oh = max(r.ow, 1), max(r.oh, 1)
 			r.od = sp.ObjectDescent
+		} else if at != nil && at.Percent > 0 && at.Width <= 0 && r.ow > 1 {
+			// A share of the line.
+			share := w * at.Percent / 100
+			if at.Height <= 0 {
+				r.oh = r.oh * share / r.ow
+			}
+			r.ow = share
 		} else if at != nil && r.ow > w {
 			r.oh, r.ow = r.oh*w/r.ow, w
 		}
@@ -785,7 +840,9 @@ func (ed *editor) layout(pv *paraView, p int, para *richPara, width float32) {
 	if k.compose != "" {
 		cAt = k.composeAt
 	}
+	index, picture := -1, false
 	for r := range eachRun(para.runs) {
+		index++
 		if at >= para.n {
 			break
 		}
@@ -799,6 +856,12 @@ func (ed *editor) layout(pv *paraView, p int, para *richPara, width float32) {
 			e = advanceRunes(line, off, n)
 		}
 		s := line[off:e]
+		if picture && r.a.SoftBreak && s == string(CellLineBreak) && index+1 < seqLen(para.runs) && isPicture(seqAt(para.runs, index+1).a) {
+			// The lines of a source that names a picture each, as badges, are
+			// one line of pictures.
+			s = " "
+		}
+		picture = isPicture(r.a)
 		if cAt >= at && cAt < at+n {
 			// The composition, in the typing attributes, inside this run.
 			cut := runeOffset(s, cAt-at)

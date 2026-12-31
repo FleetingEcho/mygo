@@ -54,7 +54,7 @@ note = note.ReplaceString(note.Len(), note.Len(), "\nBread", richtext.Attributes
 
 零值的 `Attributes` 继承编辑器的字体、字号和颜色。在 `Code`、`Link` 和 `Tag` 的边缘键入时，它们不会延伸。`ParagraphStyle.QuoteDepth` 记录嵌套引用的层级，与列表的 `Indent` 互相独立（`Quote: true` 且层级为 `0` 时表示层级 `1`）。`ParagraphStyle.Align` 使用 `richtext.Alignment`（`AlignStart`、`AlignCenter`、`AlignEnd`）。
 
-列表和表格以扁平方式存储：列表项的 `Indent` 是它的嵌套层级；表格的行是段落，其 `Row` 为 `HeaderRow` 或 `BodyRow`，单元格以制表符分隔，`Columns` 是对齐字符串（`l`、`c`、`r` 或 `-`）。
+列表和表格以扁平方式存储：列表项的 `Indent` 是它的嵌套层级；表格的行是段落，其 `Row` 为 `HeaderRow` 或 `BodyRow`，单元格以制表符分隔，`Columns` 是对齐字符串（`l`、`c`、`r` 或 `-`）。`Start` 是编号列表的起始编号，不为 1 时记在第一项上。`Callout` 是 GitHub 提示块的类型（`NOTE`、`TIP`），其中的列表和标题也带有它。
 
 `ParagraphStyle.ID` 让你为段落附加稳定的应用 ID，它们会跟随编辑，在撤销/重做后保留，并序列化到 JSON。用 `doc.IdentifyParagraphs(newID)` 自动为新段落分配 ID：
 
@@ -193,7 +193,9 @@ richtext.Editor(doc, richtext.EditorOptions{
 })
 ```
 
-长度以相对于 `FontSize` 的 em 为单位，`Padding` 和 `QuoteBarWidth`（DIP）除外。`FirstLineIndent` 缩进正文段落的首行，`ParagraphSpacing` 在正文段落之间增加间距。
+长度以相对于 `FontSize` 的 em 为单位，`Padding` 和 `QuoteBarWidth`（DIP）除外。`FirstLineIndent` 缩进正文段落的首行，`ParagraphSpacing` 在正文段落之间，以及列表、代码和提示块周围增加间距。
+
+`EditorOptions.Callout` 为每种提示块提供标题、图标和颜色（`richtext.CalloutLook`）。不设置时，提示块使用主题的颜色，没有标题。
 
 ## 几何信息和滚动
 
@@ -267,6 +269,8 @@ video := &richtext.Attachment{
 复制会写入 `richtext.Format`（JSON）、HTML 和纯文本。粘贴读取可用的最丰富格式：依次为 `richtext.Format`、HTML、RTF、Markdown（`transfer.Markdown`），然后是纯文本。“粘贴并匹配样式”（⇧⌥⌘V）以当前输入属性粘贴纯文本。
 
 `Text.Markdown()` 导出带 GitHub 表格、任务列表、删除线和行内格式的 CommonMark；`richtext.ParseMarkdown` 用 `ui/markdown/parser` 把它读回来。用户没有设置格式的文本会按原样写回：代码围栏的信息字符串（`ParagraphStyle.CodeInfo`，如 `go`）、段落内的换行（读作 U+2028 行分隔符，编辑器显示为换行），以及编辑器不显示的行内 HTML（作为文本保留）。`Markdown()` 只在字符否则会被读作 Markdown 时才加反斜杠，因此编辑器可以代替纯文本输入框，发送的 Markdown 就是输入的内容。
+
+`MarkdownOptions.Emoji` 提供短代码对应的 emoji：设置后 `:rocket:` 显示为 🚀，写回时仍是 `:rocket:`，代码中则保持文本。图片的 `width="50%"` 存为 `Attachment.Percent`，即占所在行宽的比例。
 
 ## 辅助功能
 

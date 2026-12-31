@@ -42,6 +42,12 @@ func (t Text) markdown(emptyParagraphs bool) string {
 		}
 		under := ""
 		block := st.CodeBlock || st.Row != NoRow || len(quote) > len(listQuote)
+		// inAlert is whether it goes on with the alert before it.
+		inAlert := false
+		if st.Callout != "" {
+			_, starts := quoteBase(i, func(k int) ParagraphStyle { return paras[k].Style })
+			inAlert = !starts
+		}
 		if startsNote(p) {
 			note = true
 		} else if st.Indent == 0 && st.List == NoList {
@@ -72,7 +78,7 @@ func (t Text) markdown(emptyParagraphs bool) string {
 		// nested is set for an item in another.
 		nested := st.List != NoList && quote == listQuote && itemsAbove(open, st.Indent) > 0
 		switch {
-		case i > 0 && under == "" && sameCallout(paras[i-1].Style, st):
+		case inAlert && under == "" && !(st.List != NoList && prevList):
 			// A quoted blank line keeps the following paragraph in this
 			// alert; an unquoted one would start a new ordinary quotation.
 			b.WriteString("\n" + strings.TrimRight(quote, " ") + "\n")
@@ -99,7 +105,7 @@ func (t Text) markdown(emptyParagraphs bool) string {
 		if under != "" {
 			quote = listQuote + under + quote[len(listQuote):]
 		}
-		if st.Callout != "" && (i == 0 || !sameCallout(paras[i-1].Style, st)) {
+		if st.Callout != "" && !inAlert {
 			b.WriteString(quote + "[!" + st.Callout + "]\n")
 		}
 		switch {
@@ -169,8 +175,6 @@ func (t Text) markdown(emptyParagraphs bool) string {
 			i--
 			b.WriteString(quote + fence)
 			continue
-		case st.Heading > 0:
-			b.WriteString(quote + strings.Repeat("#", min(st.Heading, 6)) + " ")
 		case st.List != NoList:
 			if quote != listQuote {
 				open, listQuote = open[:0], quote
@@ -189,7 +193,9 @@ func (t Text) markdown(emptyParagraphs bool) string {
 			col := indent + 2 // "- ", whose [ ] of a task is text
 			switch st.List {
 			case Numbers:
-				n++
+				if n++; n == 1 && st.Start > 1 {
+					n = st.Start
+				}
 				s := strconv.Itoa(n)
 				b.WriteString(s + ". ")
 				col += len(s)
@@ -205,6 +211,11 @@ func (t Text) markdown(emptyParagraphs bool) string {
 				n = 0
 			}
 			open = append(open[:k], listLevel{level: st.Indent, n: n, col: col})
+			if st.Heading > 0 {
+				b.WriteString(strings.Repeat("#", min(st.Heading, 6)) + " ")
+			}
+		case st.Heading > 0:
+			b.WriteString(quote + strings.Repeat("#", min(st.Heading, 6)) + " ")
 		default:
 			b.WriteString(quote)
 			if emptyParagraphs && len(paras) > 1 && len(p.Runs) == 0 {
@@ -757,7 +768,8 @@ func renderRuns(runs []Run, html map[delimKey]bool) (string, []delim) {
 		}
 	}
 	for i, r := range runs {
-		if at := r.Attributes.Attachment; at != nil {
+		emoji := r.Attributes.Attachment != nil && r.Attributes.Attachment.Kind == EmojiObject
+		if at := r.Attributes.Attachment; at != nil && !emoji {
 			closeTo(0)
 			b.WriteString(pending)
 			pending = ""
@@ -831,6 +843,9 @@ func renderRuns(runs []Run, html map[delimKey]bool) (string, []delim) {
 		}
 		if page != "" {
 			b.WriteString(page)
+		} else if emoji {
+			// Text to the marks around it, unlike other objects.
+			b.WriteString(strings.Repeat(r.Attributes.Attachment.markdown(), strings.Count(core, string(ObjectReplacement))))
 		} else if r.Attributes.Code {
 			b.WriteString(codeSpan(core))
 		} else {
@@ -867,7 +882,7 @@ var (
 func readsAs(s string, runs []Run) bool {
 	var got []Run
 	breaks := hasBreak(runs)
-	for _, p := range readMarkdown(s, MarkdownOptions{Extensions: breaks || hasObjects(runs), PreserveSoftBreaks: breaks}).Paragraphs() {
+	for _, p := range readMarkdown(s, MarkdownOptions{Extensions: breaks || hasObjects(runs), PreserveSoftBreaks: breaks, Emoji: emojiOf(runs)}).Paragraphs() {
 		if got != nil {
 			return false
 		}
@@ -940,7 +955,9 @@ func (s *markScanner) next() (rune, runMarks, bool) {
 			if a.Attachment != nil {
 				// A formula or a picture is written outside the marks of the
 				// text around it, which show nothing on it.
-				s.cur = runMarks{link: a.Link}
+				if a.Attachment.Kind != EmojiObject {
+					s.cur = runMarks{link: a.Link}
+				}
 				s.cur.atName, s.cur.atURL = a.Attachment.Name, a.Attachment.URL
 				s.cur.atKind, s.cur.atSource = a.Attachment.Kind, a.Attachment.Source
 			}

@@ -70,6 +70,11 @@ type EditorOptions struct {
 	// HideCodeLanguageLabel omits the code block's language caption and
 	// its reserved space when the app supplies its own language control.
 	HideCodeLanguageLabel bool
+	// Callout says how an alert (ParagraphStyle.Callout) of a kind, such as
+	// NOTE, shows: its title above it, and its color. Without it an alert has
+	// no title and the theme's colors. Change SpansVersion when its answer
+	// changes for a reason other than the window's theme.
+	Callout func(kind string, t *ui.Theme) CalloutLook
 	// Object draws an attachment that is not an image or a file
 	// (Attachment.Kind): math, a footnote's mark or a table of contents,
 	// which a document read with MarkdownOptions.Extensions holds. Objects
@@ -81,7 +86,8 @@ type EditorOptions struct {
 	// (Attachment.Image), as an app that loads the pictures in view and lets
 	// go of the others does, without editing the document: src, nil until it
 	// is there, and its size in DIPs, whose room the image takes meanwhile,
-	// its name in it. A size of zero leaves the image as it is. It is asked
+	// its name in it. A size of zero leaves the image as it is, and a negative
+	// width hides it, as a picture for another color scheme. It is asked
 	// often, as paragraphs are laid out and painted, so it answers from what
 	// it keeps. Change PictureVersion when its answer changes.
 	Picture        func(at *Attachment) (src ui.ImageSource, width, height float32)

@@ -229,8 +229,8 @@ func resizeImage(doc *Document, at int, size ui.Point) {
 	cloned.Width, cloned.Height = size.X, size.Y
 	// A size the user gave is the document's, which Markdown writes; the
 	// original one is none.
-	cloned.Sized, cloned.Zoom = size != (ui.Point{}), 0
-	if cloned.Width == attachment.Width && cloned.Height == attachment.Height && cloned.Zoom == attachment.Zoom {
+	cloned.Sized, cloned.Zoom, cloned.Percent = size != (ui.Point{}), 0, 0
+	if cloned.Width == attachment.Width && cloned.Height == attachment.Height && cloned.Zoom == attachment.Zoom && cloned.Percent == attachment.Percent {
 		return
 	}
 	attrs := doc.Text().AttributesAt(at)

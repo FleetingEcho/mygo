@@ -121,6 +121,9 @@ type Attachment struct {
 	// Zoom scales an image from its picture's own size, as 0.5, when Width and
 	// Height are zero: <img style="zoom:50%">. Zero is no scaling.
 	Zoom float32
+	// Percent is the width of an image as a share of the text's, from 0 to
+	// 100, when Width is zero: <img width="50%">. Zero is none.
+	Percent float32
 	// Draw draws the attachment in r, instead of Image, as an app's chip
 	// for a mention or a file.
 	Draw func(p *ui.Painter, r ui.Rect)
@@ -212,7 +215,7 @@ func imageSize(src ui.ImageSource) (float32, float32) {
 // asHTML reports whether Markdown writes the image a as HTML, which keeps the
 // size or the zoom the document gives it.
 func (a *Attachment) asHTML() bool {
-	return a.Kind == ImageObject && (a.HTML != "" || a.Zoom > 0 || a.Sized && (a.Width > 0 || a.Height > 0))
+	return a.Kind == ImageObject && (a.HTML != "" || a.Zoom > 0 || a.Percent > 0 || a.Sized && (a.Width > 0 || a.Height > 0))
 }
 
 // ObjectReplacement is the character an Attachment takes in a text.
@@ -232,8 +235,8 @@ const (
 	NoList ListKind = iota
 	// Bullets is an unordered list.
 	Bullets
-	// Numbers is an ordered list, numbered from 1 among the items of one
-	// level next to each other.
+	// Numbers is an ordered list, numbered from 1, or its first item's
+	// ParagraphStyle.Start, among the items of one level next to each other.
 	Numbers
 	// Tasks is a checklist, whose items are Checked or not.
 	Tasks
@@ -249,6 +252,9 @@ func (s ParagraphStyle) normalized() ParagraphStyle {
 	}
 	if s.List != Tasks {
 		s.Checked = false
+	}
+	if s.List != Numbers || s.Start <= 1 || s.Start > maxListStart {
+		s.Start = 0
 	}
 	if s.Align > AlignEnd {
 		s.Align = AlignStart
@@ -290,6 +296,9 @@ func (s ParagraphStyle) normalized() ParagraphStyle {
 	return s
 }
 
+// maxListStart is the largest number Markdown starts a list with.
+const maxListStart = 999999999
+
 // Alignment is how a paragraph's lines align.
 type Alignment uint8
 
@@ -327,6 +336,10 @@ type ParagraphStyle struct {
 	// paragraph.
 	Heading int      `json:"heading,omitempty"`
 	List    ListKind `json:"list,omitempty"`
+	// Start is the number of the first item of a list of Numbers that does
+	// not start from 1, as 3 in Markdown's "3. Item". The items after the
+	// first follow it, whatever theirs says.
+	Start int `json:"start,omitempty"`
 	// Checked marks a task done.
 	Checked bool `json:"checked,omitempty"`
 	// Indent is how many levels the paragraph is indented: the level of a
@@ -416,10 +429,38 @@ func cleanCodeLanguage(s string) string {
 // info string, kept to what a class and a caption can hold.
 func (s ParagraphStyle) CodeLanguage() string { return cleanCodeLanguage(s.CodeInfo) }
 
-// sameCallout reports whether two paragraphs belong to one painted/serialized
-// callout block.
-func sameCallout(a, b ParagraphStyle) bool {
-	return a.Callout != "" && a.Callout == b.Callout && a.quoteDepth() == b.quoteDepth() && a.Indent == b.Indent
+// sameQuote reports whether paragraphs of styles a and b, next to each other,
+// are in one quotation, or one alert, as far as the kinds of both say: whether
+// b is as deep as where it started is quoteBase's to say.
+func sameQuote(a, b ParagraphStyle) bool {
+	if a.Callout != "" || b.Callout != "" {
+		return a.Callout == b.Callout && a.quoteDepth() == b.quoteDepth()
+	}
+	return a.Quote && b.Quote
+}
+
+// quoteBase returns the indentation of the quotation or the alert that
+// paragraph p, quoted, is in: that of its first paragraph, which the lists it
+// holds go deeper than. first reports whether p starts it. style gives a
+// paragraph's style.
+func quoteBase(p int, style func(int) ParagraphStyle) (base int, first bool) {
+	st := style(p)
+	if p == 0 || !sameQuote(style(p-1), st) {
+		return st.Indent, true
+	}
+	// The quotation of a paragraph that is not indented is not either.
+	start := p - 1
+	for style(start).Indent > 0 && start > 0 && sameQuote(style(start-1), style(start)) {
+		start--
+	}
+	base = style(start).Indent
+	for i := start + 1; i < p; i++ {
+		base = min(base, style(i).Indent)
+	}
+	if st.Indent < base {
+		return st.Indent, true
+	}
+	return base, false
 }
 
 // quoteDepth is the effective quotation nesting of a paragraph.

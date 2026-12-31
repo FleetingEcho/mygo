@@ -78,6 +78,8 @@ type imageLoader struct {
 	budget     int64 // imageBudget, less in tests
 	generation int
 	version    *ui.Signal[int]
+	// schemes are the addresses the <picture>s show.
+	schemes map[schemeKey]string
 }
 
 func (l *imageLoader) init() {
@@ -121,9 +123,13 @@ func (state *editorState) picture(a *richtext.Attachment) (ui.ImageSource, float
 		}
 		return nil, 0, 0
 	}
-	img := state.loader.images[a.URL]
-	if !state.loader.dropped[a.URL] { // else imagesShown has it read, once in view
-		img = state.askImage(a.URL)
+	url, hidden := state.schemePicture(a)
+	if hidden {
+		return nil, -1, -1
+	}
+	img := state.loader.images[url]
+	if !state.loader.dropped[url] { // else imagesShown has it read, once in view
+		img = state.askImage(url)
 	}
 	w, h := img.width, img.height
 	if w <= 0 || h <= 0 {
@@ -144,7 +150,8 @@ func (state *editorState) withPicture(a *richtext.Attachment) *richtext.Attachme
 	if !state.loads(a) {
 		return a
 	}
-	img := state.askImage(a.URL)
+	url, _ := state.schemePicture(a)
+	img := state.askImage(url)
 	if img.source == nil {
 		return a
 	}
@@ -288,7 +295,8 @@ func (state *editorState) eachPicture(boxes []richtext.ParagraphBox, add func(ur
 		start, end := text.ParagraphRange(box.Start)
 		for _, run := range text.Runs(start, end) {
 			if a := run.Attributes.Attachment; a != nil {
-				add(a.URL)
+				url, _ := state.schemePicture(a)
+				add(url)
 			}
 		}
 	}

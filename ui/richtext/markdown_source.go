@@ -74,10 +74,13 @@ type MarkdownSourceOptions struct {
 	// MDX reads MDX, as MarkdownOptions.MDX does. The document should be
 	// read so too.
 	MDX bool
+	// Emoji reads the shortcodes of emoji, as MarkdownOptions.Emoji does.
+	// The document should be read so too.
+	Emoji func(name string) string
 }
 
 func (o MarkdownSourceOptions) markdown() MarkdownOptions {
-	return MarkdownOptions{PreserveSoftBreaks: o.PreserveSoftBreaks, Extensions: o.Extensions, MDX: o.MDX}
+	return MarkdownOptions{PreserveSoftBreaks: o.PreserveSoftBreaks, Extensions: o.Extensions, MDX: o.MDX, Emoji: o.Emoji}
 }
 
 // NewMarkdownSource binds an existing rich document and raw buffer. A nil raw
@@ -807,7 +810,7 @@ func (s *MarkdownSource) shapeOf(markdown string) (shape []string) {
 	for _, p := range readMarkdown(markdown, s.options.markdown()).Paragraphs() {
 		st := p.Style
 		var b strings.Builder
-		fmt.Fprint(&b, st.Heading, st.List, st.Checked, st.Indent, st.Quote, st.QuoteDepth, st.CodeBlock, st.CodeInfo, st.CodeAlternate, st.Callout, st.Rule, st.Row, st.Columns, st.CellSpans, st.Align, "|")
+		fmt.Fprint(&b, st.Heading, st.List, st.Start, st.Checked, st.Indent, st.Quote, st.QuoteDepth, st.CodeBlock, st.CodeInfo, st.CodeAlternate, st.Callout, st.Rule, st.Row, st.Columns, st.CellSpans, st.Align, "|")
 		for _, r := range p.Runs {
 			b.WriteString(r.Text)
 		}
@@ -1109,7 +1112,7 @@ func (s *MarkdownSource) decodeChunk(chunk parser.SourceChunk) markdownSourceChu
 		return markdownSourceChunk{text: readMarkdown(raw, s.options.markdown())}
 	}
 	var fragment markdownSourceChunk
-	fragment.text = parseMarkdownDocument(chunk.Document(), s.options.PreserveSoftBreaks, &fragment.paragraphStarts)
+	fragment.text = parseMarkdownDocument(chunk.Document(), s.options.markdown(), &fragment.paragraphStarts)
 	return fragment
 }
 

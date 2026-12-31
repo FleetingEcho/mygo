@@ -43,6 +43,8 @@ type Messages struct {
 	Formula, FormulaPreview, EmptyFormula   string
 	GoToFootnote, GoToReference, NoHeadings string
 	EmojiList                               string // names the list of emoji shown under the caret
+	// The titles of alerts, > [!NOTE].
+	CalloutNote, CalloutTip, CalloutImportant, CalloutWarning, CalloutCaution string
 	// The status bar's counts: %d are numbers, the second of a pair the document's.
 	Words, Characters     string // "%d words", "%d characters"
 	WordsOf, CharactersOf string // "%d of %d words", "%d of %d characters", of a selection
@@ -239,8 +241,9 @@ func DefaultMessages() Messages {
 	return Messages{
 		Document: "Markdown document", Placeholder: "Start writing…", RawMarkdown: "Raw Markdown",
 		Source: "Source", SourceTip: "Show the Markdown source", EditorButton: "Editor", EditorTip: "Back to the editor", PreparingSource: "Preparing the Markdown source…",
-		EmojiList: "Emoji",
-		Formula:   "Formula", FormulaPreview: "Formula preview", EmptyFormula: "Empty formula",
+		EmojiList:   "Emoji",
+		CalloutNote: "Note", CalloutTip: "Tip", CalloutImportant: "Important", CalloutWarning: "Warning", CalloutCaution: "Caution",
+		Formula: "Formula", FormulaPreview: "Formula preview", EmptyFormula: "Empty formula",
 		GoToFootnote: "Go to footnote", GoToReference: "Back to reference", NoHeadings: "Table of contents: no headings yet",
 		Find: "Find", FindPlaceholder: "Find", ReplacePlaceholder: "Replace with", ReplaceOne: "Replace", ReplaceAll: "Replace all",
 		MatchCase: "Match case", WholeWord: "Whole word", UseRegex: "Regular expression",

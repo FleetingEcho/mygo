@@ -51,7 +51,7 @@ func NewBindingWithSource(doc *Document, raw *ui.TextBuffer) (*Binding, error) {
 	if doc == nil {
 		return nil, errors.New("mdeditor: Binding requires a non-nil Document")
 	}
-	source, err := richtext.NewMarkdownSourceWithOptions(doc.Rich(), raw, richtext.MarkdownSourceOptions{PreserveSoftBreaks: true, Extensions: true, MDX: doc.mdx})
+	source, err := richtext.NewMarkdownSourceWithOptions(doc.Rich(), raw, richtext.MarkdownSourceOptions{PreserveSoftBreaks: true, Extensions: true, MDX: doc.mdx, Emoji: emojiNamed})
 	if err != nil {
 		return nil, err
 	}

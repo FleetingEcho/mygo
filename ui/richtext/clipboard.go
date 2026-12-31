@@ -63,15 +63,16 @@ type clipAttributes struct {
 }
 
 type clipAttachment struct {
-	Title  string     `json:"title,omitempty"`
-	Sized  bool       `json:"sized,omitempty"`
-	Zoom   float32    `json:"zoom,omitempty"`
-	Name   string     `json:"name,omitempty"`
-	URL    string     `json:"url,omitempty"`
-	Width  float32    `json:"width,omitempty"`
-	Height float32    `json:"height,omitempty"`
-	Kind   ObjectKind `json:"kind,omitempty"`
-	Source string     `json:"source,omitempty"`
+	Title   string     `json:"title,omitempty"`
+	Sized   bool       `json:"sized,omitempty"`
+	Zoom    float32    `json:"zoom,omitempty"`
+	Percent float32    `json:"percent,omitempty"`
+	Name    string     `json:"name,omitempty"`
+	URL     string     `json:"url,omitempty"`
+	Width   float32    `json:"width,omitempty"`
+	Height  float32    `json:"height,omitempty"`
+	Kind    ObjectKind `json:"kind,omitempty"`
+	Source  string     `json:"source,omitempty"`
 }
 
 // copies keeps the last text copied in this process, by the name its
@@ -251,6 +252,14 @@ func appendParagraphStyleJSON(buf []byte, s ParagraphStyle) []byte {
 		}
 		buf = append(buf, `"list":`...)
 		buf = strconv.AppendUint(buf, uint64(s.List), 10)
+		sep = true
+	}
+	if s.Start != 0 {
+		if sep {
+			buf = append(buf, ',')
+		}
+		buf = append(buf, `"start":`...)
+		buf = strconv.AppendInt(buf, int64(s.Start), 10)
 		sep = true
 	}
 	if s.Checked {
@@ -498,7 +507,7 @@ func appendClipRunJSON(buf []byte, r Run) ([]byte, error) {
 		if at.Kind != ImageObject {
 			w, h = 0, 0
 		}
-		b, err := json.Marshal(clipAttachment{Title: at.Title, Sized: at.Sized, Zoom: at.Zoom, Name: at.Name, URL: at.URL, Width: w, Height: h, Kind: at.Kind, Source: at.Source})
+		b, err := json.Marshal(clipAttachment{Title: at.Title, Sized: at.Sized, Zoom: at.Zoom, Percent: at.Percent, Name: at.Name, URL: at.URL, Width: w, Height: h, Kind: at.Kind, Source: at.Source})
 		if err != nil {
 			return nil, err
 		}
@@ -643,10 +652,12 @@ func (c clipText) text() Text {
 			a.Color, _ = parseCSSColor(cr.Attributes.Color)
 			a.Background, _ = parseCSSColor(cr.Attributes.Background)
 			if at := cr.Attachment; at != nil {
-				if at.Kind != ImageObject && at.Kind <= HTMLObject {
+				if at.Kind == EmojiObject {
+					a.Attachment = newEmoji(at.Source, at.Name)
+				} else if at.Kind != ImageObject && at.Kind <= HTMLObject {
 					a.Attachment = NewObject(at.Kind, at.Source)
 				} else {
-					a.Attachment = &Attachment{Name: at.Name, URL: at.URL, Title: at.Title, Sized: at.Sized, Zoom: max(0, min(at.Zoom, 100)), Width: side(at.Width), Height: side(at.Height)}
+					a.Attachment = &Attachment{Name: at.Name, URL: at.URL, Title: at.Title, Sized: at.Sized, Zoom: max(0, min(at.Zoom, 100)), Percent: max(0, min(at.Percent, 100)), Width: side(at.Width), Height: side(at.Height)}
 				}
 			}
 			p.Runs = append(p.Runs, Run{Text: lineBreaks(cr.Text), Attributes: a})

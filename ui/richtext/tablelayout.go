@@ -520,7 +520,7 @@ func (ed *editor) layRow(p int, s string, spans []text.Span, looks []runLook, ts
 func (ed *editor) paintRow(p *ui.Painter, pv *paraView, t *rowText, x, y float32) {
 	lk := &ed.look
 	line := lk.TableBorder
-	if pv.key.style.Row == HeaderRow {
+	if pv.key.style.headerRow() {
 		p.Fill(ui.Rect{X: x, Y: y, W: t.w, H: t.h}, lk.TableHeaderBackground, 0)
 	}
 	if pv.key.ctx.header {

@@ -39,7 +39,7 @@ func findAnchor(doc *Document, state *editorState, link string) int {
 	if found < 0 {
 		seen := map[string]int{}
 		for _, h := range state.objects.headings.Update(doc.Rich()) {
-			slug := markdown.Slug(h.Title)
+			slug := markdown.Slug(h.Anchor)
 			if n := seen[slug]; n > 0 {
 				seen[slug]++
 				slug += "-" + strconv.Itoa(n)

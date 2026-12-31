@@ -8,10 +8,12 @@ import (
 	"github.com/egoist/mygo/internal/rope"
 )
 
-// Heading is a heading's paragraph index, outline level and plain title.
+// Heading is a heading's paragraph index, outline level and plain title. Anchor
+// is what a link to it is made of: the title, with the names of the emoji that
+// Markdown writes as shortcodes in their place.
 type Heading struct {
 	Paragraph, Level int
-	Title            string
+	Title, Anchor    string
 }
 
 // HeadingIndex maintains a document outline. Its zero value is ready to use.
@@ -58,10 +60,38 @@ func readHeadings(text Text, first, last int) []Heading {
 	lines := rope.TextOf(text.text)
 	seqEach(text.seq(), first, func(i int, p *richPara) bool {
 		if p.style.Heading > 0 {
-			title := strings.TrimSpace(strings.ReplaceAll(lines.Line(i), string(ObjectReplacement), ""))
-			items = append(items, Heading{Paragraph: i, Level: p.style.Heading, Title: title})
+			title, anchor := titleOf(lines.Line(i), p)
+			items = append(items, Heading{Paragraph: i, Level: p.style.Heading, Title: title, Anchor: anchor})
 		}
 		return i < last
 	})
 	return items
+}
+
+// titleOf returns the title of the heading p, of text line, and its Anchor: its
+// objects are left out, but for emoji.
+func titleOf(line string, p *richPara) (title, anchor string) {
+	plain := func(s string) string {
+		return strings.TrimSpace(strings.ReplaceAll(s, string(ObjectReplacement), ""))
+	}
+	if !strings.ContainsRune(line, ObjectReplacement) {
+		title = plain(line)
+		return title, title
+	}
+	var shown, named strings.Builder
+	for r := range eachRun(p.runs) {
+		part := line
+		if end := runeOffset(line, r.n); end < len(line) {
+			part = line[:end]
+		}
+		line = line[len(part):]
+		if a := r.a.Attachment; a != nil && a.Kind == EmojiObject {
+			shown.WriteString(strings.ReplaceAll(part, string(ObjectReplacement), a.Name))
+			named.WriteString(strings.ReplaceAll(part, string(ObjectReplacement), a.Source))
+			continue
+		}
+		shown.WriteString(part)
+		named.WriteString(part)
+	}
+	return plain(shown.String()), plain(named.String())
 }

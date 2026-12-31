@@ -542,13 +542,13 @@ func TestMarshalClipJSONMatchesStdlib(t *testing.T) {
 	if got := reflect.TypeFor[clipRun]().NumField(); got != 3 {
 		t.Fatalf("clipRun has %d fields, update appendClipRunJSON", got)
 	}
-	if got := reflect.TypeFor[ParagraphStyle]().NumField(); got != 19 {
+	if got := reflect.TypeFor[ParagraphStyle]().NumField(); got != 20 {
 		t.Fatalf("ParagraphStyle has %d fields, update appendParagraphStyleJSON", got)
 	}
 	if got := reflect.TypeFor[clipAttributes]().NumField(); got != 13 {
 		t.Fatalf("clipAttributes has %d fields, update appendClipRunJSON", got)
 	}
-	if got := reflect.TypeFor[clipAttachment]().NumField(); got != 9 {
+	if got := reflect.TypeFor[clipAttachment]().NumField(); got != 10 {
 		t.Fatalf("clipAttachment has %d fields, update appendClipRunJSON", got)
 	}
 

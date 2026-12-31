@@ -1,6 +1,7 @@
 package richtext
 
 import (
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -427,7 +428,8 @@ func (ed *editor) blockShortcut(ps int, prefix string) {
 	case prefix == ">":
 		set = func(s *ParagraphStyle) { s.Quote = true }
 	case len(prefix) >= 2 && (prefix[len(prefix)-1] == '.' || prefix[len(prefix)-1] == ')') && strings.Trim(prefix[:len(prefix)-1], "0123456789") == "":
-		set = func(s *ParagraphStyle) { s.List, s.Heading = Numbers, 0 }
+		number, _ := strconv.Atoi(prefix[:len(prefix)-1])
+		set = func(s *ParagraphStyle) { s.List, s.Heading, s.Start = Numbers, 0, number }
 	}
 	if set == nil {
 		return

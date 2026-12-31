@@ -53,7 +53,7 @@ func (x *exporter) html(source string, inline bool) {
 		}
 		switch kind {
 		case xhtml.TextToken:
-			x.text(token.Data)
+			x.text(richtext.ExpandEmoji(token.Data, emojiNamed))
 		case xhtml.StartTagToken, xhtml.SelfClosingTagToken:
 			switch {
 			case skippedTags[name] || x.o.Print && (name == "video" || name == "audio"):
@@ -101,6 +101,9 @@ func (x *exporter) rawImage(token xhtml.Token) {
 			at.Title = a.Val
 		case "width":
 			at.Width = imageLength(a.Val)
+			if n, ok := strings.CutSuffix(strings.TrimSpace(a.Val), "%"); ok {
+				at.Percent = min(imageLength(n), 100)
+			}
 		case "height":
 			at.Height = imageLength(a.Val)
 		}

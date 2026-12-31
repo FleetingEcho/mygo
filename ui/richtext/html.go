@@ -83,6 +83,11 @@ func (e *simpleHTMLEncoder) writePara(st ParagraphStyle, runs []Run) {
 			for len(e.open) < depth {
 				e.buf = append(e.buf, '<')
 				e.buf = append(e.buf, tag...)
+				if st.Start > 1 && len(e.open) == depth-1 {
+					e.buf = append(e.buf, ` start="`...)
+					e.buf = strconv.AppendInt(e.buf, int64(st.Start), 10)
+					e.buf = append(e.buf, '"')
+				}
 				e.buf = append(e.buf, '>')
 				e.open = append(e.open, tag)
 				if len(e.open) < depth {
@@ -102,6 +107,13 @@ func (e *simpleHTMLEncoder) writePara(st ParagraphStyle, runs []Run) {
 		}
 		if len(runs) == 0 {
 			e.buf = append(e.buf, "<br>"...)
+		}
+		if st.Heading > 0 {
+			tag := blockTag(st)
+			e.buf = append(append(append(e.buf, '<'), tag...), '>')
+			e.buf = appendHTMLRuns(e.buf, runs, false)
+			e.buf = append(append(append(e.buf, "</"...), tag...), '>')
+			return
 		}
 		e.buf = appendHTMLRuns(e.buf, runs, false)
 		return
@@ -328,10 +340,28 @@ func imageSide(s string) float32 {
 	return side(float32(v))
 }
 
+// imagePercent returns the share of the text's width an img's width gives, as
+// "50%", or 0.
+func imagePercent(s string) float32 {
+	number, ok := strings.CutSuffix(strings.TrimSpace(s), "%")
+	if !ok {
+		return 0
+	}
+	v, err := strconv.ParseFloat(strings.TrimSpace(number), 32)
+	if err != nil || !(v > 0) {
+		return 0
+	}
+	return float32(min(v, 100))
+}
+
+// percentOf writes a share as HTML does.
+func percentOf(v float32) string { return strconv.FormatFloat(float64(v), 'f', -1, 32) + "%" }
+
 // imageSizes reads the size an img gives: its width and height, those of its
 // style, which win as in a browser, or the style's zoom.
 func imageSizes(at *Attachment, n *xhtml.Node) {
 	at.Width, at.Height = imageSide(attr(n, "width")), imageSide(attr(n, "height"))
+	at.Percent = imagePercent(attr(n, "width"))
 	for _, declaration := range strings.Split(attr(n, "style"), ";") {
 		name, value, ok := strings.Cut(declaration, ":")
 		if !ok {
@@ -342,6 +372,8 @@ func imageSizes(at *Attachment, n *xhtml.Node) {
 		case "width":
 			if v := imageSide(value); v > 0 {
 				at.Width = v
+			} else if v := imagePercent(value); v > 0 {
+				at.Width, at.Percent = 0, v
 			}
 		case "height":
 			if v := imageSide(value); v > 0 {
@@ -359,7 +391,10 @@ func imageSizes(at *Attachment, n *xhtml.Node) {
 		}
 	}
 	if at.Zoom > 0 {
-		at.Width, at.Height = 0, 0
+		at.Width, at.Height, at.Percent = 0, 0, 0
+	}
+	if at.Width > 0 {
+		at.Percent = 0
 	}
 	at.Sized = at.Width > 0 || at.Height > 0
 }
@@ -523,6 +558,11 @@ func appendHTMLRun(buf []byte, r Run, forceBold bool) []byte {
 		if at.Title != "" {
 			buf = append(buf, `" title="`...)
 			buf = appendHTMLEscaped(buf, at.Title)
+		}
+		if at.Percent > 0 && at.Width <= 0 {
+			buf = append(buf, `" width="`...)
+			buf = append(buf, percentOf(at.Percent)...)
+			return append(buf, `">`...)
 		}
 		buf = append(buf, `" width="`...)
 		buf = strconv.AppendInt(buf, int64(int(w+0.5)), 10)
@@ -887,6 +927,12 @@ func (b *htmlBuilder) table(n *xhtml.Node, a Attributes) bool {
 		if merged {
 			st.HTMLTable += HTMLMergedCells - HTMLCells
 		}
+		// Each row says how its cells align, which rows of HTML may do apart.
+		aligns := []byte(st.Columns)
+		for k, c := range grid[i] {
+			aligns[c.column] = cellAlign(cells[k])
+		}
+		st.Columns = string(aligns)
 		spans, spanning := []byte(strings.Repeat("1", columns)), false
 		for _, c := range grid[i] {
 			if c.span > 1 {
@@ -929,6 +975,55 @@ func (b *htmlBuilder) table(n *xhtml.Node, a Attributes) bool {
 	}
 	b.style = saved
 	return true
+}
+
+// cellAlign returns how a cell of an HTML table aligns its text, as a letter of
+// ParagraphStyle.Columns: as it says, its row, or the one block it holds.
+func cellAlign(cell *xhtml.Node) byte {
+	said := func(n *xhtml.Node) byte {
+		value := attr(n, "align")
+		var ps ParagraphStyle
+		if applyCSS(attr(n, "style"), Attributes{}, &ps, true); ps.Align == AlignCenter {
+			value = "center"
+		} else if ps.Align == AlignEnd {
+			value = "right"
+		}
+		switch strings.ToLower(strings.TrimSpace(value)) {
+		case "center":
+			return 'c'
+		case "right":
+			return 'r'
+		case "left":
+			return 'l'
+		}
+		return '-'
+	}
+	// What is inside says last.
+	var only *xhtml.Node
+	for c := cell.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == xhtml.TextNode && strings.TrimSpace(c.Data) == "" {
+			continue
+		}
+		if only != nil {
+			only = nil
+			break
+		}
+		only = c
+	}
+	if only != nil && only.Type == xhtml.ElementNode {
+		switch only.DataAtom {
+		case atom.Center:
+			return 'c'
+		case atom.P, atom.Div:
+			if a := said(only); a != '-' {
+				return a
+			}
+		}
+	}
+	if a := said(cell); a != '-' || cell.Parent == nil {
+		return a
+	}
+	return said(cell.Parent)
 }
 
 // placedCell is where a cell of an HTML table is: its first column, and how
@@ -1207,7 +1302,10 @@ func (b *htmlBuilder) node(n *xhtml.Node, a Attributes) {
 		if k := len(b.lists); k > 0 {
 			kind = b.lists[k-1]
 		}
-		b.style = ParagraphStyle{List: kind, Indent: max(len(b.lists)-1, 0), Align: saved.Align, Quote: saved.Quote, QuoteDepth: saved.QuoteDepth}
+		b.style = ParagraphStyle{List: kind, Indent: max(len(b.lists)-1, 0), Align: saved.Align, Quote: saved.Quote, QuoteDepth: saved.QuoteDepth, Callout: saved.Callout}
+		if kind == Numbers && n.Parent != nil {
+			b.style.Start, _ = strconv.Atoi(strings.TrimSpace(attr(n.Parent, "start")))
+		}
 		block = true
 		b.items = append(b.items, openItem{depth: len(b.lists)})
 		defer func() { b.items = b.items[:len(b.items)-1] }()
@@ -1216,8 +1314,14 @@ func (b *htmlBuilder) node(n *xhtml.Node, a Attributes) {
 		b.flush()
 		block = true
 	case atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6:
-		b.flush()
-		b.style = ParagraphStyle{Heading: int(n.Data[1] - '0'), Align: saved.Align, Quote: saved.Quote, QuoteDepth: saved.QuoteDepth}
+		if b.started && len(b.cur.Runs) == 0 && b.cur.Style.List == Tasks {
+			// After the check box of its item: the item's text.
+			b.cur.Style.Heading = int(n.Data[1] - '0')
+		} else {
+			b.flush()
+		}
+		// The first of an item stays one, as Markdown's "- ### Title".
+		b.style = ParagraphStyle{Heading: int(n.Data[1] - '0'), List: saved.List, Start: saved.Start, Checked: saved.Checked, Indent: saved.Indent, Align: saved.Align, Quote: saved.Quote, QuoteDepth: saved.QuoteDepth, Callout: saved.Callout}
 		block = true
 	case atom.Blockquote:
 		b.flush()

@@ -40,9 +40,8 @@ type standGroup struct {
 	// close is the paragraph of a <details>'s closing tag.
 	close  int
 	source string // a diagram's source, a player's address
-	// pictures are the addresses of those in the HTML, once pagePictures read
-	// them.
-	pictures     []string
+	// pictures are those in the HTML, once pagePictures read them.
+	pictures     []*richtext.Attachment
 	picturesRead bool
 	title        string // a <details>'s summary
 	video        bool
@@ -337,6 +336,8 @@ func (s *standsState) read(first, last int) (out standsRead) {
 	var lines []string
 	// page is the HTML the lines read are of.
 	var page *standGroup
+	// summary is whether a <summary> goes on.
+	summary := false
 	finish := func() {
 		if diagram != nil {
 			diagram.source = strings.Join(lines, "\n")
@@ -362,20 +363,31 @@ func (s *standsState) read(first, last int) (out standsRead) {
 		if page == nil || !sameCodeBlock(of, st) {
 			finish()
 		}
+		summary = summary && st.Verbatim != richtext.NoVerbatim
 		switch {
 		case st.Heading > 0 && !st.Quote:
 			out.headings = append(out.headings, fold{i, st.Heading, plainText(p)})
 		case st.Verbatim != richtext.NoVerbatim:
 			out.verbatim = true
-			if st.Verbatim == richtext.RawHTML {
+			line := strings.ToLower(plainText(p))
+			opened, closed := strings.Count(line, "<details"), strings.Count(line, "</details>")
+			// The tags of a <details> and its summary are its own, and the HTML
+			// before, within and after them shows apart.
+			own := opened+closed > 0 || summary || strings.Contains(line, "<summary")
+			if k := strings.LastIndex(line, "<summary"); k >= 0 {
+				summary = !strings.Contains(line[k:], "</summary>")
+			} else if strings.Contains(line, "</summary>") {
+				summary = false
+			}
+			if own {
+				finish()
+			} else if st.Verbatim == richtext.RawHTML {
 				if page == nil {
 					page, of = &standGroup{first: i}, st
 				}
 				page.last = i
 				lines = append(lines, plainText(p))
 			}
-			line := strings.ToLower(plainText(p))
-			opened, closed := strings.Count(line, "<details"), strings.Count(line, "</details>")
 			if opened+closed > 0 {
 				out.marks = append(out.marks, detailsMark{i, opened - closed, strings.HasPrefix(strings.TrimSpace(line), "<details")})
 			}
@@ -444,7 +456,7 @@ func (s *standsState) detailsAt(k int) *standGroup {
 		if m := summaryText.FindStringSubmatch(head.String()); m != nil {
 			g.last = j
 			if t := strings.TrimSpace(html.UnescapeString(htmlTags.ReplaceAllString(m[1], ""))); t != "" {
-				g.title = strings.Join(strings.Fields(t), " ")
+				g.title = richtext.ExpandEmoji(strings.Join(strings.Fields(t), " "), emojiNamed)
 			}
 			break
 		}

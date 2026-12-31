@@ -53,7 +53,10 @@ func writeHTMLRuns(b *strings.Builder, in []Run) {
 	for i := 0; i < len(runs); {
 		// A picture keeps only the size the document gives it, not that of
 		// whatever stands in for it before it loads.
-		if at := runs[i].Attributes.Attachment; at != nil {
+		if at := runs[i].Attributes.Attachment; at != nil && at.Kind == EmojiObject {
+			runs[i].Attributes.Attachment = nil
+			runs[i].Text = strings.ReplaceAll(runs[i].Text, string(ObjectReplacement), at.markdown())
+		} else if at != nil {
 			for range strings.Count(runs[i].Text, string(ObjectReplacement)) {
 				writeHTMLImage(b, at, runs[i].Attributes.Link)
 			}
@@ -88,6 +91,8 @@ func writeHTMLImage(b *strings.Builder, at *Attachment, link string) {
 	switch {
 	case at.Zoom > 0:
 		b.WriteString(` style="zoom:` + strconv.FormatFloat(math.Round(float64(at.Zoom)*10000)/100, 'f', -1, 64) + `%;"`)
+	case at.Percent > 0:
+		b.WriteString(` width="` + percentOf(at.Percent) + `"`)
 	case at.Sized:
 		for _, side := range []struct {
 			name string

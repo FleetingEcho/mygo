@@ -10,7 +10,8 @@ import (
 
 func (state *editorState) previewable(a *richtext.Attachment) bool {
 	if state.loads(a) {
-		img := state.loader.images[a.URL]
+		url, _ := state.schemePicture(a)
+		img := state.loader.images[url]
 		return img == nil || img.status != imageUnreadable
 	}
 	return a != nil && a.Kind == richtext.ImageObject && (a.Image != nil || a.Draw != nil)

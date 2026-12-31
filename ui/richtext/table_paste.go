@@ -85,7 +85,7 @@ func (e *Edit) pasteCells(rows [][]string) {
 			e.ReplaceString(start+from, start+to, line(rows[i-p]), Attributes{})
 		}
 		if grow > 0 {
-			e.FormatParagraphs(start, start, func(st *ParagraphStyle) { st.Columns = cols })
+			e.FormatParagraphs(start, start, func(st *ParagraphStyle) { st.Columns = st.rowColumns(cols) })
 		}
 	}
 	updated := e.Text()

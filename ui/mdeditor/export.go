@@ -151,7 +151,7 @@ type exporter struct {
 func (x *exporter) nameHeadings() {
 	seen := map[string]int{}
 	for _, h := range x.headings {
-		slug := markdown.Slug(h.Title)
+		slug := markdown.Slug(h.Anchor)
 		if n := seen[slug]; n > 0 {
 			seen[slug]++
 			slug += "-" + strconv.Itoa(n)
@@ -345,7 +345,7 @@ func (x *exporter) blocks(ps []exportParagraph, quote, indent int) {
 					class = "note"
 				}
 				x.b.WriteString(`<blockquote class="callout ` + class + "\">\n<p class=\"callout-title\">")
-				x.text(kind[:1] + strings.ToLower(kind[1:]))
+				x.text(calloutTitle(x.msg, kind))
 				x.b.WriteString("</p>\n")
 			}
 			x.within(func() { x.blocks(ps[i:j], quote+1, least) })
@@ -381,6 +381,9 @@ func (x *exporter) list(ps []exportParagraph, quote int) {
 	switch st.List {
 	case richtext.Numbers:
 		open, end = "<ol>", "</ol>\n"
+		if st.Start > 1 {
+			open = `<ol start="` + strconv.Itoa(st.Start) + `">`
+		}
 	case richtext.Tasks:
 		open = `<ul class="tasks">`
 	}
@@ -607,8 +610,12 @@ func (x *exporter) table(ps []exportParagraph) {
 		for k := 0; k < columns; {
 			span := ps[i].Style.CellSpan(k, func(k int) bool { return k >= len(row) || len(row[k]) == 0 })
 			align := ""
-			if k < len(head.Columns) {
-				switch head.Columns[k] {
+			aligned := head.Columns
+			if head.HTMLTable != richtext.NotHTMLTable {
+				aligned = ps[i].Style.Columns // each row has its own
+			}
+			if k < len(aligned) {
+				switch aligned[k] {
 				case 'l':
 					align = ` style="text-align:left"`
 				case 'c':
@@ -698,6 +705,8 @@ func (x *exporter) run(r richtext.Run) {
 			x.b.WriteString(`<code class="math display">`)
 			x.text(at.Source)
 			x.b.WriteString("</code>")
+		case richtext.EmojiObject:
+			x.text(at.Name)
 		case richtext.FootnoteReference:
 			x.reference(at)
 		case richtext.FootnoteDefinition:
@@ -907,6 +916,8 @@ func (x *exporter) picture(at *richtext.Attachment) {
 		fmt.Fprintf(x.b, ` width="%d"`, int(width+0.5))
 	case at.Sized && at.Height > 0:
 		fmt.Fprintf(x.b, ` style="height:%dpx"`, int(at.Height+0.5))
+	case at.Percent > 0:
+		fmt.Fprintf(x.b, ` width="%.4g%%"`, at.Percent)
 	case at.Zoom > 0:
 		fmt.Fprintf(x.b, ` style="zoom:%.4g"`, at.Zoom)
 	}

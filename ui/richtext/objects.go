@@ -33,6 +33,9 @@ const (
 	// HTMLObject is a tag or a comment of HTML within a line that the
 	// editor cannot show, written as it is.
 	HTMLObject
+	// EmojiObject is an emoji written as its shortcode, :rocket:, whose name
+	// is the Source and whose Name the emoji. See MarkdownOptions.Emoji.
+	EmojiObject
 )
 
 // NewObject returns the attachment of an object of Markdown's extensions:
@@ -64,6 +67,8 @@ func (a *Attachment) markdown() string {
 		return "[TOC]"
 	case HTMLObject:
 		return a.Source
+	case EmojiObject:
+		return ":" + a.Source + ":"
 	}
 	return ""
 }
@@ -129,6 +134,10 @@ type MarkdownOptions struct {
 	// components and expressions are kept as their source (MDXSource), and
 	// what is between the tags is Markdown. Components are not shown.
 	MDX bool
+	// Emoji returns the emoji a shortcode names, as 🚀 for "rocket", or "".
+	// With it, :rocket: is an object (EmojiObject), but in code, which is
+	// written back as it was. Without it, it is text.
+	Emoji func(name string) string
 }
 
 // ParseMarkdownWith is ParseMarkdown with options.
@@ -185,7 +194,9 @@ func paragraphsOf(t Text) []Paragraph {
 // hasObjects reports whether runs hold objects of Markdown's extensions.
 func hasObjects(runs []Run) bool {
 	for _, r := range runs {
-		if a := r.Attributes.Attachment; a != nil && a.Kind != ImageObject {
+		if a := r.Attributes.Attachment; a != nil && a.Kind == EmojiObject {
+			continue // HTML has its shortcode too
+		} else if a != nil && a.Kind != ImageObject {
 			return true
 		} else if _, wiki := WikiTarget(r.Attributes.Link); wiki {
 			return true
