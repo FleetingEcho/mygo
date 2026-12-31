@@ -175,6 +175,8 @@ func (ed *editor) drag(ev ui.PointerEvent) {
 
 // dragTo extends the selection of a drag to the text at p, in the window.
 func (ed *editor) dragTo(p ui.Point) {
+	ed.dragSelects = true
+	defer func() { ed.dragSelects = false }()
 	i, aff := ed.hit(p)
 	if ed.dragUnit == 1 && ed.opts.TableLayout.Selectable && ed.selectCells(ed.dragStart[0], i) {
 		ed.pressLink = ""
