@@ -2006,8 +2006,9 @@ func (w *window) edgeRelease(event ptr) bool {
 // (typ gdkButtonPress or gdkMotionNotify), before the page or the surface:
 // it takes note of presses, which StartDrag and context menus take, and
 // the edges of a frameless window take them to resize it, showing their
-// cursor as the pointer moves over them. It reports whether it took the
-// event.
+// cursor as the pointer moves over them. Motion with a button down is the
+// press's, over an edge and past it too: the edges leave it to the content.
+// It reports whether it took the event.
 func (w *window) edgeEvent(event ptr, typ int32) bool {
 	sx, sy := surfacePoint(event)
 	if w.host != nil {
@@ -2026,7 +2027,7 @@ func (w *window) edgeEvent(event ptr, typ int32) bool {
 			return true
 		}
 		edge := int32(-1)
-		if w.undecorated() {
+		if w.undecorated() && state&(7<<8) == 0 { // GDK_BUTTON1_MASK to GDK_BUTTON3_MASK
 			edge = w.resizeEdge(px, py)
 			w.showResizeCursor(edge)
 		}
