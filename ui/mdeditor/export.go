@@ -36,11 +36,17 @@ type ExportOptions struct {
 	// only within its folder, as with os.Root, and return false for the rest.
 	// A picture that is not read, and any with a nil Image, stays a reference.
 	Image func(name string) (data []byte, ok bool)
+	// WebImage gives a picture of the web, at an http or https address, to put
+	// it into the page as Image's are. Without one, or when it returns false,
+	// the page refers to the address, and one to Print shows the picture's name.
+	// It is asked for one picture at a time: an app that downloads them may
+	// export once to learn the addresses, and again with the pictures.
+	WebImage func(address string) (data []byte, ok bool)
 	// Page gives the address of the page [[name]] links to; name may end in
 	// "#Heading". Without one the link is plain text.
 	Page func(name string) (address string, ok bool)
 	// Print makes the page one to print or make a PDF of. It loads nothing:
-	// pictures not read by Image show their name, videos and sounds too, and
+	// pictures not read by Image or WebImage show their name, videos and sounds too, and
 	// links to files beside the document are text. Every <details> is open.
 	Print bool
 	// Messages are the texts the page shows. Nil is English.
@@ -889,7 +895,14 @@ func (x *exporter) picture(at *richtext.Attachment) {
 	}
 	if name != "" && (kind == addressRelative || wiki) && x.o.Image != nil {
 		if data, ok := x.o.Image(name); ok {
-			if uri := dataURI(data); uri != "" {
+			if uri := x.dataURI(data); uri != "" {
+				address, kind = uri, addressImage
+			}
+		}
+	}
+	if kind == addressWeb && x.o.WebImage != nil {
+		if data, ok := x.o.WebImage(address); ok {
+			if uri := x.dataURI(data); uri != "" {
 				address, kind = uri, addressImage
 			}
 		}

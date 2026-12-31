@@ -248,8 +248,9 @@ is plain text unless `Page` gives its address. With a large document, take
 `doc.Text()` on the main thread and call `mdeditor.ExportHTML` on another
 goroutine.
 
-`Print` makes a page that loads nothing, for a PDF. Videos and pictures of
-the web then show their names. `mygo.HTMLToPDF` prints it, on Windows, macOS
+`Print` makes a page that loads nothing, for a PDF. Videos then show
+their names, and so do pictures of the web, but for those the app downloads and
+gives it with `WebImage`. `mygo.HTMLToPDF` prints it, on Windows, macOS
 and Linux, as the block editor's File > Export does:
 
 ```go
