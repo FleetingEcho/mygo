@@ -250,7 +250,7 @@ func (t *Terminal) Write(p []byte) {
 func (t *Terminal) Unfinished() []byte {
 	b := make([]byte, maxUnfinished)
 	var n uintptr
-	if !ok(call(fnTerminalContinuationBuf, t.h, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)), uintptr(unsafe.Pointer(&n)))) {
+	if !ok(call(fnTerminalContinuationBuf, t.h, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)), uintptr(unsafe.Pointer(&n)))) || n == 0 {
 		return nil
 	}
 	return b[:n]

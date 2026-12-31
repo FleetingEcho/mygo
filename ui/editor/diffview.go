@@ -253,6 +253,7 @@ type DiffState struct {
 	// against the other side's stale width from the previous frame.
 	placingSizes [2][2]float32
 	placingBoth  bool
+	placingDone  bool
 	// blocksV counts the blocks prepare made, and built is the geometry
 	// the separators and buttons were built for, which a frame changing
 	// it builds again (diffGeom).
@@ -274,6 +275,7 @@ type DiffState struct {
 	bars          [2]ui.Element
 	held          *ui.Signal[bool]
 	move          func(dx float32)
+	setSplitWidth func(width float32)
 	// told is the range and place of the divider assistive technology
 	// was last told (tellRange).
 	told [3]float32

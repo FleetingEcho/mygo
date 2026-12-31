@@ -6,12 +6,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestCompletionReplaceAndAdditionalEdits(t *testing.T) {
+func TestCompletionRangeAndAdditionalEdits(t *testing.T) {
 	ct := newEditorTest(t, "", "foo bar |")
 	ct.st.ShowCompletions(-1, []Completion{{
 		Label:      "quux",
 		Insert:     "quux",
-		Replace:    &Range{Start: 4, End: 7},
+		Range:      &Range{Start: 4, End: 7},
 		Additional: []Edit{{Start: 0, End: 0, Text: "import x\n"}},
 	}})
 	ct.tt.Frame()

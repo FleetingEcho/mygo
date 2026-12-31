@@ -222,6 +222,7 @@ func (ed *editor) joinLines() bool {
 		if to >= r.LineCount() {
 			continue
 		}
+		prev := "" // the last line joined that is not blank
 		for line := sp.from; line < to; line++ {
 			end := r.LineEnd(line)
 			next := r.Line(line + 1)
@@ -232,9 +233,13 @@ func (ed *editor) joinLines() bool {
 				rest = strings.TrimLeft(rest[len(comment):], " \t")
 			}
 			trail := len(text) - len(cur)
-			// No space before closing brackets, nor after opening ones.
+			if cur != "" {
+				prev = cur
+			}
+			// No space after blank lines alone, before closing brackets,
+			// nor after opening ones.
 			sep := " "
-			if rest == "" || strings.HasPrefix(rest, ")") || strings.HasPrefix(rest, "]") || strings.HasSuffix(cur, "(") || strings.HasSuffix(cur, "[") {
+			if prev == "" || rest == "" || strings.HasPrefix(rest, ")") || strings.HasPrefix(rest, "]") || strings.HasSuffix(prev, "(") || strings.HasSuffix(prev, "[") {
 				sep = ""
 			}
 			edits = append(edits, Edit{Start: end - trail, End: end + 1 + len(next) - len(rest), Text: sep})
@@ -641,7 +646,13 @@ func (ed *editor) manipulateLines(cmd Command) bool {
 		if len(ed.sels) != 1 || !ed.sels[0].empty() {
 			return false
 		}
-		spans = []lineSpan{{0, r.LineCount() - 1}}
+		// All but the empty line after a final newline, as with all the
+		// text selected.
+		last := r.LineCount() - 1
+		if last > 0 && r.LineStart(last) == r.Len() {
+			last--
+		}
+		spans = []lineSpan{{0, last}}
 	}
 	var edits []Edit
 	for _, sp := range spans {
@@ -711,15 +722,17 @@ func (ed *editor) convertCase(cmd Command) bool {
 			sels[i].anchor, sels[i].head = a, z
 		}
 	}
-	// Carets in one word, or in a word with a selection, convert it once.
-	ed.sels = mergeSels(sels)
-	return ed.replaceEach(editOther, true, func(_ int, s sel) string {
+	// Carets in one word, or in a word with a selection, convert it once;
+	// leave ed.sels alone until apply so read-only calls keep it and Undo
+	// restores it.
+	return ed.replaceSels(mergeSels(sels), editOther, true, func(_ int, s sel) string {
 		return convertCase(r.Slice(s.start(), s.end()), cmd)
 	})
 }
 
 // convertCase converts s: to upper or lower case, title case, or the
-// naming conventions of identifiers.
+// naming conventions of identifiers, which name each line apart, keeping
+// the line and the white space around it.
 func convertCase(s string, cmd Command) string {
 	switch cmd {
 	case Uppercase:
@@ -727,15 +740,32 @@ func convertCase(s string, cmd Command) string {
 	case Lowercase:
 		return strings.ToLower(s)
 	case TitleCase:
-		prev := ' '
+		before, prev := ' ', ' '
 		return strings.Map(func(r rune) rune {
-			defer func() { prev = r }()
-			if !isWordRune(prev) {
+			defer func() { before, prev = prev, r }()
+			// An apostrophe inside a word, as in "don't", starts no other.
+			inside := (prev == '\'' || prev == '’') && isWordRune(before)
+			if !isWordRune(prev) && !inside {
 				return unicode.ToTitle(r)
 			}
 			return unicode.ToLower(r)
 		}, s)
 	}
+	lines := strings.Split(s, "\n")
+	for i, line := range lines {
+		name := strings.TrimSpace(line)
+		converted := nameCase(name, cmd)
+		if converted != "" {
+			lead := len(line) - len(strings.TrimLeftFunc(line, unicode.IsSpace))
+			converted = line[:lead] + converted + line[lead+len(name):]
+		}
+		lines[i] = converted
+	}
+	return strings.Join(lines, "\n")
+}
+
+// nameCase writes s as one identifier in the naming convention of cmd.
+func nameCase(s string, cmd Command) string {
 	// Split into words at underscores, hyphens, spaces and case changes.
 	var words []string
 	var cur []rune

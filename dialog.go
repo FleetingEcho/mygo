@@ -1,7 +1,6 @@
 package mygo
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -215,11 +214,7 @@ func (d DialogModule) SaveCopy(path, name string) (string, error) {
 		return "", err
 	}
 	to = withExtensionOf(to, name)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	if err := os.WriteFile(to, data, 0o644); err != nil {
+	if err := copyFile(path, to); err != nil {
 		return "", err
 	}
 	return to, nil

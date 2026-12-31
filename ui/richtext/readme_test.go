@@ -99,6 +99,22 @@ func TestEmojiShortcodes(t *testing.T) {
 	}
 }
 
+// TestMathBeforeALetter checks that a letter typed right after math, which
+// would make $x^2$ text, leaves it math.
+func TestMathBeforeALetter(t *testing.T) {
+	for _, after := range []string{"k", "5", " k", "，", "_k"} {
+		text := TextOf(Paragraph{Runs: []Run{
+			{Text: "a $ "},
+			{Text: string(ObjectReplacement), Attributes: Attributes{Attachment: NewObject(MathObject, "x^2")}},
+			{Text: after},
+		}})
+		again := readReadme(text.Markdown())
+		if again.String() != text.String() || again.AttributesAt(4).Attachment == nil || again.AttributesAt(4).Attachment.Kind != MathObject {
+			t.Errorf("math before %q is written %q, which reads as %q", after, text.Markdown(), again.String())
+		}
+	}
+}
+
 // TestEmojiTextStaysInStep types a shortcode as text: the source has it, and
 // what is written after still goes to the file.
 func TestEmojiTextStaysInStep(t *testing.T) {

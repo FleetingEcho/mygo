@@ -275,7 +275,7 @@ func TestHunkActionsKeepOffTheText(t *testing.T) {
 			if c.layout == DiffUnified && hk.A1 > hk.A0 {
 				top, _ = d.deletedLineRows(hk.A0, d.shownLines(ed.view.text, false))
 			}
-			want := top + c.row*float64(ed.view.lineHeight) - ed.scrollY + 2
+			want := top + c.row*float64(ed.view.lineHeight) - ed.scrollY
 			if got := float64(bar.box.Y); math.Abs(got-want) > 0.5 {
 				t.Errorf("the actions are at %v, want %v (rows of %v)", got, want, ed.view.lineHeight)
 			}
@@ -303,7 +303,7 @@ func TestHunkActionsFollowSidewaysScroll(t *testing.T) {
 	}{{0, -1}, {ed.maxScrollX(), 0}, {-ed.maxScrollX(), -1}} {
 		tt.Scroll(200, 100, c.dx, 0)
 		tt.Frame()
-		want := ed.view.heights.geometry(1).rows + c.row*float64(ed.view.lineHeight) + 2
+		want := ed.view.heights.geometry(1).rows + c.row*float64(ed.view.lineHeight)
 		var got float64
 		for key, n := range d.elems {
 			if strings.HasPrefix(key, "hunk actions ") {
@@ -313,5 +313,148 @@ func TestHunkActionsFollowSidewaysScroll(t *testing.T) {
 		if math.Abs(got-want) > 0.5 {
 			t.Errorf("scrolled to %v, the actions are at %v, want %v", ed.scrollX, got, want)
 		}
+	}
+}
+
+// Moving the pointer vertically from a hovered change to actions placed on
+// the row above or below it keeps them visible so they can be clicked.
+func TestHunkActionsHoverReachAboveAndBelow(t *testing.T) {
+	long := strings.Repeat("x", 300)
+	for _, layout := range []DiffLayout{DiffSplit, DiffUnified} {
+		for _, c := range []struct {
+			name     string
+			old, new string
+			above    bool
+		}{
+			{"above", "a\n" + long + "\nc\n", "a\n" + long + "1\nc\n", true},
+			{"below", long + "\n" + long + "\nc\n", long + "\n" + long + "1\nc\n", false},
+		} {
+			t.Run(fmt.Sprint(layout, "/", c.name), func(t *testing.T) {
+				d := &DiffState{
+					Old: NewBuffer(c.old), New: NewBuffer(c.new),
+					Layout: layout, ExpandUnchanged: true, HunkActions: true,
+				}
+				tt := newTester(func() { DiffView(d).Style(fillStyle) }, 700, 500)
+				tt.Frame()
+				ed := &d.eds[1]
+				lh := ed.view.lineHeight
+				hk := d.model.hunks[0]
+				hunkTop := ed.view.heights.geometry(hk.B0).rows
+				if layout == DiffUnified && hk.A1 > hk.A0 {
+					hunkTop, _ = d.deletedLineRows(hk.A0, d.shownLines(ed.view.text, false))
+				}
+				hunkBottom := ed.view.heights.geometry(hk.B1 - 1).below
+				// Hover the change near the edge the actions sit beside.
+				startY := float32(hunkBottom) - lh/2
+				if c.above {
+					startY = float32(hunkTop) + lh/2
+				}
+				tt.Move(600, startY)
+				tt.Frame()
+				var bar *elemNode
+				for k, n := range d.elems {
+					if strings.HasPrefix(k, "hunk actions ") {
+						bar = n
+					}
+				}
+				if bar == nil {
+					t.Fatal("no hunk actions on hover")
+				}
+				if c.above && float64(bar.box.Y) >= hunkTop-0.5 {
+					t.Fatalf("expected actions above hunk (%v), got %+v", hunkTop, bar.box)
+				}
+				if !c.above && float64(bar.box.Y) < hunkBottom-0.5 {
+					t.Fatalf("expected actions below hunk (%v), got %+v", hunkBottom, bar.box)
+				}
+				// Move horizontally under the actions, then 1 DIP at a time into them.
+				bx := bar.box.X + bar.box.W/4
+				by := bar.box.Y + bar.box.H/2
+				tt.Move(bx, startY)
+				tt.Frame()
+				step := float32(1)
+				if by < startY {
+					step = -1
+				}
+				for y := startY; (step > 0 && y <= by) || (step < 0 && y >= by); y += step {
+					tt.Move(bx, y)
+					tt.Frame()
+					var cur *elemNode
+					for k, n := range d.elems {
+						if strings.HasPrefix(k, "hunk actions ") {
+							cur = n
+						}
+					}
+					if cur == nil {
+						t.Fatalf("actions vanished at y=%v moving from %v to %v (bar %+v)", y, startY, by, bar.box)
+					}
+				}
+				if err := tt.Click("Revert change"); err != nil {
+					t.Fatalf("clicking Revert after reaching actions: %v", err)
+				}
+				tt.Frame()
+				if len(d.Hunks()) != 0 {
+					t.Fatalf("Revert did not clear the hunk: %v", d.Hunks())
+				}
+			})
+		}
+	}
+}
+
+// In a unified diff, an annotation under a deleted line counts as occupied
+// so hunk actions do not land on top of it.
+func TestHunkActionsAvoidDeletedLineAnnotation(t *testing.T) {
+	long := strings.Repeat("x", 300)
+	d := &DiffState{
+		Old: NewBuffer("a\n" + long + "\nc\n"),
+		New: NewBuffer("a\n" + long + "1\nc\n"),
+		Layout: DiffUnified, ExpandUnchanged: true, HunkActions: true,
+		Annotations: []DiffAnnotation{{Side: DiffOld, Line: 1, Height: 40, Key: "ann"}},
+		RenderAnnotation: func(a DiffAnnotation) {
+			ui.Text("annotation").Style(style.Height(a.Height))
+		},
+	}
+	d.RenderHunkActions = func(e ui.Element, _ *DiffHunkActions) {
+		e.Style(style.Width(80), style.Height(16))
+	}
+	tt := newTester(func() { DiffView(d).Style(fillStyle) }, 700, 500)
+	tt.Frame()
+	d.GoToHunk(0)
+	tt.Frame()
+	d.eds[1].focused = true
+	d.update()
+	tt.Frame()
+	var bar, ann *elemNode
+	for k, n := range d.elems {
+		if strings.HasPrefix(k, "hunk actions ") {
+			bar = n
+		}
+		if strings.HasPrefix(k, "annotation ") {
+			ann = n
+		}
+	}
+	if bar == nil || ann == nil {
+		t.Fatalf("bar=%v ann=%v", bar, ann)
+	}
+	if bar.box.Y+bar.box.H > ann.box.Y && bar.box.Y < ann.box.Y+ann.box.H {
+		t.Fatalf("actions %+v overlap deleted-line annotation %+v", bar.box, ann.box)
+	}
+}
+
+// The text of a separator is as large as the code around it asks for.
+func TestDefaultSeparatorTextFollowsFont(t *testing.T) {
+	old := numberedLines(1000, "")
+	nw := strings.Replace(old, "line 999 ", "changed 999 ", 1)
+	wide := func(size float32) float32 {
+		d := &DiffState{Old: NewBuffer(old), New: NewBuffer(nw), Font: Font{Size: size}}
+		tt := newTester(func() { DiffView(d).Style(fillStyle) }, 900, 400)
+		tt.Frame()
+		sep, ok := tt.Find(fmt.Sprintf("Expand %d unmodified lines", d.gapList[0].hidden))
+		if !ok {
+			t.Fatal("no separator")
+		}
+		return sep.W
+	}
+	if small, large := wide(13), wide(25); large < small*1.7 {
+		t.Errorf("the text is %v wide with a font of 25, and %v with one of 13", large, small)
 	}
 }

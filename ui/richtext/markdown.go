@@ -487,13 +487,25 @@ func startsHTMLBlock(line string) bool {
 	return n > 1
 }
 
+// mathMarkdown writes the math object that is run i. Between single dollars, a
+// letter or a digit right after it would make it text, as in $HOME/$USER.
+func mathMarkdown(runs []Run, i int) string {
+	s := runs[i].Attributes.Attachment.markdown()
+	if i+1 < len(runs) && !strings.HasPrefix(s, "$$") {
+		if next := runs[i+1]; next.Text != "" && isASCIIAlnum(next.Text[0]) && len(marksOf(next.Attributes)) == 0 {
+			return "$" + s + "$"
+		}
+	}
+	return s
+}
+
 // escapeTextDollars escapes the dollar signs of s, the Markdown of runs, but
 // those that math objects and code spans are written with.
 func escapeTextDollars(s string, runs []Run) string {
 	var keep []string
-	for _, r := range runs {
+	for i, r := range runs {
 		if a := r.Attributes.Attachment; a != nil && a.Kind == MathObject {
-			keep = append(keep, a.markdown())
+			keep = append(keep, mathMarkdown(runs, i))
 		} else if a != nil && a.Kind == DisplayMathObject {
 			keep = append(keep, "$$"+strings.ReplaceAll(a.Source, "\n", " ")+"$$")
 		} else if r.Attributes.Code {
@@ -777,6 +789,9 @@ func renderRuns(runs []Run, html map[delimKey]bool) (string, []delim) {
 				spelled := at.markdown()
 				if r.Attributes.Tag == displacedTag {
 					spelled = at.inlineHTML()
+				}
+				if at.Kind == MathObject {
+					spelled = mathMarkdown(runs, i)
 				}
 				if at.Kind == DisplayMathObject && r.Attributes.Tag != standingTag {
 					// Not alone in a plain paragraph: within its line.

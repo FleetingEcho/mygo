@@ -33,12 +33,9 @@ type Completion struct {
 	// Detail shows dimmed after it, as a type or a signature.
 	Detail string
 	Kind   CompletionKind
-	// Insert replaces the word before the caret, Label when empty.
+	// Insert replaces the word before the caret (or Range when set),
+	// Label when empty.
 	Insert string
-	// Replace, when set, is the range Insert replaces in its place, as a
-	// language server's textEdit: offsets of the text the completion was
-	// requested for.
-	Replace *Range
 	// Additional are edits the completion makes with it beyond the
 	// insertion, as an import it adds: a language server's
 	// additionalTextEdits.
@@ -46,6 +43,10 @@ type Completion struct {
 	// Snippet inserts a parsed template, overriding Insert and Label.
 	// Kind alone only chooses an icon; it never interprets Insert.
 	Snippet *Snippet
+	// Range, when set, replaces that byte range of the buffer instead of
+	// the word from ShowCompletions's start to the caret, as an LSP
+	// textEdit range. It may extend past the caret.
+	Range *Range
 	// Documentation shows beside the list for the completion chosen.
 	Documentation string
 	// FilterText is matched instead of Label when set.
@@ -131,6 +132,7 @@ type completions struct {
 	version  uint64
 	request  bool // a request is out
 	scrollTo bool
+	emptyOK  bool // the list opened with no prefix, as after a dot
 }
 
 func (cc *completions) open() bool { return cc.shown && len(cc.filtered) > 0 }
@@ -149,8 +151,19 @@ func (cc *completions) step(d int) {
 }
 
 func (cc *completions) moved(cs []change) {
+	caret := cc.caret
 	cc.at = mapOffset(cc.at, cs, biasLeft)
 	cc.caret = mapOffset(cc.caret, cs, biasRight)
+	for i := range cc.items {
+		if r := cc.items[i].Range; r != nil {
+			endBias := biasLeft
+			if r.End <= caret {
+				endBias = biasRight
+			}
+			r.Start = mapOffset(r.Start, cs, biasLeft)
+			r.End = max(r.Start, mapOffset(r.End, cs, endBias))
+		}
+	}
 }
 
 // completing reports whether the completions are open, closing those
@@ -182,7 +195,7 @@ func (ed *editor) wordStartBefore(off int) int {
 
 // requestCompletions asks the app for completions at the newest caret.
 func (ed *editor) requestCompletions(explicit bool) bool {
-	if ed.o.onCompletion == nil || ed.o.readOnly {
+	if (ed.o.onCompletion == nil && !ed.complete.shown) || ed.o.readOnly {
 		return false
 	}
 	p := ed.primary()
@@ -195,15 +208,17 @@ func (ed *editor) requestCompletions(explicit bool) bool {
 		// After a trigger character, as a dot: a new list.
 		ed.complete.close()
 	}
-	if ed.complete.shown && ed.complete.at == start && len(ed.complete.items) > 0 {
-		ed.complete.caret = p.head
-		ed.complete.filter(prefix)
+	if ed.complete.shown && ed.complete.at <= start && ed.complete.caret == p.head && len(ed.complete.items) > 0 {
+		ed.complete.filter(ed.slice(ed.complete.at, p.head))
 		if len(ed.complete.filtered) > 0 || !explicit {
 			if len(ed.complete.filtered) == 0 {
 				ed.complete.close()
 			}
 			return true
 		}
+	}
+	if ed.o.onCompletion == nil {
+		return false
 	}
 	ed.complete.at, ed.complete.caret = start, p.head
 	ed.complete.request = true
@@ -224,7 +239,23 @@ func (ed *editor) showCompletions(at int, items []Completion) {
 	if at >= 0 && at <= p.head {
 		start = at
 	}
-	cc.shown, cc.at, cc.caret, cc.items, cc.request = true, start, p.head, items, false
+	n := ed.view.text.Len()
+	copied := make([]Completion, len(items))
+	var ranges []Range
+	for i, it := range items {
+		copied[i] = it
+		if it.Range != nil {
+			if ranges == nil {
+				ranges = make([]Range, len(items))
+			}
+			a := max(0, min(it.Range.Start, n))
+			z := max(a, min(it.Range.End, n))
+			ranges[i] = Range{Start: a, End: z}
+			copied[i].Range = &ranges[i]
+		}
+	}
+	cc.shown, cc.at, cc.caret, cc.items, cc.request = true, start, p.head, copied, false
+	cc.emptyOK = start == p.head
 	cc.filter(ed.slice(start, p.head))
 	if len(cc.filtered) == 0 {
 		cc.shown = false
@@ -309,7 +340,7 @@ func fuzzyScore(text, query string) (int, bool) {
 }
 
 // acceptCompletion inserts the completion chosen in place of the word
-// typed, at every caret.
+// typed, or of the completion's Range when set, at every caret.
 func (ed *editor) acceptCompletion() bool {
 	defer ed.naming("completion")()
 	cc := &ed.complete
@@ -323,40 +354,88 @@ func (ed *editor) acceptCompletion() bool {
 	}
 	if it.Snippet != nil {
 		ins = it.Snippet.text
+	} else {
+		ins = lf(ins)
 	}
 	p := ed.primary()
-	n := p.head - cc.at
-	typed := ed.slice(cc.at, p.head)
+	r := Range{Start: cc.at, End: p.head}
+	if it.Range != nil {
+		r = *it.Range
+	}
+	docLen := ed.view.text.Len()
+	r.Start = max(0, min(r.Start, docLen))
+	r.End = max(r.Start, min(r.End, docLen))
+	around := r.Start <= p.head && p.head <= r.End
+	before, after := 0, 0
+	var typedBefore, typedAfter string
+	if around {
+		before = p.head - r.Start
+		after = r.End - p.head
+		typedBefore = ed.slice(r.Start, p.head)
+		typedAfter = ed.slice(p.head, r.End)
+	}
 	cc.close()
-	// The word typed goes where the other carets have it before them too,
-	// as Zed's; elsewhere the completion goes in at the caret. A range of
-	// its own, as a language server's textEdit, replaces that instead.
-	var edits []Edit
-	if it.Replace != nil {
-		edits = append(edits, Edit{Start: it.Replace.Start, End: it.Replace.End, Text: ins})
-	} else {
-		for _, s := range ed.sels {
-			a := s.start()
-			if s.head-n >= 0 && ed.slice(s.head-n, s.head) == typed {
-				a = s.head - n
-			}
-			edits = append(edits, Edit{Start: a, End: s.end(), Text: ins})
+	// The range around the primary caret goes where the other carets
+	// have the same text around them too, as Zed's; elsewhere the
+	// completion goes in at the caret.
+	edits := make([]Edit, len(ed.sels))
+	for i, s := range ed.sels {
+		if s.id == p.id {
+			edits[i] = Edit{Start: r.Start, End: r.End, Text: ins}
+			continue
 		}
+		a, z := s.start(), s.end()
+		if around {
+			if before > 0 && s.start()-before >= 0 && ed.slice(s.start()-before, s.start()) == typedBefore {
+				a = s.start() - before
+			}
+			if after > 0 && s.end()+after <= docLen && ed.slice(s.end(), s.end()+after) == typedAfter {
+				z = s.end() + after
+			}
+		}
+		edits[i] = Edit{Start: a, End: z, Text: ins}
 	}
 	if it.Snippet != nil {
 		return ed.insertSnippetExtra(it.Snippet, edits, it.Additional)
 	}
+	targets := make([]sel, len(edits))
+	for i, e := range edits {
+		targets[i] = sel{anchor: e.Start, head: e.End, id: ed.sels[i].id}
+	}
+	targets = mergeSels(targets)
 	// Its additional edits go with it in one step, undone together. An
 	// edit of no range at an offset goes before one of a range there.
-	edits = append(edits, it.Additional...)
-	sortEdits(edits)
-	sels := slices.Clone(ed.sels)
-	ed.apply(edits, editOther, func(move func(int, bias) int) []sel {
-		for i := range sels {
-			at := move(sels[i].end(), biasRight)
-			sels[i].collapse(at)
+	type step struct {
+		e      Edit
+		target int // the caret it goes at, -1 for an additional edit
+	}
+	all := make([]step, 0, len(targets)+len(it.Additional))
+	for _, e := range it.Additional {
+		all = append(all, step{e, -1})
+	}
+	for i, target := range targets {
+		all = append(all, step{Edit{Start: target.start(), End: target.end(), Text: ins}, i})
+	}
+	slices.SortStableFunc(all, func(a, b step) int {
+		if a.e.Start != b.e.Start {
+			return a.e.Start - b.e.Start
 		}
-		return sels
+		return a.e.End - b.e.End
+	})
+	edits = make([]Edit, len(all))
+	for i, st := range all {
+		edits[i] = st.e
+	}
+	ed.apply(edits, editOther, func(func(int, bias) int) []sel {
+		delta := 0
+		for _, st := range all {
+			text := len(lf(st.e.Text))
+			if st.target >= 0 {
+				targets[st.target].collapse(st.e.Start + delta + text)
+			}
+			delta += text - (st.e.End - st.e.Start)
+		}
+		return targets
 	})
 	return true
 }
