@@ -52,7 +52,7 @@ func TestLineAnnotationDatesAlignAvatars(t *testing.T) {
 	ct.tt.Frame()
 	ed := &ct.st.ed
 	avatarX := float32(8) + ed.view.lineAnnotationDateWidth() + 12
-	for line := 0; line < 3; line++ {
+	for line := range 3 {
 		r, g, b := ct.pixel(avatarX+2, (float32(line)+0.5)*ed.view.lineHeight)
 		if r > 50 || g > 50 || b < 200 {
 			t.Fatalf("line %d avatar is not in the common column: pixel %d,%d,%d", line, r, g, b)
