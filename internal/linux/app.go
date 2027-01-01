@@ -312,13 +312,17 @@ func (a appController) Activate() {
 	for _, w := range a.b.windows {
 		// A flyout's popover is no GtkWindow: it shows over its parent.
 		if !w.closed && !w.popover && gtkWidgetGetVisible(w.win) {
-			gtkWindowPresent(w.win)
+			if !w.showsFocused() {
+				a.b.showing = nil
+				gtkWindowPresent(w.win)
+			}
 			return
 		}
 	}
 }
 
 func (a appController) Hide() {
+	a.b.showing = nil
 	for _, w := range a.b.windows {
 		if w.closed {
 			continue

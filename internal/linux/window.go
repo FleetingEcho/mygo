@@ -1039,6 +1039,10 @@ func (w *window) Show() {
 		w.layerKeyboard(true)
 	}
 	w.enterFlyout()
+	if w.showsFocused() {
+		return
+	}
+	w.b.showing = nil
 	w.willShow()
 	w.mapsActive()
 	gtkWindowPresent(w.win)
@@ -1148,6 +1152,9 @@ func (w *window) Hide() {
 	if w.opts.Flyout != nil {
 		w.hideFlyout()
 		return
+	}
+	if w.b.showing == w {
+		w.b.showing = nil
 	}
 	w.layerRestore = false
 	gtkWidgetSetVisible(w.win, false)
@@ -2239,6 +2246,9 @@ func initWindowCallbacks() {
 			return
 		}
 		if gtkWindowIsActive(w.win) {
+			if w.b.showing == w {
+				w.b.showing = nil
+			}
 			// The keyboard stays with a flyout's popover that has it:
 			// on X11 its grab takes X's focus from the window and gives
 			// it back, which GDK tells as the window active again.

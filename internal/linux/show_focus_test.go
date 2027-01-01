@@ -12,12 +12,19 @@ import (
 // A window being shown with the keyboard is not asked for it again before the
 // window manager placed it: Mutter would put it below the one that had it.
 func TestFocusLeavesAShowingWindowAlone(t *testing.T) {
-	savedVisible, savedPresent, savedNative := gtkWidgetGetVisible, gtkWindowPresent, gtkWidgetGetNative
+	savedVisible, savedSetVisible, savedPresent, savedUnminimize, savedNative :=
+		gtkWidgetGetVisible, gtkWidgetSetVisible, gtkWindowPresent, gtkWindowUnminimize, gtkWidgetGetNative
 	t.Cleanup(func() {
-		gtkWidgetGetVisible, gtkWindowPresent, gtkWidgetGetNative = savedVisible, savedPresent, savedNative
+		gtkWidgetGetVisible = savedVisible
+		gtkWidgetSetVisible = savedSetVisible
+		gtkWindowPresent = savedPresent
+		gtkWindowUnminimize = savedUnminimize
+		gtkWidgetGetNative = savedNative
 	})
 	gtkWidgetGetNative = func(ptr) ptr { return 0 }
 	gtkWidgetGetVisible = func(ptr) bool { return true }
+	gtkWidgetSetVisible = func(ptr, bool) {}
+	gtkWindowUnminimize = func(ptr) {}
 	presented := 0
 	gtkWindowPresent = func(ptr) { presented++ }
 
@@ -33,6 +40,8 @@ func TestFocusLeavesAShowingWindowAlone(t *testing.T) {
 		{"placed", func() { w.framed = true }, 1},
 		{"shown without the keyboard", func() { w.noUserTime = true }, 1},
 		{"another shown since", func() { b.showing = other }, 1},
+		{"another visible shown since", func() { other.Show() }, 2},
+		{"hidden since", func() { w.Hide() }, 1},
 		{"long ago", func() { b.showingSince = time.Now().Add(-2 * time.Second) }, 1},
 		{"another focused since", func() { other.presentFocused() }, 2},
 	} {
@@ -46,4 +55,13 @@ func TestFocusLeavesAShowingWindowAlone(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("show again leaves showing window alone", func(t *testing.T) {
+		w.framed, w.noUserTime = false, false
+		b.showing, b.showingSince, presented = w, time.Now(), 0
+		w.Show()
+		if presented != 0 {
+			t.Errorf("Show asked %d times for the keyboard, want 0", presented)
+		}
+	})
 }
