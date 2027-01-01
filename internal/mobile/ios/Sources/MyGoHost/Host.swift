@@ -22,7 +22,7 @@ final class Host: NSObject, HostCalls, UNUserNotificationCenterDelegate, UIDocum
         // Over the window the user is in, which an iPad may have several of.
         let active = UIApplication.shared.connectedScenes.lazy
             .compactMap { $0 as? UIWindowScene }
-            .first { $0.activationState == .foregroundActive }
+            .first { $0.session.role == .windowApplication && $0.activationState == .foregroundActive }
         var vc: UIViewController = active?.keyWindow?.rootViewController ?? root
         while let p = vc.presentedViewController { vc = p }
         return vc
@@ -944,4 +944,5 @@ final class Host: NSObject, HostCalls, UNUserNotificationCenterDelegate, UIDocum
     func measureTextRun(_ c: MeasureTextRunCall) -> MeasureTextRunReply { MeasureTextRunReply() }
     func drawText(_ c: DrawTextCall) -> DrawTextReply { DrawTextReply() }
     func registerFont(_ c: RegisterFontCall) -> RegisterFontReply { RegisterFontReply() }
+    func unregisterFont(_ c: UnregisterFontCall) -> UnregisterFontReply { UnregisterFontReply() }
 }

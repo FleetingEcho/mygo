@@ -6,6 +6,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/internal/l10n"
 	"github.com/egoist/mygo/internal/text"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
@@ -214,6 +215,7 @@ func (ed *editor) enter() {
 		probe := st
 		if exit(&probe) {
 			ed.command(func(d *Document) { d.FormatParagraphs(func(s *ParagraphStyle) { exit(s) }) })
+			ed.announceParagraph("")
 			return
 		}
 	}
@@ -232,6 +234,7 @@ func (ed *editor) enter() {
 				})
 				e.Select(ps, ps)
 			})
+			ed.c.Announce(l10n.In(ed.c.Locale()).ParagraphStyle("code", 0, "unchecked"))
 			return
 		}
 	}
@@ -297,6 +300,9 @@ func (ed *editor) enter() {
 	ed.hasDesired = false
 	ed.sync()
 	ed.changed()
+	if atEnd && st.Heading > 0 {
+		ed.announceParagraph("")
+	}
 }
 
 // typed runs what follows typing s at the caret: the closing mark of a
@@ -415,19 +421,26 @@ func (ed *editor) blockShortcut(ps int, prefix string) {
 		return
 	}
 	var set func(s *ParagraphStyle)
+	kind, level, checked := "body", 0, "unchecked"
 	switch {
 	case prefix != "" && strings.Trim(prefix, "#") == "" && len(prefix) <= 6:
-		level := len(prefix)
+		level = len(prefix)
+		kind = "heading"
 		set = func(s *ParagraphStyle) { s.Heading, s.List, s.Checked = level, NoList, false }
 	case prefix == "-" || prefix == "*" || prefix == "+":
+		kind = "bullets"
 		set = func(s *ParagraphStyle) { s.List, s.Heading = Bullets, 0 }
 	case prefix == "[]" || prefix == "[ ]" || prefix == "- [ ]" || prefix == "-[ ]":
+		kind = "tasks"
 		set = func(s *ParagraphStyle) { s.List, s.Heading, s.Checked = Tasks, 0, false }
 	case prefix == "[x]" || prefix == "- [x]" || prefix == "[X]":
+		kind, checked = "tasks", "checked"
 		set = func(s *ParagraphStyle) { s.List, s.Heading, s.Checked = Tasks, 0, true }
 	case prefix == ">":
+		kind = "quote"
 		set = func(s *ParagraphStyle) { s.Quote = true }
 	case len(prefix) >= 2 && (prefix[len(prefix)-1] == '.' || prefix[len(prefix)-1] == ')') && strings.Trim(prefix[:len(prefix)-1], "0123456789") == "":
+		kind = "numbers"
 		number, _ := strconv.Atoi(prefix[:len(prefix)-1])
 		set = func(s *ParagraphStyle) { s.List, s.Heading, s.Start = Numbers, 0, number }
 	}
@@ -440,6 +453,7 @@ func (ed *editor) blockShortcut(ps int, prefix string) {
 		e.FormatParagraphs(ps, ps, set)
 		e.Select(ps, ps)
 	})
+	ed.c.Announce(l10n.In(ed.c.Locale()).ParagraphStyle(kind, level, checked))
 }
 
 // inlineShortcut formats what a pair of marks typed around words holds:
@@ -501,6 +515,18 @@ func (ed *editor) inlineShortcut(ps int, before []rune) {
 		e.ReplaceString(start, start+m, "", Attributes{})
 		e.Select(end-m, end-m)
 	})
+	kind := "italic"
+	switch mark {
+	case "**", "__":
+		kind = "bold"
+	case "`":
+		kind = "code"
+	case "~~":
+		kind = "strikethrough"
+	case "==":
+		kind = "highlight"
+	}
+	ed.c.Announce(l10n.In(ed.c.Locale()).InlineStyle(kind))
 	// What is typed next is outside the format, as after a closing mark.
 	d := ed.doc
 	d.lock()
@@ -546,6 +572,31 @@ func (ed *editor) run(cmd string) bool {
 		fn = func(d *Document) { d.ToggleList(Numbers) }
 	case "tasks":
 		fn = func(d *Document) { d.ToggleList(Tasks) }
+	case "toggleTaskChecked":
+		if ed.opts.ReadOnly {
+			return true
+		}
+		ed.commitCompose()
+		ed.sync()
+		para := seqAt(ed.text.seq(), ed.text.paraAt(ed.caret))
+		if para.style.List != Tasks {
+			return true
+		}
+		id := para.id
+		ed.command(func(d *Document) { d.ToggleChecked(ed.caret) })
+		ed.sync()
+		if i, ok := ed.index(id); ok {
+			state := seqAt(ed.text.seq(), i).style
+			if state.List == Tasks {
+				msgs := l10n.In(ed.c.Locale())
+				if state.Checked {
+					ed.c.Announce(msgs.TaskChecked())
+				} else {
+					ed.c.Announce(msgs.TaskUnchecked())
+				}
+			}
+		}
+		return true
 	case "indent":
 		fn = func(d *Document) { d.Indent(1) }
 	case "outdent":
@@ -586,8 +637,127 @@ func (ed *editor) run(cmd string) bool {
 		return true
 	}
 	ed.commitCompose()
+	paragraphCommand := cmd == "bullets" || cmd == "numbers" || cmd == "tasks" ||
+		cmd == "quote" || cmd == "codeBlock" || strings.HasPrefix(cmd, "heading")
+	var indents []int
+	if cmd == "indent" || cmd == "outdent" {
+		indents = ed.paragraphIndents()
+	}
 	ed.command(fn)
+	switch cmd {
+	case "bold", "italic", "underline", "strikethrough", "code":
+		ed.announceFormatState(cmd)
+	case "alignLeft", "alignCenter", "alignRight":
+		alignment := strings.TrimPrefix(cmd, "align")
+		ed.c.Announce(l10n.In(ed.c.Locale()).ParagraphAlign(strings.ToLower(alignment)))
+	case "indent", "outdent":
+		ed.announceIndent(cmd, indents)
+	default:
+		if paragraphCommand {
+			ed.announceParagraph(cmd)
+		}
+	}
 	return true
+}
+
+func (ed *editor) announceFormatState(format string) {
+	f := ed.doc.Formatting()
+	var state FormatState
+	switch format {
+	case "bold":
+		state = f.Bold
+	case "italic":
+		state = f.Italic
+	case "underline":
+		state = f.Underline
+	case "strikethrough":
+		state = f.Strikethrough
+	case "code":
+		state = f.Code
+	}
+	value := "mixed"
+	switch state {
+	case FormatOn:
+		value = "on"
+	case FormatOff:
+		value = "off"
+	}
+	ed.c.Announce(l10n.In(ed.c.Locale()).FormatState(format, value))
+}
+
+func (ed *editor) paragraphIndents() []int {
+	a, z := ed.selection()
+	first, last := ed.text.paragraphSpan(a, z)
+	var levels []int
+	seqEach(ed.text.seq(), first, func(i int, p *richPara) bool {
+		levels = append(levels, p.style.Indent)
+		return i < last
+	})
+	return levels
+}
+
+func (ed *editor) announceIndent(cmd string, before []int) {
+	after := ed.paragraphIndents()
+	changed, level := 0, 1
+	for i := range min(len(before), len(after)) {
+		if before[i] != after[i] {
+			changed++
+			level = after[i] + 1
+		}
+	}
+	msgs := l10n.In(ed.c.Locale())
+	if changed == 0 {
+		ed.c.Announce(msgs.ListIndent("cannot"+cmd, 0, 0))
+		return
+	}
+	ed.c.Announce(msgs.ListIndent(cmd, changed, level))
+}
+
+func (ed *editor) announceParagraph(command string) {
+	kind, level, checked := ed.paragraphStyle()
+	a, z := ed.selection()
+	first, _ := ed.text.paragraphSpan(a, z)
+	st := seqAt(ed.text.seq(), first).style
+	switch command {
+	case "quote":
+		if st.Quote {
+			kind = "quote"
+		}
+	case "codeBlock":
+		if st.CodeBlock {
+			kind = "code"
+		}
+	}
+	ed.c.Announce(l10n.In(ed.c.Locale()).ParagraphStyle(kind, level, checked))
+}
+
+func (ed *editor) paragraphStyle() (kind string, level int, checked string) {
+	a, z := ed.selection()
+	first, _ := ed.text.paragraphSpan(a, z)
+	st := seqAt(ed.text.seq(), first).style
+	checked = "unchecked"
+	switch {
+	case st.Heading > 0:
+		return "heading", st.Heading, checked
+	case st.List != NoList:
+		kind = "bullets"
+		switch st.List {
+		case Numbers:
+			kind = "numbers"
+		case Tasks:
+			kind = "tasks"
+			if st.Checked {
+				checked = "checked"
+			}
+		}
+		return kind, 0, checked
+	case st.CodeBlock:
+		return "code", 0, checked
+	case st.Quote:
+		return "quote", 0, checked
+	default:
+		return "body", 0, checked
+	}
 }
 
 // editCommand performs an edit command of a menu or a shortcut.
@@ -625,13 +795,29 @@ func (ed *editor) editCommand(name string) bool {
 		return true
 	case "undo", "redo":
 		if !ed.opts.ReadOnly {
+			redo := name == "redo"
+			var message string
+			ed.doc.lock()
+			steps := ed.doc.undo
+			if redo {
+				steps = ed.doc.redo
+			}
+			if len(steps) > 0 {
+				message = historyMessage(steps[len(steps)-1], redo, l10n.In(ed.c.Locale()))
+			} else {
+				message = l10n.In(ed.c.Locale()).HistoryUnavailable(name)
+			}
+			ed.doc.unlock()
 			ed.command(func(d *Document) {
-				if name == "redo" {
+				if redo {
 					d.Redo()
 				} else {
 					d.Undo()
 				}
 			})
+			if message != "" {
+				ed.c.Announce(message)
+			}
 		}
 		return true
 	}
@@ -919,7 +1105,7 @@ func (ed *editor) Command(name string, run bool) bool {
 // editor runs.
 func knownCommand(name string) bool {
 	switch name {
-	case "bold", "italic", "underline", "strikethrough", "code", "bullets", "numbers", "tasks", "indent", "outdent",
+	case "bold", "italic", "underline", "strikethrough", "code", "bullets", "numbers", "tasks", "toggleTaskChecked", "indent", "outdent",
 		"alignLeft", "alignCenter", "alignRight", "quote", "codeBlock", "link":
 		return true
 	}

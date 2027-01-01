@@ -68,6 +68,9 @@ type engine struct {
 	ctx   *Context
 	host  host
 	text  *text.System
+	// unregSeq is text.UnregisterSeq() as of the last frame; when
+	// UnregisterFont removes a family, the next frame re-shapes text.
+	unregSeq uint64
 	theme *Theme
 	// themeSet says the app set the theme, which the system's appearance
 	// then does not change; themes are the light and dark ones it follows
@@ -649,6 +652,7 @@ type engine struct {
 	// and its memory from frame to frame, and tells only a tree that
 	// changed (tellAccess). accessTelling says the host is being told.
 	accessTold, accessSpare *platform.AccessTree
+	accessChildPress        map[uint64]accessChildPress
 	accessTelling           bool
 	// accessPace is how often at most a window tells what changed while
 	// the user did nothing (putOffAccess), 0 for every frame (a
@@ -918,6 +922,7 @@ func newEngine(h host) *engine {
 		host:         h,
 		styles:       newStyleTable(),
 		text:         text.Shared(),
+		unregSeq:     text.UnregisterSeq(),
 		theme:        LightTheme(),
 		cur:          &scene.Scene{},
 		prev:         &scene.Scene{},
@@ -1135,6 +1140,10 @@ func (e *engine) frame(now time.Time) {
 	e.now = now
 	if e.styles.due() {
 		e.sweepStyles()
+	}
+	if u := text.UnregisterSeq(); u != e.unregSeq {
+		e.unregSeq = u
+		e.shapeAnew()
 	}
 	e.inFrame, e.ahead = true, false
 	defer func() {
@@ -1483,6 +1492,7 @@ func (e *engine) setTheme(t *Theme) {
 		text := t.Font != e.theme.Font || t.FontSize != e.theme.FontSize
 		spaced := t.Space(1) != e.theme.Space(1)
 		rounded := t.Radius != e.theme.Radius
+		sized := max(t.ControlHeight, 0) != max(e.theme.ControlHeight, 0)
 		old := e.theme
 		e.theme = t
 		e.bumpTextStyle()
@@ -1501,12 +1511,12 @@ func (e *engine) setTheme(t *Theme) {
 				}
 			}
 		}
-		if spaced || rounded {
-			// The widgets' metrics follow the Spacing, and their corners
-			// the Radius (composeStyle).
+		if spaced || rounded || sized {
+			// The widgets' metrics follow Spacing, their corners Radius,
+			// and single-line controls ControlHeight (composeStyle).
 			e.restyleAll()
 		}
-		if spaced {
+		if spaced || sized {
 			bits |= dirtyLayout
 		}
 		e.markAll(bits)

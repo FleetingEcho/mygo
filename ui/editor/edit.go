@@ -289,11 +289,16 @@ func (ed *editor) autoPair(t string) bool {
 	}
 	if allOver {
 		sels := slices.Clone(ed.sels)
+		stepped := make(map[int]bool, len(sels))
 		for i := range sels {
+			stepped[sels[i].head] = true
 			sels[i].collapse(sels[i].head + len(t))
 		}
-		ed.autoclosed = slices.DeleteFunc(ed.autoclosed, func(a autoclose) bool { return a.close == t && closers[a.at] })
+		ed.autoclosed = slices.DeleteFunc(ed.autoclosed, func(a autoclose) bool { return a.close == t && stepped[a.at] })
 		ed.sels = sels
+		if b := ed.buf(); b != nil {
+			b.setSelectionsAfter(ed, slices.Clone(ed.sels))
+		}
 		ed.reveal = max(ed.reveal, revealFit)
 		ed.keepScrollX = false
 		return true
@@ -331,6 +336,12 @@ func (ed *editor) autoPair(t string) bool {
 			return sels
 		})
 	}
+	// Markdown fenced code block auto-pairing & consecutive backtick handling.
+	if t == "`" && isMarkdownAutoPairLang(l) {
+		if handled, paired := ed.autoPairMarkdownBacktick(pair); handled {
+			return paired
+		}
+	}
 	// Close it, where what follows allows: the end of the line,
 	// whitespace or a closing bracket, and not inside a string or a
 	// comment for quotes.
@@ -359,6 +370,9 @@ func (ed *editor) autoPair(t string) bool {
 		s := &ed.sels[i]
 		s.collapse(s.head - len(pair.Close))
 		ed.autoclosed = append(ed.autoclosed, autoclose{sel: s.id, at: s.head, close: pair.Close})
+	}
+	if b := ed.buf(); b != nil {
+		b.setSelectionsAfter(ed, slices.Clone(ed.sels))
 	}
 	ed.afterTyping(t)
 	return true
@@ -688,6 +702,7 @@ func (ed *editor) backspace() bool {
 	r := &ed.view.text
 	tab := ed.tabSize()
 	var edits []Edit
+	var fenceUpdates []fenceBackspace
 	for _, s := range ed.sels {
 		if !s.empty() {
 			edits = append(edits, Edit{Start: s.start(), End: s.end()})
@@ -714,16 +729,33 @@ func (ed *editor) backspace() bool {
 		// goes together, as Zed's.
 		if l := ed.language(); l != nil && ed.o.autoClose && head == s.head {
 			prev := r.Slice(start, head)
+			matched := false
 			for _, p := range l.AutoClose {
 				if p.Open == prev && r.Slice(head, head+len(p.Close)) == p.Close && ed.autoclosedAt(head, p.Close) {
 					end = head + len(p.Close)
+					matched = true
 					break
+				}
+			}
+			if !matched && prev == "`" && isMarkdownAutoPairLang(l) {
+				if closeStr, n, ok := ed.markdownAutoFenceAt(head); ok {
+					if n == 3 {
+						end = head + len(closeStr)
+						fenceUpdates = append(fenceUpdates, fenceBackspace{selID: s.id, oldClose: closeStr})
+					} else {
+						edits = append(edits, Edit{Start: head + len(closeStr) - 1, End: head + len(closeStr)})
+						fenceUpdates = append(fenceUpdates, fenceBackspace{selID: s.id, oldClose: closeStr, newClose: closeStr[:len(closeStr)-1]})
+					}
 				}
 			}
 		}
 		edits = append(edits, Edit{Start: start, End: end})
 	}
-	return ed.apply(ed.mergeDeletes(edits), editDeleting, nil)
+	ok := ed.apply(ed.mergeDeletes(edits), editDeleting, nil)
+	if ok && len(fenceUpdates) > 0 {
+		ed.updateAutoclosedMarkdownFences(fenceUpdates)
+	}
+	return ok
 }
 
 // newline breaks the line at each caret, indenting the new line as the
@@ -747,11 +779,24 @@ func (ed *editor) newline() bool {
 		// "if x { // a|b", keeps its rest commented at the indent the code
 		// goes on at; at the line's end, Return stays a plain newline.
 		l := ed.language()
-		lineComment := l != nil && l.LineComment != "" && strings.HasPrefix(strings.TrimLeft(before, " \t"), l.LineComment)
 		hasFollowingText := strings.TrimSpace(after) != ""
-		trailing, marker := false, 0
-		if !lineComment && hasFollowingText {
-			marker, trailing = ed.inLineComment(s.start())
+		lineComment, trailing, marker := false, false, 0
+		if l != nil && l.LineComment != "" {
+			trimmed := strings.TrimLeft(before, " \t")
+			atLineStart := strings.HasPrefix(trimmed, l.LineComment) &&
+				(l.BlockComment[0] == "" || !strings.HasPrefix(trimmed, l.BlockComment[0]))
+			if l.Tokenizer == nil {
+				lineComment = atLineStart
+			} else if atLineStart || hasFollowingText {
+				if m, ok := ed.inLineComment(s.start()); ok {
+					marker = m
+					if atLineStart && marker == len(before)-len(trimmed) {
+						lineComment = true
+					} else if hasFollowingText {
+						trailing = true
+					}
+				}
+			}
 		}
 		next := indent
 		var levels int
@@ -797,7 +842,7 @@ func (ed *editor) newline() bool {
 		edits = append(edits, Edit{Start: start, End: s.end(), Text: texts[i]})
 	}
 	sels := slices.Clone(ed.sels)
-	return ed.apply(edits, editOther, func(move func(int, bias) int) []sel {
+	ok := ed.apply(edits, editOther, func(move func(int, bias) int) []sel {
 		delta := 0
 		for i := range sels {
 			e := edits[i]
@@ -807,6 +852,10 @@ func (ed *editor) newline() bool {
 		}
 		return sels
 	})
+	if ok {
+		ed.dropAutoclosedMarkdownFences()
+	}
+	return ok
 }
 
 // indentAfter returns how many levels more than its line a line Return

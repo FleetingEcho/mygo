@@ -244,6 +244,7 @@ type mfEngine struct {
 	// sound is a file of sound alone (OpenAudio), ready without a picture.
 	sound                 bool
 	id                    uint64
+	src                   source  // what it plays, for the codec of one it does not
 	mta                   uintptr // CO_MTA_USAGE_COOKIE held until release
 	engine, ex            uintptr // IMFMediaEngine, IMFMediaEngineEx
 	notify                uintptr // the IMFMediaEngineNotify, CoTaskMemAlloc'd
@@ -378,7 +379,7 @@ func newEngine(s source) (ui.VideoEngine, error) {
 	}
 	defer leaveCOM()
 
-	e := &mfEngine{id: lastEngine.Add(1), shown: -1, sound: s.sound}
+	e := &mfEngine{id: lastEngine.Add(1), shown: -1, src: s, sound: s.sound}
 	ok := false
 	defer func() {
 		if !ok {
@@ -493,11 +494,15 @@ func bstr(s string) uintptr {
 
 // event takes an event of the engine, on a thread of Media Foundation's.
 func (e *mfEngine) event(event uint32, param1 uintptr, param2 uint32) {
+	var fault error
+	if event == eventError {
+		// Out of mu: it may read the file, for its codec.
+		fault = mfFault(param1, param2, fmt.Sprintf("Media Foundation could not play the video (error %d, %#x)", param1, param2), func() string { return sourceCodec(e.src) })
+	}
 	e.mu.Lock()
 	switch event {
 	case eventError:
-		e.state = ui.VideoFailed
-		e.err = fmt.Errorf("video: Media Foundation could not play the video (error %d, %#x)", param1, param2)
+		e.state, e.err = ui.VideoFailed, fault
 	case eventEnded:
 		e.seekActive = false
 		if !e.loop {
