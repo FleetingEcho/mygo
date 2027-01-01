@@ -123,7 +123,7 @@ func slashRank(query string, item SlashItem) int {
 	if query == "" {
 		return 0
 	}
-	for _, word := range strings.Fields(strings.ToLower(item.Title)) {
+	for word := range strings.FieldsSeq(strings.ToLower(item.Title)) {
 		if strings.HasPrefix(word, query) {
 			return 0
 		}
@@ -135,7 +135,7 @@ func slashRank(query string, item SlashItem) int {
 	haystack := strings.ToLower(item.Title + " " + item.Keywords + " " + item.Description)
 	// Word-prefix matching keeps the common cases obvious; subsequence
 	// matching handles abbreviations such as "h2" and "todo".
-	for _, word := range strings.Fields(haystack) {
+	for word := range strings.FieldsSeq(haystack) {
 		if strings.HasPrefix(word, query) {
 			return 1
 		}

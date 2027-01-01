@@ -9,7 +9,7 @@ import (
 func TestLazyChunkDeterministicPriorities(t *testing.T) {
 	var a, b lazyChunkTree
 	seen := make(map[uint64]bool)
-	for i := 0; i < 20000; i++ {
+	for i := range 20000 {
 		text := fmt.Sprintf("chunk-%d", i)
 		ca := a.newChunk(text, nil)
 		cb := b.newChunk(text, nil)
@@ -50,7 +50,7 @@ func TestLazyChunkLocateBoundariesAndUTF8(t *testing.T) {
 	if total != 8 {
 		t.Fatalf("size = %d, want 8", total)
 	}
-	for offset := 0; offset < total; offset++ {
+	for offset := range total {
 		wantChunk, wantLocal := 0, offset
 		for wantLocal >= len(model[wantChunk]) {
 			wantLocal -= len(model[wantChunk])
@@ -176,7 +176,7 @@ func TestLazyChunkDeterministicRandomOperations(t *testing.T) {
 	const initialChunks = 20000
 	var tree lazyChunkTree
 	model := make([]string, 0, initialChunks)
-	for i := 0; i < initialChunks; i++ {
+	for i := range initialChunks {
 		text := fmt.Sprintf("c%05d-", i)
 		switch i % 3 {
 		case 0:
@@ -193,7 +193,7 @@ func TestLazyChunkDeterministicRandomOperations(t *testing.T) {
 
 	rng := rand.New(rand.NewSource(0x4c617a794368756e))
 	inserted := []string{"q", "é", "💥", "a\x00b", "界\n", "longer ASCII"}
-	for step := 0; step < 400; step++ {
+	for step := range 400 {
 		total := lazyModelSize(model)
 		op := rng.Intn(4)
 		if total == 0 {

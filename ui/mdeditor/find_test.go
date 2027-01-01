@@ -208,7 +208,7 @@ func TestHighlightSpans(t *testing.T) {
 // highlight.
 func TestFindScrollsToTheMatch(t *testing.T) {
 	var b strings.Builder
-	for i := 0; i < 400; i++ {
+	for range 400 {
 		b.WriteString("filler paragraph with some words in it\n\n")
 	}
 	b.WriteString("the needle is here\n")

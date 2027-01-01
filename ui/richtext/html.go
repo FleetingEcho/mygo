@@ -362,7 +362,7 @@ func percentOf(v float32) string { return strconv.FormatFloat(float64(v), 'f', -
 func imageSizes(at *Attachment, n *xhtml.Node) {
 	at.Width, at.Height = imageSide(attr(n, "width")), imageSide(attr(n, "height"))
 	at.Percent = imagePercent(attr(n, "width"))
-	for _, declaration := range strings.Split(attr(n, "style"), ";") {
+	for declaration := range strings.SplitSeq(attr(n, "style"), ";") {
 		name, value, ok := strings.Cut(declaration, ":")
 		if !ok {
 			continue

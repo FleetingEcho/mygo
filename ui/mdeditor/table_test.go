@@ -42,7 +42,7 @@ func TestTableDialogAndCellNavigation(t *testing.T) {
 	tt.Type("two")
 	tt.Key(0, ui.KeyTab)
 	tt.Type("three")
-	if got := strings.Split(doc.Text().String(), "\n")[0]; got != "one\ttwo\tthree\t\t" {
+	if got, _, _ := strings.Cut(doc.Text().String(), "\n"); got != "one\ttwo\tthree\t\t" {
 		t.Fatalf("third cell was not editable: %q", got)
 	}
 	caret, ok := doc.CaretRect()
@@ -51,7 +51,7 @@ func TestTableDialogAndCellNavigation(t *testing.T) {
 	}
 	tt.ClickAt(ui.Point{X: bounds.X + caret.X + 2, Y: bounds.Y + caret.Y + caret.H/2})
 	tt.Type("!")
-	if got := strings.Split(doc.Text().String(), "\n")[0]; got != "one\ttwo\tthree!\t\t" {
+	if got, _, _ := strings.Cut(doc.Text().String(), "\n"); got != "one\ttwo\tthree!\t\t" {
 		t.Fatalf("click did not place the caret in the third cell: %q", got)
 	}
 }

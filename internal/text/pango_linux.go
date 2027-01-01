@@ -214,20 +214,20 @@ var pangoLib struct {
 	cairoScaledFontOptions    func(font, options uintptr)
 	cairoScaledFontCreate     func(face uintptr, fontMatrix, ctm *cairoMatrix, options uintptr) uintptr
 	cairoScaledFontStatus     func(font uintptr) int32
-	cairoScaledFontDestroy  func(font uintptr)
-	cairoScaledFontExtents  uintptr
-	cairoImageSurfaceCreate uintptr
-	cairoImageSurfaceData   func(surface uintptr) *byte
-	cairoImageSurfaceStride uintptr
-	cairoSurfaceFlush       uintptr
-	cairoSurfaceMarkDirty   uintptr
-	cairoSurfaceDestroy     uintptr
-	cairoCreate             uintptr
-	cairoDestroy            uintptr
-	cairoSetScaledFont      uintptr
-	cairoSetSourceRGBA      func(cr uintptr, r, g, b, a float64)
-	cairoShowGlyphs         uintptr
-	cairoVersion            func() int32
+	cairoScaledFontDestroy    func(font uintptr)
+	cairoScaledFontExtents    uintptr
+	cairoImageSurfaceCreate   uintptr
+	cairoImageSurfaceData     func(surface uintptr) *byte
+	cairoImageSurfaceStride   uintptr
+	cairoSurfaceFlush         uintptr
+	cairoSurfaceMarkDirty     uintptr
+	cairoSurfaceDestroy       uintptr
+	cairoCreate               uintptr
+	cairoDestroy              uintptr
+	cairoSetScaledFont        uintptr
+	cairoSetSourceRGBA        func(cr uintptr, r, g, b, a float64)
+	cairoShowGlyphs           uintptr
+	cairoVersion              func() int32
 	fcConfigGetCurrent        func() uintptr
 	fcConfigAppFontAddFile    func(config uintptr, file string) int32
 	fcConfigAppFontClear      func(config uintptr)
@@ -1401,7 +1401,7 @@ func pangoUserHan(lcAll, lcCtype, lang, languages string) string {
 	if writesHan(localeTag(locale)) {
 		return ""
 	}
-	for _, tag := range strings.Split(languages, ":") {
+	for tag := range strings.SplitSeq(languages, ":") {
 		if tag = localeTag(tag); writesHan(tag) {
 			return tag
 		}

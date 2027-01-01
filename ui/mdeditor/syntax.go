@@ -151,7 +151,7 @@ func colorCodeSpans(spans []ui.Span, tokens []codeeditor.Token, theme *codeedito
 
 func spanStart(spans []ui.Span, index int) int {
 	start := 0
-	for i := 0; i < index; i++ {
+	for i := range index {
 		start += len(spans[i].Text)
 	}
 	return start

@@ -10,7 +10,7 @@ import (
 
 func benchmarkMarkdown(n int) string {
 	var b strings.Builder
-	for i := 0; i < n; i++ {
+	for i := range n {
 		switch {
 		case i%50 == 0:
 			fmt.Fprintf(&b, "## Section %d\n\n", i)

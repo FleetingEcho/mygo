@@ -537,7 +537,7 @@ func (ed *editor) paintAnnotationTip(p *ui.Painter, r ui.Rect) {
 	maxText := max(min(float32(480), r.W-2*gap-2*padX), 80)
 	measure := func(text string) float32 { return v.shaped.get(text, v.style).Width }
 	var lines []string
-	for _, line := range strings.Split(ed.annotationTip, "\n") {
+	for line := range strings.SplitSeq(ed.annotationTip, "\n") {
 		lines = append(lines, wrapTipLine(line, maxText, measure)...)
 	}
 	var textW float32
@@ -616,7 +616,7 @@ func wrapTipLine(line string, max float32, measure func(string) float32) []strin
 			current = ""
 		}
 	}
-	for _, word := range strings.Fields(line) {
+	for word := range strings.FieldsSeq(line) {
 		candidate := word
 		if current != "" {
 			candidate = current + " " + word

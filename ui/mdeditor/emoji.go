@@ -26,7 +26,7 @@ func emojiList() []emojiEntry {
 	emojiOnce.Do(func() {
 		emojiByName = map[string]string{}
 		rare := false
-		for _, line := range strings.Split(emojiTable, "\n") {
+		for line := range strings.SplitSeq(emojiTable, "\n") {
 			name, char, ok := strings.Cut(line, " ")
 			if !ok || name == "" {
 				rare = true

@@ -610,7 +610,7 @@ func inlineImage(tag string) (*Attachment, bool) {
 				return nil, false
 			}
 		case "style":
-			for _, declaration := range strings.Split(attr.Val, ";") {
+			for declaration := range strings.SplitSeq(attr.Val, ";") {
 				name, _, _ := strings.Cut(declaration, ":")
 				if n := strings.ToLower(strings.TrimSpace(name)); n != "" && n != "zoom" && n != "width" && n != "height" {
 					return nil, false

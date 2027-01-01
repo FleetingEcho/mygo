@@ -567,7 +567,7 @@ func TestMarkdownSourceRawEditsAfterAnEmptyFirstParagraph(t *testing.T) {
 }
 
 func TestMarkdownSourceRandomRawEditsKeepRichInStep(t *testing.T) {
-	for seed := int64(0); seed < 300; seed++ {
+	for seed := range int64(300) {
 		r := rand.New(rand.NewSource(seed))
 		var edits []rawEdit
 		for range 25 {

@@ -94,7 +94,7 @@ func TestScriptAndHighlightCommands(t *testing.T) {
 }
 
 func TestScriptFontAndBaseline(t *testing.T) {
-	lk := look{Theme: Theme{CodeSize: 0.8}, size: 20}
+	lk := look{CodeSize: 0.8, size: 20}
 	lk.Headings[0] = HeadingStyle{Size: 2}
 	for _, test := range []struct {
 		name      string
