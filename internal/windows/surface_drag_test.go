@@ -281,3 +281,36 @@ func TestOleEffectAndMods(t *testing.T) {
 		t.Fatalf("oleMods = %v; want Shift|Ctrl|Alt", got)
 	}
 }
+
+// TestDragAnywhereKeepsTheArrow: over no target the default cursor says "not
+// allowed", which a drag that may end there must not show.
+func TestDragAnywhereKeepsTheArrow(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	dropOnce.Do(initDropTarget)
+	feedback := func(anywhere bool, effect uintptr) uintptr {
+		source := &oleDragSource{vtbl: &dragSourceVtbl, refs: 1, anywhere: anywhere}
+		p := uintptr(unsafe.Pointer(source))
+		dragSources[p] = source
+		defer delete(dragSources, p)
+		r, _, _ := syscall.SyscallN(dragSourceVtbl[4], p, effect)
+		return r
+	}
+	const scrolling = 0x80000000
+	arrow, _, _ := procLoadCursorW.Call(0, idcArrow)
+	for _, effect := range []uintptr{0, scrolling} {
+		procSetCursor.Call(0)
+		if r := feedback(true, effect); r != sOK {
+			t.Errorf("effect %#x over no target: %#x, want the source's own cursor", effect, r)
+		}
+		if old, _, _ := procSetCursor.Call(0); old != arrow {
+			t.Errorf("effect %#x: cursor %#x, want the arrow %#x", effect, old, arrow)
+		}
+	}
+	if r := feedback(true, uintptr(transfer.Move)); r != dragDefaultCursors {
+		t.Errorf("over a target: %#x, want the default cursors", r)
+	}
+	if r := feedback(false, 0); r != dragDefaultCursors {
+		t.Errorf("a drag that needs a target: %#x, want the default cursors", r)
+	}
+}

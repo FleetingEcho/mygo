@@ -252,7 +252,7 @@ func (s *surface) startDraggingItems(r *platform.DragRequest, promises []id) {
 		}
 		// AppKit tells of the end only once the preview is back.
 		slides := uintptr(1)
-		if r.NoSlideBack {
+		if r.DropAnywhere {
 			slides = 0
 		}
 		send(src.session, "setAnimatesToStartingPositionsOnCancelOrFail:", slides)

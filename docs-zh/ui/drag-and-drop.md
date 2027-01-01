@@ -155,7 +155,7 @@ Finder 和资源管理器会在放下后请求文件内容。请在 `FileDragOpt
 
 默认预览是源元素的快照，最大为 512 DIP。要使用自定义预览（每个维度最多 4096 像素），把 `DragOptions.Preview` 设为一个 `image.Image`，把 `Hotspot` 设为它的指针偏移；图像在拖动开始时复制，一个像素对应一个 DIP。
 
-在 macOS 上，在没有目标处松开时，预览会滑回原处，之后才运行 `Done`。如果在那里松开本身有意义（例如把标签页拖出成独立窗口），请设置 `DragOptions.NoSlideBack`，让它立即发生。
+系统把在没有目标处松开视为失败：Windows 在那里显示“禁止”光标，macOS 让预览滑回原处，之后才运行 `Done`。如果在那里松开本身有意义（例如把标签页拖出成独立窗口），请设置 `DragOptions.DropAnywhere`：Windows 会保持箭头光标，macOS 会立即结束拖动。
 
 ### 原生格式映射
 

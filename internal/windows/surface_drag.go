@@ -71,6 +71,7 @@ type oleDragSource struct {
 	canceled bool
 	dropped  bool // QueryContinueDrag accepted the button release
 	escaped  bool // Escape or CancelDataDrag ended the drag
+	anywhere bool // letting go over no target does something too
 }
 type formatEnum struct {
 	vtbl    *[7]uintptr
@@ -258,7 +259,15 @@ func initDataSource() {
 			}
 			return sOK
 		}),
-		syscall.NewCallback(func(this, effect uintptr) uintptr { return dragDefaultCursors }),
+		syscall.NewCallback(func(this, effect uintptr) uintptr {
+			// The default cursor over no target says "not allowed".
+			if dragSources[this].anywhere && transfer.Operation(effect)&(transfer.Copy|transfer.Move) == transfer.None {
+				arrow, _, _ := procLoadCursorW.Call(0, idcArrow)
+				procSetCursor.Call(arrow)
+				return sOK
+			}
+			return dragDefaultCursors
+		}),
 	}
 	formatEnumVtbl = [7]uintptr{
 		syscall.NewCallback(func(this, riid, out uintptr) uintptr { return query(this, riid, out, iidIEnumFormatEtc) }),
@@ -467,7 +476,7 @@ func setTransferProviders(d *dragDataObject, data transfer.Data, session string)
 func (s *surface) SetDropFormats([]transfer.Format) {} // OLE enumerates the offered IDataObject.
 func (s *surface) StartDataDrag(r platform.DragRequest) {
 	dropOnce.Do(initDropTarget)
-	s.runDataDrag(r, newDragData(r), &oleDragSource{})
+	s.runDataDrag(r, newDragData(r), &oleDragSource{anywhere: r.DropAnywhere})
 }
 
 func (s *surface) runDataDrag(r platform.DragRequest, data uintptr, source *oleDragSource) {
