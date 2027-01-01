@@ -1005,7 +1005,22 @@ func desktopExec(path string) string {
 	if !strings.ContainsAny(path, " \t\"`$\\%") {
 		return path
 	}
-	return `"` + strings.NewReplacer(`\`, `\\\\`, `"`, `\\"`, "`", "\\\\`", `$`, `\\$`, `%`, `%%`).Replace(path) + `"`
+	return quoteDesktopExec(path)
+}
+
+func quoteDesktopExec(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\\\`, `"`, `\\"`, "`", "\\\\`", `$`, `\\$`, `%`, `%%`).Replace(s) + `"`
+}
+
+// desktopArg quotes an argument for the Exec key unless it is plain.
+func desktopArg(arg string) string {
+	plain := func(r rune) bool {
+		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_=./:,@+", r)
+	}
+	if arg != "" && !strings.ContainsFunc(arg, func(r rune) bool { return !plain(r) }) {
+		return arg
+	}
+	return quoteDesktopExec(arg)
 }
 
 // writeIfChanged writes data to path unless it holds it already, and

@@ -900,6 +900,24 @@ project) check, as the app never loads it.
 the app.
 `comment` describes the app in its desktop entry and packages, and
 `categories` places it in application menus (`Utility` by default).
+`actions` adds entries to the menu of the app's icon in launchers and
+docks. Each runs the app with its `args`, which an app that is running gets
+in [`App.OnSecondInstance`](app.md) when it holds the single-instance
+lock:
+
+```ts
+export default defineConfig({
+  linux: {
+    actions: [
+      { id: "new-window", name: "New Window", names: { "zh-Hans": "新窗口" }, args: ["--new-window"] },
+    ],
+  },
+});
+```
+
+GNOME has a New Window entry of its own, which runs the app without
+arguments; an action with the id `new-window` takes its place.
+
 The app opens from the applications menu. `command` also gives it a
 command, `/usr/bin/my-app` from the packages and `~/.local/bin/my-app` from
 [`install.sh`](#the-install-script), or several, as `["my-app", "ma"]`,

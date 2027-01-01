@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/ulikunitz/xz"
 )
@@ -33,6 +34,9 @@ type Linux struct {
 	Comment string `json:"comment"`
 	// Categories of the desktop entry (default Utility).
 	Categories []string `json:"categories"`
+	// Actions are the desktop entry's, which launchers and docks show in
+	// the menu of the app's icon.
+	Actions []LinuxAction `json:"actions"`
 	// Depends lists packages the app needs besides GTK and WebKitGTK, by
 	// package format or as a list of Debian packages mapped to Arch Linux
 	// and RPM where known.
@@ -55,6 +59,50 @@ type Linux struct {
 	// always written, as install.sh updates the app from it and the
 	// PKGBUILD packages it; an empty list writes it alone.
 	Formats []string `json:"formats"`
+}
+
+// LinuxAction is an entry of the menu of the app's icon: it runs the app
+// with Args, which a running instance gets in App.OnSecondInstance.
+type LinuxAction struct {
+	// ID names the action in the entry. GNOME shows new-window in place of
+	// its own New Window, which runs the app without arguments.
+	ID string `json:"id"`
+	// Name is its label, and Names those of other languages, by BCP 47 tag.
+	Name  string            `json:"name"`
+	Names map[string]string `json:"names"`
+	// Args are the arguments, each passed as it is.
+	Args []string `json:"args"`
+}
+
+// actionRe matches what the Desktop Entry Specification allows in the
+// identifier of an action.
+var actionRe = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
+
+// checkActions refuses actions a desktop entry cannot hold.
+func (l *Linux) checkActions() error {
+	seen := map[string]bool{}
+	for _, a := range l.Actions {
+		if !actionRe.MatchString(a.ID) {
+			return fmt.Errorf("linux.actions: id %q is not letters, digits and hyphens", a.ID)
+		}
+		if seen[a.ID] {
+			return fmt.Errorf("linux.actions names %q twice", a.ID)
+		}
+		seen[a.ID] = true
+		if a.Name == "" {
+			return fmt.Errorf("linux.actions: %q needs a name", a.ID)
+		}
+		values := append([]string{a.Name}, a.Args...)
+		for tag, name := range a.Names {
+			values = append(values, tag, name)
+		}
+		for _, v := range values {
+			if strings.ContainsFunc(v, unicode.IsControl) {
+				return fmt.Errorf("linux.actions: %q of %q cannot hold control characters, such as line breaks", v, a.ID)
+			}
+		}
+	}
+	return nil
 }
 
 // linuxFormats are the packages linux.formats chooses from.

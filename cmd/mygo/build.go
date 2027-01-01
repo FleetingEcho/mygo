@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -823,6 +824,7 @@ func linuxDesktopEntry(c *Config, exec, icon string) string {
 	// of a file or URL land in Exec.
 	wmClass := filepath.Base(exec)
 	exec = desktopExec(exec)
+	program := exec
 	categories := c.Linux.Categories
 	if len(categories) == 0 {
 		categories = []string{"Utility"}
@@ -872,6 +874,24 @@ func linuxDesktopEntry(c *Config, exec, icon string) string {
 	b.WriteString("StartupWMClass=" + wmClass + "\n")
 	if len(mime) > 0 {
 		b.WriteString("MimeType=" + strings.Join(mime, ";") + ";\n")
+	}
+	if len(c.Linux.Actions) > 0 {
+		b.WriteString("Actions=")
+		for _, a := range c.Linux.Actions {
+			b.WriteString(a.ID + ";")
+		}
+		b.WriteString("\n")
+	}
+	for _, a := range c.Linux.Actions {
+		b.WriteString("\n[Desktop Action " + a.ID + "]\nName=" + a.Name + "\n")
+		for _, tag := range slices.Sorted(maps.Keys(a.Names)) {
+			b.WriteString("Name[" + desktopTag(tag) + "]=" + a.Names[tag] + "\n")
+		}
+		b.WriteString("Exec=" + program)
+		for _, arg := range a.Args {
+			b.WriteString(" " + desktopArg(arg))
+		}
+		b.WriteString("\n")
 	}
 	return b.String()
 }

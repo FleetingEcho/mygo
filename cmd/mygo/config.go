@@ -700,6 +700,9 @@ func (c *Config) validate() error {
 			return fmt.Errorf("linux.categories %q cannot hold control characters, such as line breaks", cat)
 		}
 	}
+	if err := c.Linux.checkActions(); err != nil {
+		return err
+	}
 	for _, f := range c.MacOS.Formats {
 		if !slices.Contains(macOSFormats, f) {
 			return fmt.Errorf("macos.formats %q is not a macOS package format, which are %s", f, strings.Join(macOSFormats, ", "))

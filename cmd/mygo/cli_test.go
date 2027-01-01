@@ -784,6 +784,42 @@ func TestDesktopEntryStartupWMClass(t *testing.T) {
 	}
 }
 
+// TestDesktopEntryActions: the actions follow the entry's own keys, each in a
+// group that runs the program without the field code of files and links.
+func TestDesktopEntryActions(t *testing.T) {
+	c := &Config{Name: "Notes", URLSchemes: []string{"notes"}}
+	c.Linux.Actions = []LinuxAction{
+		{ID: "new-window", Name: "New Window", Names: map[string]string{"zh-Hans": "新窗口", "fr": "Nouvelle fenêtre"}, Args: []string{"--new-window"}},
+		{ID: "today", Name: "Today", Args: []string{"--open", "50% of it", ""}},
+	}
+	entry := linuxDesktopEntry(c, "/opt/notes/notes", "notes")
+	want := "Actions=new-window;today;\n" +
+		"\n[Desktop Action new-window]\nName=New Window\nName[fr]=Nouvelle fenêtre\nName[zh_CN]=新窗口\nExec=/opt/notes/notes --new-window\n" +
+		"\n[Desktop Action today]\nName=Today\nExec=/opt/notes/notes --open \"50%% of it\" \"\"\n"
+	if !strings.HasSuffix(entry, want) || !strings.Contains(entry, "Exec=/opt/notes/notes %U\n") {
+		t.Errorf("desktop entry:\n%s", entry)
+	}
+
+	dir := t.TempDir()
+	load := func(actions string) error {
+		os.WriteFile(filepath.Join(dir, "mygo.json"), []byte(`{"name": "Notes", "linux": {"actions": `+actions+`}}`), 0o644)
+		_, err := loadConfig(dir)
+		return err
+	}
+	if err := load(`[{"id": "new-window", "name": "New Window", "args": ["--new-window"]}]`); err != nil {
+		t.Errorf("refused an action: %v", err)
+	}
+	for _, bad := range []string{
+		`[{"name": "New"}]`, `[{"id": "new window", "name": "New"}]`, `[{"id": "new"}]`,
+		`[{"id": "new", "name": "A"}, {"id": "new", "name": "B"}]`, `[{"id": "new", "name": "A\nExec=x"}]`,
+		`[{"id": "new", "name": "A", "args": ["a\nb"]}]`, `[{"id": "new", "name": "A", "names": {"fr": "a\nb"}}]`,
+	} {
+		if load(bad) == nil {
+			t.Errorf("accepted linux.actions %s", bad)
+		}
+	}
+}
+
 func TestInfoPlistExtraKeys(t *testing.T) {
 	c := &Config{Name: "Cam", Identifier: "com.example.cam", Version: "1.0.0", MacOS: MacOS{
 		MinimumSystemVersion: "13.0",

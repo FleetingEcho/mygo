@@ -503,6 +503,20 @@ export default defineConfig({
 完全不显示网页的应用（窗口和 `ui.WebView` 中都没有网页），例如[原生 UI](native.md) 应用，只需要 GTK。设置 `webview: false` 后，包依赖不再包含 WebKitGTK，`install.sh` 和在项目中运行的 `mygo doctor` 也不再检查它，因为应用不会加载它。
 `maintainer` 默认取 package.json 的 `author`，否则取应用名称。
 `comment` 在桌面条目和包中描述应用，`categories` 把它放进应用程序菜单（默认 `Utility`）。
+`actions` 在启动器和 Dock 的应用图标菜单中添加条目。每个条目用自己的 `args` 运行应用；应用已在运行并持有单实例锁时，会在 `App.OnSecondInstance` 中收到这些参数：
+
+```ts
+export default defineConfig({
+  linux: {
+    actions: [
+      { id: "new-window", name: "New Window", names: { "zh-Hans": "新窗口" }, args: ["--new-window"] },
+    ],
+  },
+});
+```
+
+GNOME 自带一个“新窗口”条目，它不带参数运行应用；id 为 `new-window` 的条目会取代它。
+
 应用从应用程序菜单打开。`command` 还会给应用一个命令：来自包的 `/usr/bin/my-app`，以及来自 [`install.sh`](#安装脚本) 的 `~/.local/bin/my-app`；也可以给多个命令，如 `["my-app", "ma"]`，这样就多了一个短名称。不设置它时，两者都不会添加命令，这个名字就留给同名的命令行工具，比如应用自己的命令行工具。
 
 `formats` 选择构建要写出哪些包，可取 `deb`、`rpm` 和 `pkgbuild`，默认三种全有；不认识的名称会报错。带 [`install.sh`](#安装脚本) 的归档总会写出：`install.sh` 从它安装并[更新](updates.md)应用，PKGBUILD 也把它打包。`formats: ["deb"]` 写出 Debian 包和归档，`formats: []` 只写归档。`SHA256SUMS` 和 `-upload` 只处理构建写出的内容，构建也只对它写出的包的 `depends` 发出警告。

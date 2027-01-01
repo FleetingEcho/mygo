@@ -530,6 +530,8 @@ export interface LinuxConfig {
   comment?: string;
   /** The categories of the desktop entry (default: `["Utility"]`). */
   categories?: string[];
+  /** Entries of the menu of the app's icon in launchers and docks (default: none). */
+  actions?: LinuxAction[];
   /**
    * Packages the app needs besides GTK and WebKitGTK, by package format or as Debian packages mapped to Arch Linux and RPM where MyGo knows them.
    * The packages the app imports name the Linux packages they need in their manifests, which the build merges in.
@@ -556,6 +558,18 @@ export interface LinuxConfig {
    * the PKGBUILD packages it; `[]` writes it alone.
    */
   formats?: ("deb" | "rpm" | "pkgbuild" | "appimage")[];
+}
+
+/** An entry of the menu of the app's icon, which runs the app with arguments. */
+export interface LinuxAction {
+  /** Letters, digits and hyphens. GNOME shows `new-window` in place of its own New Window, which runs the app without arguments. */
+  id: string;
+  /** The label. */
+  name: string;
+  /** The label in other languages, by BCP 47 tag, such as `{ "zh-Hans": "新窗口" }`. */
+  names?: Record<string, string>;
+  /** The arguments, each passed as it is. A running app that holds the single-instance lock gets them in `App.OnSecondInstance`. */
+  args?: string[];
 }
 
 /**
