@@ -279,6 +279,11 @@ DIPs. Set `DragOptions.Preview` to an `image.Image` and `Hotspot` to its
 pointer offset for a custom preview (up to 4096 pixels per dimension); the
 image is copied at drag start with one pixel per DIP.
 
+On macOS the preview slides back to where it came from when it is let go
+over no target, and `Done` runs after that. Set `DragOptions.NoSlideBack`
+when letting go there does something, as tearing a tab off into its own
+window, so that it happens at once.
+
 ### Native format mapping
 
 | Platform | Native transfer | Representations |

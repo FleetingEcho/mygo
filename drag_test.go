@@ -168,7 +168,7 @@ func TestDataDragValidationAndPreviewOwnership(t *testing.T) {
 	}
 	preview := image.NewRGBA(image.Rect(0, 0, 10, 10))
 	preview.Set(0, 0, color.RGBA{255, 0, 0, 255})
-	if err := w.StartDataDrag(transfer.TextData("data"), DragOptions{Preview: preview}); err != nil {
+	if err := w.StartDataDrag(transfer.TextData("data"), DragOptions{Preview: preview, NoSlideBack: true}); err != nil {
 		t.Fatal(err)
 	}
 	preview.Set(0, 0, color.RGBA{})
@@ -176,6 +176,9 @@ func TestDataDragValidationAndPreviewOwnership(t *testing.T) {
 		r := s.DataDrag()
 		if r == nil || r.Preview[2] != 255 {
 			t.Error("preview was not copied")
+		}
+		if r == nil || !r.NoSlideBack {
+			t.Error("the backend is not told to leave the preview")
 		}
 		for _, token := range []string{"", "forged"} {
 			d := &platform.DataDragEvent{Session: token}

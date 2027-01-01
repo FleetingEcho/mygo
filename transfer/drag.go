@@ -47,6 +47,12 @@ type DragOptions struct {
 	// preview is displayed in DIPs (one pixel per DIP).
 	Preview image.Image
 	Hotspot image.Point
+	// NoSlideBack has the preview go at once when the drag ends without a
+	// drop. macOS otherwise slides it back to where the drag began, and
+	// Done waits for that: set it when letting go over no target does
+	// something, as tearing a tab off into a window does. Elsewhere it
+	// changes nothing.
+	NoSlideBack bool
 	// Done runs on the main thread exactly once, including cancellation,
 	// startup failure and source-window destruction. Delete or remove the
 	// original only after a successful Move; MyGo never deletes files.

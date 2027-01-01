@@ -17,6 +17,7 @@ type DragRequest struct {
 	X, Y                      float64
 	Preview                   []byte // premultiplied BGRA, one pixel per DIP
 	Width, Height, HotX, HotY int
+	NoSlideBack               bool // macOS; the others never slide it back
 	Done                      func(transfer.Result)
 }
 
